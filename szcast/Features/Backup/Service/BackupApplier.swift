@@ -222,7 +222,7 @@ enum BackupApplier {
         let imported = await core.notesStore.importNotes(
             documents.map {
                 NotesRepository.Incoming(
-                    title: ($0.name as NSString).deletingPathExtension, source: $0.contents)
+                    title: BackupBundle.documentTitle(from: $0.name), source: $0.contents)
             })
         if let operationError {
             problems.append("\(BackupCategory.notes.descriptor.label): \(operationError)")

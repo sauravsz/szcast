@@ -41,6 +41,9 @@ struct BackupArchiveTest {
         categoriesAreComplete()
         staging()
         nestedDocumentsAndSymlinkContainment(in: root)
+        clipboardStreamingValidationAndSymlinks(in: root)
+        learningRoundTripAndSymlinks(in: root)
+        notesDocumentTitleFlattening()
 
         print(failures == 0 ? "\nALL PASSED" : "\n\(failures) FAILED")
         exit(failures == 0 ? 0 : 1)
@@ -452,5 +455,115 @@ struct BackupArchiveTest {
         check(
             "copyDocuments blocks symlink escaping source dir",
             !FileManager.default.fileExists(atPath: copiedDest.appendingPathComponent("escape.md").path))
+    }
+
+    static func clipboardStreamingValidationAndSymlinks(in root: URL) {
+        let base = scratch()
+        defer { try? FileManager.default.removeItem(at: base) }
+        let bundle = BackupBundle(root: base.appendingPathComponent("stream-bundle"))
+        try? bundle.prepare([.clipboard])
+
+        // Corrupt JSONL line triggers onLineError while still yielding valid entries.
+        let goodLine = """
+        {"createdAt":"2026-01-01T00:00:00Z","kind":"text","text":"valid"}
+        """
+        let badJSON = "{broken"
+        let traversalImage = """
+        {"createdAt":"2026-01-01T00:00:00Z","kind":"image","imageName":"../escape.png"}
+        """
+        let nullFilePath = """
+        {"createdAt":"2026-01-01T00:00:00Z","kind":"file","text":"/tmp/a\\u0000b"}
+        """
+        let payload = [goodLine, badJSON, traversalImage, nullFilePath].joined(separator: "\n") + "\n"
+        try? bundle.write(Data(payload.utf8), to: bundle.clipboardItemsURL)
+
+        final class LockedCounter: @unchecked Sendable {
+            private let lock = NSLock()
+            private var value = 0
+            func increment() {
+                lock.lock()
+                value += 1
+                lock.unlock()
+            }
+            var count: Int {
+                lock.lock()
+                defer { lock.unlock() }
+                return value
+            }
+        }
+        let errorCounter = LockedCounter()
+        let decoded = (try? Array(bundle.streamClipboardItems { _ in errorCounter.increment() })) ?? []
+        check("streamClipboardItems yields only valid items", decoded.count == 1 && decoded[0].text == "valid")
+        check("streamClipboardItems reports corrupt and invalid lines", errorCounter.count == 3)
+
+        // Symlinked clipboard image is refused.
+        let outsideImg = base.appendingPathComponent("outside.png")
+        try? Data([0x89, 0x50, 0x4E, 0x47]).write(to: outsideImg)
+        let imgLink = bundle.clipboardImagesDirectory.appendingPathComponent("linked.png")
+        try? FileManager.default.createSymbolicLink(at: imgLink, withDestinationURL: outsideImg)
+        check("clipboardImageURL refuses symlink", bundle.clipboardImageURL(named: "linked.png") == nil)
+        check("clipboardImageURL refuses traversal", bundle.clipboardImageURL(named: "../outside.png") == nil)
+
+        // Symlinked items.jsonl is refused.
+        let linkBundle = BackupBundle(root: base.appendingPathComponent("link-stream"))
+        try? linkBundle.prepare([.clipboard])
+        try? FileManager.default.createSymbolicLink(
+            at: linkBundle.clipboardItemsURL, withDestinationURL: bundle.clipboardItemsURL)
+        do {
+            _ = try linkBundle.streamClipboardItems(onLineError: nil)
+            check("streamClipboardItems refuses symlink items.jsonl", false)
+        } catch {
+            check(
+                "streamClipboardItems refuses symlink items.jsonl",
+                error as? BackupFormatError == .unreadable)
+        }
+    }
+
+    static func learningRoundTripAndSymlinks(in root: URL) {
+        let base = scratch()
+        defer { try? FileManager.default.removeItem(at: base) }
+        let bundle = BackupBundle(root: base.appendingPathComponent("learning-bundle"))
+        try? bundle.prepare([.learning])
+
+        for part in BackupBundle.LearningPart.allCases {
+            let expected = ["part": part.rawValue]
+            try? bundle.encode(expected, to: bundle.learningURL(part))
+            let actual = try? bundle.decodeLearningIfPresent(part, as: [String: String].self)
+            check("learning part \(part.rawValue) round trips", actual == expected)
+        }
+
+        // Absent learning file returns nil cleanly instead of throwing.
+        let emptyBundle = BackupBundle(root: base.appendingPathComponent("learning-empty"))
+        try? emptyBundle.prepare([.learning])
+        let missing = try? emptyBundle.decodeLearningIfPresent(.ranking, as: [String: String].self)
+        check("absent learning file returns nil", missing == nil)
+
+        // Symlinked learning file is refused.
+        let target = base.appendingPathComponent("target.json")
+        try? Data("{\"k\":\"v\"}".utf8).write(to: target)
+        let symlinkBundle = BackupBundle(root: base.appendingPathComponent("learning-link"))
+        try? symlinkBundle.prepare([.learning])
+        try? FileManager.default.createSymbolicLink(
+            at: symlinkBundle.learningURL(.emoji), withDestinationURL: target)
+        do {
+            _ = try symlinkBundle.decodeLearningIfPresent(.emoji, as: [String: String].self)
+            check("decodeLearningIfPresent refuses symlink", false)
+        } catch {
+            check(
+                "decodeLearningIfPresent refuses symlink",
+                error as? BackupFormatError == .unreadable)
+        }
+    }
+
+    static func notesDocumentTitleFlattening() {
+        check(
+            "nested note path flattens to leaf title",
+            BackupBundle.documentTitle(from: "Work/Templates/standup.md") == "standup")
+        check(
+            "flat note path keeps base title",
+            BackupBundle.documentTitle(from: "quick-note.md") == "quick-note")
+        check(
+            "dot-only note title falls back to Untitled",
+            BackupBundle.documentTitle(from: "Folder/...md") == "Untitled")
     }
 }

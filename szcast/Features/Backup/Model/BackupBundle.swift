@@ -358,6 +358,16 @@ struct BackupBundle: Sendable {
         return trimmed.isEmpty ? "Untitled" : trimmed
     }
 
+    /// Flattens a nested relative document path into a note title accepted by `NotesRepository`.
+    static func documentTitle(from relativePath: String) -> String {
+        let last = URL(fileURLWithPath: relativePath).lastPathComponent
+        // Foundation's deletingPathExtension leaves dot-only stems like `...md` intact.
+        let stem = last.lowercased().hasSuffix(".md")
+            ? String(last.dropLast(3))
+            : (last as NSString).deletingPathExtension
+        return sanitized(stem)
+    }
+
     static func isSafeName(_ name: String) -> Bool {
         !name.isEmpty && name != "." && name != ".." && !name.hasPrefix(".")
             && name.rangeOfCharacter(from: Self.forbidden) == nil
