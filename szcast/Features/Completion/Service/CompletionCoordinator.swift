@@ -28,6 +28,15 @@ final class CompletionCoordinator {
     private(set) var displayedMatches: [CompletionMatch] = []
     private(set) var appearance: CompletionAppearance = .init()
     private(set) var popupPosition: CompletionPopupPosition = .auto
+    private(set) var effectiveConfig: CompletionResolvedConfig = .default
+    private(set) var configWarnings: [String] = []
+
+    var visibleCategories: [CompletionCategory] {
+        guard let allowed = allowedSources else { return CompletionCategory.allCases }
+        return CompletionCategory.allCases.filter { category in
+            category.sourceIDs.contains { allowed.contains($0) }
+        }
+    }
 
     var selectedItem: CompletionItem? {
         guard displayedMatches.indices.contains(selectedIndex) else { return nil }
@@ -54,6 +63,7 @@ final class CompletionCoordinator {
 
     @ObservationIgnored private let triggerListener: CompletionTriggerListener
     @ObservationIgnored private let activeTap: CompletionActiveTap
+    @ObservationIgnored private let configLoader: CompletionConfigLoader
     @ObservationIgnored private let secureInputMonitor = SecureInputMonitor()
     @ObservationIgnored private var popupController: CompletionPopupController?
     @ObservationIgnored private var observers: [NotificationToken] = []
@@ -61,6 +71,7 @@ final class CompletionCoordinator {
     @ObservationIgnored private var catalogItems: [CompletionItem] = []
     @ObservationIgnored private var snippetRecordsByKey: [String: CompletionSnippetRecord] = [:]
     @ObservationIgnored private var snippetRecordsByID: [String: CompletionSnippetRecord] = [:]
+    @ObservationIgnored private var allowedSources: Set<CompletionSourceID>?
     @ObservationIgnored private var activeTarget: InjectionTarget?
     @ObservationIgnored private var activeCaretRect: CGRect?
 
@@ -76,7 +87,8 @@ final class CompletionCoordinator {
         currentTarget: @escaping @MainActor () -> InjectionTarget? = { InjectionTarget.current() },
         caretRectProvider: @escaping @MainActor (InjectionTarget?) -> CGRect? = {
             DictationInsertionContext.focusedCaretRect(in: $0?.externalApp)
-        }
+        },
+        configLoader: CompletionConfigLoader = CompletionConfigLoader()
     ) {
         self.settings = settings
         self.injector = injector
@@ -88,6 +100,7 @@ final class CompletionCoordinator {
         self.secureEventInputEnabled = secureEventInputEnabled
         self.currentTarget = currentTarget
         self.caretRectProvider = caretRectProvider
+        self.configLoader = configLoader
 
         let listener = CompletionTriggerListener(
             trigger: settings.contextualCompletionTrigger,
@@ -116,6 +129,9 @@ final class CompletionCoordinator {
         secureInputMonitor.onChange = { [weak self] active in
             self?.handleSecureInputChanged(active)
         }
+        configLoader.onChange = { [weak self] result in
+            self?.applyConfigResult(result)
+        }
     }
 
     isolated deinit {
@@ -127,8 +143,15 @@ final class CompletionCoordinator {
             stop()
             return
         }
-        activeTrigger = CompletionTriggerDetector.normalizeTrigger(settings.contextualCompletionTrigger)
-        triggerListener.updateTrigger(activeTrigger)
+        configLoader.onChange = { [weak self] result in
+            self?.applyConfigResult(result)
+        }
+        configLoader.start()
+        if let result = configLoader.lastResult {
+            applyConfigResult(result)
+        } else {
+            syncEffectiveTrigger()
+        }
         secureInputMonitor.start()
         handleSecureInputChanged(secureInputMonitor.isActive || secureEventInputEnabled())
         installObserversIfNeeded()
@@ -142,6 +165,8 @@ final class CompletionCoordinator {
         dismiss()
         activeTap.disable()
         triggerListener.stop()
+        configLoader.onChange = nil
+        configLoader.stop()
         popupController?.close()
         popupController = nil
         observers.removeAll()
@@ -150,16 +175,23 @@ final class CompletionCoordinator {
         statusBanner = nil
     }
 
+    func setProjectRoot(_ root: URL?) {
+        configLoader.setProjectRoot(root)
+        if let result = configLoader.lastResult {
+            applyConfigResult(result)
+        }
+    }
+
+    func reloadConfig() {
+        configLoader.reload()
+    }
+
     func applySettings() {
         guard settings.contextualCompletionEnabled else {
             stop()
             return
         }
-        let normalized = CompletionTriggerDetector.normalizeTrigger(settings.contextualCompletionTrigger)
-        if normalized != activeTrigger {
-            activeTrigger = normalized
-            triggerListener.updateTrigger(normalized)
-        }
+        syncEffectiveTrigger()
         secureInputMonitor.onChange = { [weak self] active in
             self?.handleSecureInputChanged(active)
         }
@@ -223,20 +255,18 @@ final class CompletionCoordinator {
         activeTrigger = trigger
         rawQuery = ""
         parsedQuery = CompletionQuery.parse("")
-        selectedCategory = .manual
+        let categories = visibleCategories
+        selectedCategory = categories.contains(.manual) ? .manual : (categories.first ?? .manual)
         activePane = .list
         selectedIndex = 0
         detailFocused = false
         detailScrollTick = 0
         detailScrollDirection = 0
 
-        let userSnippets = snippetsStore.map {
-            CompletionTemplate.bridgeStoredSnippets($0.snippets, folders: $0.folders)
-        } ?? []
-        let catalog = CompletionTemplate.mergedCatalog(userSnippets: userSnippets)
-        snippetRecordsByKey = catalog.byKey
-        snippetRecordsByID = Dictionary(uniqueKeysWithValues: catalog.ordered.map { ($0.id, $0) })
-        catalogItems = catalog.ordered.map { $0.toCompletionItem() }
+        popupPosition = effectiveConfig.popupPosition(
+            forBundleID: target?.externalApp?.bundleIdentifier)
+        appearance = effectiveConfig.appearance
+        rebuildCatalog(forBundleID: target?.externalApp?.bundleIdentifier)
         refreshMatches()
 
         let controller = ensurePopupController()
@@ -335,7 +365,7 @@ final class CompletionCoordinator {
 
     private func moveSelection(_ delta: Int) {
         if activePane == .sidebar && parsedQuery.mode == .empty {
-            let all = CompletionCategory.allCases
+            let all = visibleCategories
             guard let current = all.firstIndex(of: selectedCategory), !all.isEmpty else { return }
             let next = (current + delta + all.count) % all.count
             selectedCategory = all[next]
@@ -367,11 +397,21 @@ final class CompletionCoordinator {
         switch parsedQuery.mode {
         case .empty:
             let items: [CompletionItem]
-            if selectedCategory == .recent {
-                items = catalogItems.filter(\.isRecordableInLearning)
+            if visibleCategories.isEmpty {
+                items = []
+            } else if selectedCategory == .recent {
+                if let allowedSources, !allowedSources.contains(.recent) {
+                    items = []
+                } else {
+                    items = catalogItems.filter {
+                        $0.isRecordableInLearning && isSourceAllowed($0.source)
+                    }
+                }
             } else {
-                let allowedSources = Set(selectedCategory.sourceIDs)
-                items = catalogItems.filter { allowedSources.contains($0.source) }
+                let categorySources = Set(selectedCategory.sourceIDs)
+                items = catalogItems.filter {
+                    categorySources.contains($0.source) && isSourceAllowed($0.source)
+                }
             }
             displayedMatches = CompletionFuzzyRanker.rank(
                 items: items,
@@ -387,21 +427,29 @@ final class CompletionCoordinator {
                 CompletionMatch(item: $0, score: 0, labelHighlights: [], matchedField: .none)
             }
         case .scoped(let source, let scopedQuery, _):
-            let scopedItems = catalogItems.filter { $0.source == source }
+            let scopedItems = isSourceAllowed(source)
+                ? catalogItems.filter { $0.source == source }
+                : []
             displayedMatches = CompletionFuzzyRanker.rank(
                 items: scopedItems,
                 query: scopedQuery,
                 learningSnapshot: snapshot,
                 context: context)
         case .literalAt(let literal):
+            let allowedItems = allowedSources == nil
+                ? catalogItems
+                : catalogItems.filter { isSourceAllowed($0.source) }
             displayedMatches = CompletionFuzzyRanker.filterLiteralAt(
-                items: catalogItems,
+                items: allowedItems,
                 literalQuery: literal)
         case .path:
             displayedMatches = []
         case .search(let term):
+            let filteredItems = allowedSources == nil
+                ? catalogItems
+                : catalogItems.filter { isSourceAllowed($0.source) }
             displayedMatches = CompletionFuzzyRanker.rank(
-                items: catalogItems,
+                items: filteredItems,
                 query: term,
                 learningSnapshot: snapshot,
                 context: context)
@@ -571,7 +619,60 @@ final class CompletionCoordinator {
     }
 
     private func rescan() {
-        showMessage("Project providers arrive in the next update.", .neutral)
+        reloadConfig()
+        if configWarnings.isEmpty {
+            showMessage("Reloaded completion configuration.", .success)
+        } else {
+            showMessage("Reloaded config with \(configWarnings.count) warning(s).", .neutral)
+        }
+    }
+
+    private func applyConfigResult(_ result: CompletionConfigLoadResult) {
+        effectiveConfig = result.config
+        configWarnings = result.warnings.map(\.formatted)
+        allowedSources = effectiveConfig.allowedSourceIDs()
+        appearance = effectiveConfig.appearance
+        popupPosition = effectiveConfig.popupPosition(
+            forBundleID: activeTarget?.externalApp?.bundleIdentifier)
+        syncEffectiveTrigger()
+
+        let categories = visibleCategories
+        if !categories.isEmpty, !categories.contains(selectedCategory) {
+            selectedCategory = categories[0]
+        }
+
+        if isVisible {
+            rebuildCatalog(forBundleID: activeTarget?.externalApp?.bundleIdentifier)
+            refreshMatches()
+            updatePopupFrameIfVisible()
+        }
+    }
+
+    private func syncEffectiveTrigger() {
+        let rawTrigger = effectiveConfig.trigger ?? settings.contextualCompletionTrigger
+        let normalized = CompletionTriggerDetector.normalizeTrigger(rawTrigger)
+        if normalized != activeTrigger {
+            activeTrigger = normalized
+            triggerListener.updateTrigger(normalized)
+        }
+    }
+
+    private func isSourceAllowed(_ source: CompletionSourceID) -> Bool {
+        guard let allowedSources else { return true }
+        return allowedSources.contains(source)
+    }
+
+    private func rebuildCatalog(forBundleID bundleID: String?) {
+        let storedSnippets = snippetsStore.map {
+            CompletionTemplate.bridgeStoredSnippets($0.snippets, folders: $0.folders)
+        } ?? []
+        let configSnippets = effectiveConfig.snippets(forBundleID: bundleID)
+        // Precedence: built-ins < SnippetsStore < config global/project < config app_snippets[bundleID].
+        let userSnippets = CompletionConfig.mergeSnippets(base: storedSnippets, overlay: configSnippets)
+        let catalog = CompletionTemplate.mergedCatalog(userSnippets: userSnippets)
+        snippetRecordsByKey = catalog.byKey
+        snippetRecordsByID = Dictionary(uniqueKeysWithValues: catalog.ordered.map { ($0.id, $0) })
+        catalogItems = catalog.ordered.map { $0.toCompletionItem() }
     }
 
     private func safeClipboardString() -> String? {

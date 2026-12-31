@@ -124,6 +124,7 @@ private struct CompletionContentArea: View {
     private var mainPane: some View {
         if coordinator.parsedQuery.mode == .empty {
             CompletionBrowserPane(
+                categories: coordinator.visibleCategories,
                 selectedCategory: coordinator.selectedCategory,
                 activePane: coordinator.activePane,
                 matches: coordinator.displayedMatches,
@@ -220,6 +221,7 @@ private struct CompletionQueryBar: View {
 }
 
 private struct CompletionBrowserPane: View {
+    let categories: [CompletionCategory]
     let selectedCategory: CompletionCategory
     let activePane: CompletionCoordinator.Pane
     let matches: [CompletionMatch]
@@ -233,7 +235,7 @@ private struct CompletionBrowserPane: View {
     var body: some View {
         HStack(spacing: 0) {
             VStack(alignment: .leading, spacing: 2) {
-                ForEach(CompletionCategory.allCases) { category in
+                ForEach(categories) { category in
                     CompletionSidebarRow(
                         category: category,
                         isSelected: category == selectedCategory,

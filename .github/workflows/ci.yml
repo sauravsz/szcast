@@ -117,6 +117,7 @@ jobs:
             completion-query-test \
             completion-ranker-test \
             completion-template-test \
+            completion-config-test \
             language-test \
             localized-resource-test \
             apple-intelligence-test \
