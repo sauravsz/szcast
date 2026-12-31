@@ -3,18 +3,14 @@ import Foundation
 
 @MainActor
 enum AIProviderFactory {
-    /// `guardrails` reaches only the on-device model, the one route that filters locally.
     static func make(
         selection: AIModelSelection,
         settings: AISettingsStore,
         subscription: ChatGPTSubscriptionManager,
         installedAI: InstalledAIManager,
         keyStore: KeychainSecretStore = .aiAPIKeys,
-        guardrails: SystemLanguageModel.Guardrails = .default,
-        toolServers: AIToolServerSession? = nil,
-        toolSession: AIToolSession? = nil
+        guardrails: SystemLanguageModel.Guardrails = .default
     ) throws -> any AIProvider {
-        let baseProvider: any AIProvider
         switch selection {
         case .appleIntelligence:
             guard settings.isRouteEnabled(.appleIntelligence) else {
@@ -24,7 +20,7 @@ enum AIProviderFactory {
             if let message = AppleIntelligenceProvider.status().message {
                 throw AIProviderError.unavailable(message)
             }
-            baseProvider = AppleIntelligenceProvider(guardrails: guardrails)
+            return AppleIntelligenceProvider(guardrails: guardrails)
         case .localText(let modelID):
             guard settings.isRouteEnabled(.localText) else {
                 throw AIProviderError.unavailable(
@@ -40,36 +36,38 @@ enum AIProviderFactory {
                 throw AIProviderError.unavailable(
                     String(localized: "Bundled llama-server runtime is unavailable on this Mac."))
             }
-            baseProvider = LocalGGUFTextAIProvider(model: textModel)
+            return LocalGGUFTextAIProvider(model: textModel)
         case .codex(let model, let effort):
             guard settings.enabledInstalledProviders.contains(.codex) else {
                 throw AIProviderError.unavailable(String(localized: "Codex is disabled in AI Settings."))
             }
-            baseProvider = CodexInstalledProvider(
-                turns: subscription.turns, model: model, effort: effort,
-                toolServers: toolServers)
+            return CodexInstalledProvider(
+                turns: subscription.turns, model: model, effort: effort)
         case .claude(let model, let effort):
             guard settings.enabledInstalledProviders.contains(.claude) else {
                 throw AIProviderError.unavailable(String(localized: "Claude is disabled in AI Settings."))
             }
-            baseProvider = try installedAI.provider(
-                kind: .claude, model: model, effort: effort, toolServers: toolServers)
+            return try installedAI.provider(kind: .claude, model: model, effort: effort)
         case .grok(let model, let effort):
             guard settings.enabledInstalledProviders.contains(.grok) else {
                 throw AIProviderError.unavailable(String(localized: "Grok is disabled in AI Settings."))
             }
-            baseProvider = try installedAI.provider(kind: .grok, model: model, effort: effort)
+            return try installedAI.provider(kind: .grok, model: model, effort: effort)
         case .openCode(let model, let effort):
             guard settings.enabledInstalledProviders.contains(.openCode) else {
                 throw AIProviderError.unavailable(String(localized: "OpenCode is disabled in AI Settings."))
             }
-            baseProvider = try installedAI.provider(
-                kind: .openCode, model: model, effort: effort, toolSession: toolSession)
+            return try installedAI.provider(kind: .openCode, model: model, effort: effort)
         case .cursor(let model, let effort):
             guard settings.enabledInstalledProviders.contains(.cursor) else {
                 throw AIProviderError.unavailable(String(localized: "Cursor is disabled in AI Settings."))
             }
-            baseProvider = try installedAI.provider(kind: .cursor, model: model, effort: effort)
+            return try installedAI.provider(kind: .cursor, model: model, effort: effort)
+        case .pi(let model, let effort):
+            guard settings.enabledInstalledProviders.contains(.pi) else {
+                throw AIProviderError.unavailable(String(localized: "Pi is disabled in AI Settings."))
+            }
+            return try installedAI.provider(kind: .pi, model: model, effort: effort)
         case .api(let connectionID, let model, let savedEffort):
             guard let connection = settings.connection(id: connectionID) else {
                 throw AIProviderError.unavailable(String(localized: "Choose an API connection in Settings."))
@@ -102,8 +100,8 @@ enum AIProviderFactory {
             else {
                 throw AIProviderError.unavailable(String(localized: "Add an API key in Settings."))
             }
-            let effort = connection.offeredEffort(savedEffort, for: model)
-            baseProvider = HTTPAIProvider(
+            let effort = connection.safeWireEffort(savedEffort, for: model)
+            return HTTPAIProvider(
                 configuration: AIHTTPConfiguration(
                     provider: connection.provider, baseURL: baseURL, model: model, effort: effort,
                     disablesThinking: effort == AIConnection.ReasoningOptions.noEffort
@@ -112,16 +110,6 @@ enum AIProviderFactory {
                     maxOutputTokens: connection.outputLimits?[model], headers: headers),
                 apiKey: key)
         }
-
-        if !settings.webSearchProvider.requiresAPIKey {
-            return WebSearchAIProvider(
-                base: baseProvider, provider: settings.webSearchProvider, apiKey: "")
-        }
-        if let apiKey = settings.webSearchAPIKey(for: settings.webSearchProvider), !apiKey.isEmpty {
-            return WebSearchAIProvider(
-                base: baseProvider, provider: settings.webSearchProvider, apiKey: apiKey)
-        }
-        return baseProvider
     }
 }
 

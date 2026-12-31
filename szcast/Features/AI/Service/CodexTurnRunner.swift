@@ -6,12 +6,6 @@ final class CodexTurnRunner {
         You are providing text generation inside szcast. Never execute commands, read local files, \
         inspect the environment, or modify files.
         """
-    /// The shell tool is off by flag, so this must not forbid what an armed MCP tool does.
-    private static let toolSafetyInstructions = """
-        You are providing text generation inside szcast. You may use the MCP tools supplied with \
-        this request for anything they offer. Never execute commands, read local files, inspect the \
-        environment, or modify files except through them.
-        """
     private static let webSearchInstructions = """
         You may use web search when the answer depends on current or external information. For a \
         follow-up, use the sources already in this conversation and search again when more detail \
@@ -21,7 +15,7 @@ final class CodexTurnRunner {
         """
     private static let noWebSearchInstructions = "Do not use web search."
 
-    var connect: (@MainActor ([AIToolServer]) async throws -> [ChatGPTSubscription.Model])?
+    var connect: (@MainActor () async throws -> [ChatGPTSubscription.Model])?
     var onTurnEnded: (@MainActor () -> Void)?
 
     private struct Conversation {
@@ -33,65 +27,42 @@ final class CodexTurnRunner {
         var messages: [AIMessage]
     }
 
-    /// One stream's live state; its reference identity keeps a stale cleanup off its successor.
     private final class Turn {
         let continuation: AIProviderStream.Continuation
-        /// What this turn may call and who answers; a turn armed with nothing declines every ask.
-        let servers: [AIToolServer]
-        let session: AIToolServerSession?
         var threadID: String?
         var turnID: String?
         let conversationID: UUID?
         var conversation: Conversation?
         var reply = ""
-        /// The summary part the last delta belonged to, so the next part starts a paragraph.
         var summaryPart: String?
-        /// The tool an elicitation is about: the item that names it always starts before the ask.
-        var startedTools: [String: String] = [:]
-        var spentCalls = 0
 
-        init(
-            continuation: AIProviderStream.Continuation, servers: [AIToolServer],
-            session: AIToolServerSession?, conversationID: UUID?
-        ) {
+        init(continuation: AIProviderStream.Continuation, conversationID: UUID?) {
             self.continuation = continuation
-            self.servers = servers
-            self.session = session
             self.conversationID = conversationID
         }
-
-        var roundCap: Int? { session == nil ? 1 : session?.rounds }
     }
 
-    /// Reference identity for one stream, handed out before its turn exists.
     private final class TurnToken: Sendable {}
 
     private let client: CodexAppServerClient
     private var turns: [ObjectIdentifier: Turn] = [:]
     private var conversations: [UUID: Conversation] = [:]
-    /// Threads whose Stop beat the turn's ID; the first ID to name one spends its Stop.
     private var pendingInterruptThreadIDs: Set<String> = []
 
     init(client: CodexAppServerClient) {
         self.client = client
-        client.onElicitation = { [weak self] elicitation in
-            await self?.consent(to: elicitation) ?? false
-        }
-        client.onRelaunch = { [weak self] in self?.endStrandedTurns() }
     }
 
     var isActive: Bool { !turns.isEmpty }
 
     nonisolated func stream(
-        _ request: AIRequest, model: String, effort: String?,
-        toolServers: AIToolServerSession? = nil
+        _ request: AIRequest, model: String, effort: String?
     ) -> AIProviderStream {
         AIProviderStream { continuation in
             let token = TurnToken()
             let task = Task { [weak self] in
                 await self?.startTurn(
-                    request, model: model, effort: effort, toolServers: toolServers,
-                    continuation: continuation, token: token)
+                    request, model: model, effort: effort, continuation: continuation, token: token)
             }
             continuation.onTermination = { [weak self] _ in
                 task.cancel()
@@ -142,17 +113,12 @@ final class CodexTurnRunner {
             switch item["type"]?.stringValue {
             case "webSearch": continuation.yield(.searching(item["query"]?.stringValue))
             case "reasoning": continuation.yield(.thinking)
-            case "mcpToolCall": startToolCall(item, in: turn, key: key)
             default: break
             }
         case "item/completed":
             guard let item = params["item"]?.objectValue else { return }
             switch item["type"]?.stringValue {
             case "webSearch": continuation.yield(.searched(item["query"]?.stringValue))
-            case "mcpToolCall":
-                guard let id = item["id"]?.stringValue else { return }
-                continuation.yield(
-                    .toolResult(id: id, isError: item["status"]?.stringValue != "completed"))
             default: break
             }
         case "turn/started":
@@ -191,48 +157,6 @@ final class CodexTurnRunner {
         }
     }
 
-    /// A call's row, and the cap: Codex names no round, so it counts calls, which is stricter.
-    private func startToolCall(_ item: [String: JSONValue], in turn: Turn, key: ObjectIdentifier) {
-        guard let id = item["id"]?.stringValue else { return }
-        let name = item["server"]?.stringValue ?? ""
-        let handle = CodexMCPLaunch.handle(ofServer: name)
-        if let handle, let tool = item["tool"]?.stringValue { turn.startedTools[handle] = tool }
-        let origin = handle.map { AIToolServerRow.title(of: $0, in: turn.servers) }
-        turn.continuation.yield(
-            .toolCall(
-                id: id, origin: origin ?? AIToolServerRow.label(name),
-                title: AIToolServerRow.label(item["tool"]?.stringValue ?? "")))
-        turn.spentCalls += 1
-        guard let roundCap = turn.roundCap, turn.spentCalls > roundCap else { return }
-        // Finished before the interrupt, whose own cleanup would otherwise name a different reason.
-        turn.continuation.finish(
-            throwing: AIProviderError.responseFailed(
-                String(localized: "Stopped after \(roundCap) rounds of tool calls.")))
-        interrupt(turn, key: key)
-    }
-
-    /// Routed by thread, so each chat's calls are asked about under that chat's own consent.
-    private func consent(to elicitation: CodexElicitation) async -> Bool {
-        guard let turn = turns.values.first(where: { $0.threadID == elicitation.threadID }),
-            !turn.servers.isEmpty, let session = turn.session,
-            let handle = CodexMCPLaunch.handle(ofServer: elicitation.serverName)
-        else { return false }
-        let tool = elicitation.namedTool ?? turn.startedTools[handle] ?? elicitation.toolName
-        return await session.consent(AIToolServerCall(handle: handle, tool: tool))
-    }
-
-    /// The server list is fixed at launch, so a turn armed with another one ends the live threads.
-    private func endStrandedTurns() {
-        conversations.removeAll()
-        pendingInterruptThreadIDs.removeAll()
-        for (key, turn) in turns where turn.threadID != nil {
-            turn.continuation.finish(
-                throwing: AIProviderError.responseFailed(
-                    String(localized: "Codex restarted to change the tools another chat can use.")))
-            clear(key)
-        }
-    }
-
     /// A thread Stop already dropped, watched only for the turn ID that Stop lacked.
     private func handleArmed(
         method: String, params: [String: JSONValue], threadID: String
@@ -252,7 +176,6 @@ final class CodexTurnRunner {
         _ request: AIRequest,
         model: String,
         effort: String?,
-        toolServers: AIToolServerSession?,
         continuation: AIProviderStream.Continuation,
         token: TurnToken
     ) async {
@@ -271,10 +194,7 @@ final class CodexTurnRunner {
         let key = ObjectIdentifier(token)
         var tookOwnership = false
         do {
-            let servers = await toolServers?.servers() ?? []
-            // The list is a launch fact, so `connect` may relaunch a server armed with another.
-            let models = try await connect?(servers) ?? []
-            // Discovery swallows errors, so a Stop that landed inside connect resurfaces here.
+            let models = try await connect?() ?? []
             try Task.checkCancellation()
             guard !model.isEmpty else {
                 throw AIProviderError.unavailable(
@@ -286,9 +206,7 @@ final class CodexTurnRunner {
                 throw AIProviderError.unavailable(
                     String(localized: "A reply is already running for this chat."))
             }
-            let turn = Turn(
-                continuation: continuation, servers: servers, session: toolServers,
-                conversationID: request.conversationID)
+            let turn = Turn(continuation: continuation, conversationID: request.conversationID)
             turns[key] = turn
             tookOwnership = true
 
@@ -300,11 +218,10 @@ final class CodexTurnRunner {
             try await prepareThread(
                 for: request, promptIndex: promptIndex, model: model, turn: turn, key: key)
             guard turns[key] === turn, !Task.isCancelled, let threadID = turn.threadID else { return }
-            // An unstructured child survives Stop, so the turn ID it returns can be interrupted.
             var turnParameters: [String: Any] = [
                 "threadId": threadID,
                 "model": model,
-                "approvalPolicy": servers.isEmpty ? "never" : "untrusted",
+                "approvalPolicy": "never",
                 "sandboxPolicy": ["type": "readOnly", "networkAccess": false],
                 "input": turnInput(for: request.messages[promptIndex])
             ]
@@ -340,7 +257,7 @@ final class CodexTurnRunner {
     private func prepareThread(
         for request: AIRequest, promptIndex: Int, model: String, turn: Turn, key: ObjectIdentifier
     ) async throws {
-        let instructions = developerInstructions(for: request, hasTools: !turn.servers.isEmpty)
+        let instructions = developerInstructions(for: request)
         let history = request.messages[..<promptIndex].filter { $0.role != .system }.map {
             AIMessage(role: $0.role, text: $0.text)
         }
@@ -356,7 +273,7 @@ final class CodexTurnRunner {
                 params: [
                     "model": model,
                     "cwd": client.workspace.path,
-                    "approvalPolicy": turn.servers.isEmpty ? "never" : "untrusted",
+                    "approvalPolicy": "never",
                     "sandbox": "read-only",
                     "ephemeral": true,
                     "config": ["web_search": request.webSearch ? "live" : "disabled"],
@@ -389,7 +306,7 @@ final class CodexTurnRunner {
             AIMessage(role: .user, text: request.messages[promptIndex].text))
     }
 
-    private func developerInstructions(for request: AIRequest, hasTools: Bool) -> String {
+    private func developerInstructions(for request: AIRequest) -> String {
         let requestInstructions =
             ([request.instructions]
             + request.messages.compactMap {
@@ -399,16 +316,11 @@ final class CodexTurnRunner {
                 let trimmed = value.trimmingCharacters(in: .whitespacesAndNewlines)
                 return trimmed.isEmpty ? nil : trimmed
             }
-        var allowedTools: [String] = []
-        if hasTools { allowedTools.append("the MCP tools supplied with this request") }
-        if request.webSearch { allowedTools.append("web search") }
-        let tools =
-            allowedTools.isEmpty
-            ? "Never invoke tools or access external resources. Use only the request content supplied by szcast."
-            : "The only tools you may use are \(allowedTools.joined(separator: " and "))."
+        let tools = request.webSearch
+            ? "The only tools you may use are web search."
+            : "Never invoke tools or access external resources. Use only the request content supplied by szcast."
         let search = request.webSearch ? Self.webSearchInstructions : Self.noWebSearchInstructions
-        let safety = hasTools ? Self.toolSafetyInstructions : Self.safetyInstructions
-        return ([safety, tools, search] + requestInstructions).joined(separator: "\n\n")
+        return ([Self.safetyInstructions, tools, search] + requestInstructions).joined(separator: "\n\n")
     }
 
     private func turnInput(for message: AIMessage) -> [[String: Any]] {
@@ -463,7 +375,6 @@ final class CodexTurnRunner {
         turn.continuation.finish(
             throwing: AIProviderError.responseFailed(
                 String(localized: "The Codex connection was interrupted.")))
-        if let threadID = turn.threadID { client.cancelElicitations(threadID: threadID) }
         if turns.isEmpty { onTurnEnded?() }
     }
 }

@@ -240,12 +240,24 @@ struct AIConnection: Codable, Equatable, Identifiable, Sendable {
         reasoningOptions?[model] ?? (takesThinkingField ? .thinkingSwitch : nil)
     }
 
-    /// A chat keeps the effort it was given, so one this model no longer offers is never sent.
+    /// A chat keeps the effort it was given; `none` is only sent when the model accepts it.
     func offeredEffort(_ effort: String?, for model: String) -> String? {
         guard let effort, reasoningOptions(for: model)?.efforts.contains(effort) == true else {
             return nil
         }
         return effort
+    }
+
+    /// Guards Quick AI's silent `"none"` default so incompatible models omit the field instead of 400ing.
+    func safeWireEffort(_ effort: String?, for model: String) -> String? {
+        guard effort == ReasoningOptions.noEffort else {
+            return offeredEffort(effort, for: model)
+        }
+        guard let url = URL(string: baseURL) else { return nil }
+        let resolved = Self.cleanupReasoningEffort(
+            provider: provider, baseURL: url, model: model,
+            knownEfforts: reasoningOptions?[model]?.efforts)
+        return resolved == ReasoningOptions.noEffort ? ReasoningOptions.noEffort : nil
     }
 
     mutating func dropDeclaredLevels() {
@@ -318,10 +330,10 @@ struct AIModelCapabilities: Equatable, Sendable {
     static let chatGPT = AIModelCapabilities(
         images: true, documents: false, webSearch: true, tools: false)
     static let codex = AIModelCapabilities(
-        images: true, documents: false, webSearch: true, tools: true)
-    /// Pictures ride in its stream-json input; its own client runs szcast's MCP servers.
+        images: true, documents: false, webSearch: true, tools: false)
+    /// Pictures ride in its stream-json input; MCP tools are disabled.
     static let claudeCommand = AIModelCapabilities(
-        images: true, documents: false, webSearch: false, tools: true)
+        images: true, documents: false, webSearch: false, tools: false)
     /// The on-device model is text-only and reaches nothing, so it offers none of the three.
     static let appleIntelligence = AIModelCapabilities.none
 }
@@ -334,6 +346,7 @@ enum AIModelSource: Codable, Equatable, Hashable, Sendable {
     case grok
     case openCode
     case cursor
+    case pi
     case api(UUID)
 }
 
@@ -348,6 +361,7 @@ extension AIModelSource {
         case .grok: return "grok"
         case .openCode: return "openCode"
         case .cursor: return "cursor"
+        case .pi: return "pi"
         case .api(let id): return "api:" + id.uuidString
         }
     }
@@ -361,15 +375,8 @@ enum AIModelSelection: Codable, Equatable, Hashable, Sendable {
     case grok(model: String, effort: String?)
     case openCode(model: String, effort: String?)
     case cursor(model: String, effort: String?)
+    case pi(model: String, effort: String?)
     case api(connection: UUID, model: String, effort: String?)
-
-    /// The routes whose own client is the MCP client, handed servers rather than szcast's loop.
-    var runsItsOwnTools: Bool {
-        switch self {
-        case .codex, .claude: return true
-        case .appleIntelligence, .localText, .grok, .openCode, .cursor, .api: return false
-        }
-    }
 
     var source: AIModelSource {
         switch self {
@@ -380,6 +387,7 @@ enum AIModelSelection: Codable, Equatable, Hashable, Sendable {
         case .grok: return .grok
         case .openCode: return .openCode
         case .cursor: return .cursor
+        case .pi: return .pi
         case .api(let connection, _, _): return .api(connection)
         }
     }
@@ -389,7 +397,7 @@ enum AIModelSelection: Codable, Equatable, Hashable, Sendable {
         case .appleIntelligence: return AppleIntelligence.modelID
         case .localText(let model), .codex(let model, _), .claude(let model, _),
             .grok(let model, _), .openCode(let model, _), .cursor(let model, _),
-            .api(_, let model, _):
+            .pi(let model, _), .api(_, let model, _):
             return model
         }
     }
@@ -397,7 +405,8 @@ enum AIModelSelection: Codable, Equatable, Hashable, Sendable {
     var effort: String? {
         switch self {
         case .codex(_, let effort), .claude(_, let effort), .grok(_, let effort),
-            .openCode(_, let effort), .cursor(_, let effort), .api(_, _, let effort):
+            .openCode(_, let effort), .cursor(_, let effort), .pi(_, let effort),
+            .api(_, _, let effort):
             return effort
         case .appleIntelligence, .localText:
             return nil
@@ -411,6 +420,7 @@ enum AIModelSelection: Codable, Equatable, Hashable, Sendable {
         case .grok(let model, _): return .grok(model: model, effort: effort)
         case .openCode(let model, _): return .openCode(model: model, effort: effort)
         case .cursor(let model, _): return .cursor(model: model, effort: effort)
+        case .pi(let model, _): return .pi(model: model, effort: effort)
         case .api(let connection, let model, _):
             return .api(connection: connection, model: model, effort: effort)
         case .appleIntelligence, .localText: return self
@@ -429,6 +439,7 @@ enum AIModelSelection: Codable, Equatable, Hashable, Sendable {
         case grok
         case openCode
         case cursor
+        case pi
         case api
     }
 
@@ -485,6 +496,13 @@ enum AIModelSelection: Codable, Equatable, Hashable, Sendable {
                 effort: try value.decodeIfPresent(String.self, forKey: .effort))
             return
         }
+        if container.contains(.pi) {
+            let value = try container.nestedContainer(keyedBy: ValueKeys.self, forKey: .pi)
+            self = .pi(
+                model: try value.decode(String.self, forKey: .model),
+                effort: try value.decodeIfPresent(String.self, forKey: .effort))
+            return
+        }
         let value = try container.nestedContainer(keyedBy: ValueKeys.self, forKey: .api)
         self = .api(
             connection: try value.decode(UUID.self, forKey: .connection),
@@ -518,6 +536,10 @@ enum AIModelSelection: Codable, Equatable, Hashable, Sendable {
             try value.encodeIfPresent(effort, forKey: .effort)
         case .cursor(let model, let effort):
             var value = container.nestedContainer(keyedBy: ValueKeys.self, forKey: .cursor)
+            try value.encode(model, forKey: .model)
+            try value.encodeIfPresent(effort, forKey: .effort)
+        case .pi(let model, let effort):
+            var value = container.nestedContainer(keyedBy: ValueKeys.self, forKey: .pi)
             try value.encode(model, forKey: .model)
             try value.encodeIfPresent(effort, forKey: .effort)
         case .api(let connection, let model, let effort):

@@ -19,6 +19,7 @@ extension InstalledAIKind {
             case .grok: "83C70D38-66BE-4D64-8F1F-BC54FBF83E6B"
             case .openCode: "AF4DC1E6-7D9C-4C65-B278-CDB141C89DD3"
             case .cursor: "76B444D9-4617-45C8-A3E1-71A977C49D8D"
+            case .pi: "B2E9D1C7-4F3A-48E6-9C15-8A7D3E6B04F2"
             }
         return UUID(uuidString: value) ?? UUID()
     }

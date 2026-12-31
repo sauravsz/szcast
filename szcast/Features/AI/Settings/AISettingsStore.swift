@@ -12,99 +12,13 @@ final class AISettingsStore {
     private(set) var defaultModel: AIModelSelection? {
         didSet { persistDefaultModel() }
     }
-    /// Optional model dedicated to dictation & transcript cleanup; falls back to `defaultModel`.
+    /// Optional model dedicated to dictation & transcript cleanup; strictly independent from `defaultModel`.
     private(set) var cleanupModel: AIModelSelection? {
         didSet { persistCleanupModel() }
     }
-    /// Off by default: a prompt reaches a search engine only once the user has said so.
-    var webSearchEnabled: Bool {
-        didSet { defaults.set(webSearchEnabled, forKey: AppSettingsKey.aiWebSearch.rawValue) }
-    }
-    var webSearchProvider: WebSearchProvider {
-        didSet { defaults.set(webSearchProvider.rawValue, forKey: AppSettingsKey.webSearchProvider.rawValue) }
-    }
-    private(set) var webSearchKeysRevision: Int = 0
-
-    func webSearchAPIKey(for provider: WebSearchProvider) -> String? {
-        _ = webSearchKeysRevision
-        return try? KeychainSecretStore.webSearchAPIKeys.secret(for: provider.rawValue)
-    }
-
-    func setWebSearchAPIKey(_ key: String, for provider: WebSearchProvider) {
-        let trimmed = key.trimmingCharacters(in: .whitespacesAndNewlines)
-        if trimmed.isEmpty {
-            try? KeychainSecretStore.webSearchAPIKeys.removeSecret(for: provider.rawValue)
-        } else {
-            try? KeychainSecretStore.webSearchAPIKeys.setSecret(trimmed, for: provider.rawValue)
-        }
-        webSearchKeysRevision += 1
-    }
-
-    func hasWebSearchAPIKey(for provider: WebSearchProvider) -> Bool {
-        _ = webSearchKeysRevision
-        return (try? KeychainSecretStore.webSearchAPIKeys.hasSecret(for: provider.rawValue)) ?? false
-    }
-
-    var hasAnyWebSearchAPIKey: Bool {
-        _ = webSearchKeysRevision
-        return !webSearchProvider.requiresAPIKey
-            || WebSearchProvider.allCases.contains { $0.requiresAPIKey && hasWebSearchAPIKey(for: $0) }
-    }
-
-    var choicesEnabled: Bool {
-        didSet { defaults.set(choicesEnabled, forKey: AppSettingsKey.aiChoices.rawValue) }
-    }
-    /// Off by default: a fold keeps the answer in view, and one click opens the thinking.
-    var expandsReasoning: Bool {
-        didSet {
-            defaults.set(expandsReasoning, forKey: AppSettingsKey.aiExpandsReasoning.rawValue)
-        }
-    }
-    /// Applied to both Quick AI and AI Chat; Concise by default for fast launcher answers.
-    var responseLength: AIResponseLength {
-        didSet {
-            defaults.set(responseLength.rawValue, forKey: AppSettingsKey.aiResponseLength.rawValue)
-        }
-    }
-    /// Appended to `AIInstructions.preamble` on every turn, so it is billed on every turn.
-    var systemPrompt: String {
-        didSet { defaults.set(systemPrompt, forKey: AppSettingsKey.aiSystemPrompt.rawValue) }
-    }
-    /// On by default: without it a model has no idea what app it is answering for.
-    var systemPromptEnabled: Bool {
-        didSet {
-            defaults.set(systemPromptEnabled, forKey: AppSettingsKey.aiSystemPromptEnabled.rawValue)
-        }
-    }
-    /// Forever by default, so upgrading deletes nothing the reader did not ask to lose.
-    var retention: AIRetention {
-        didSet { defaults.set(retention.rawValue, forKey: AppSettingsKey.aiRetention.rawValue) }
-    }
-    /// Font size for AI chat messages, composer, and response elements (default: 14pt).
-    var chatFontSize: CGFloat {
-        didSet { defaults.set(Double(chatFontSize), forKey: AppSettingsKey.chatFontSize.rawValue) }
-    }
-    /// Custom font family for AI chat messages; nil uses system font.
-    var chatFontFamily: String? {
-        didSet { defaults.set(chatFontFamily, forKey: AppSettingsKey.chatFontFamily.rawValue) }
-    }
-    /// Custom monospaced font family for AI chat code blocks; nil uses system monospace.
-    var chatCodeFontFamily: String? {
-        didSet { defaults.set(chatCodeFontFamily, forKey: AppSettingsKey.chatCodeFontFamily.rawValue) }
-    }
-    var opensTo: AIOpensTo {
-        didSet { defaults.set(opensTo.rawValue, forKey: AppSettingsKey.aiOpensTo.rawValue) }
-    }
-    var newChatAfter: AINewChatAfter {
-        didSet {
-            defaults.set(newChatAfter.rawValue, forKey: AppSettingsKey.aiNewChatAfter.rawValue)
-        }
-    }
-    var toolRounds: AIToolRounds {
-        didSet { defaults.set(toolRounds.rawValue, forKey: AppSettingsKey.aiToolRounds.rawValue) }
-    }
-    var agentMemoryEnabled: Bool {
-        didSet { defaults.set(agentMemoryEnabled, forKey: AppSettingsKey.aiAgentMemory.rawValue) }
+    /// Optional model dedicated to Notetaker; falls back to `defaultModel` ("Same as Quick AI") when nil.
+    private(set) var notetakerModel: AIModelSelection? {
+        didSet { persistNotetakerModel() }
     }
     /// Per route, the models its picker lists; no entry lists all it offers, later ones too.
     private(set) var shownModels: [String: [String]] {
@@ -146,7 +60,7 @@ final class AISettingsStore {
         self.defaults = defaults
         self.environmentStore = environmentStore
         self.isAppleIntelligenceAvailable = isAppleIntelligenceAvailable
-        // Built ahead of AppSettings, so seed the bundled font before reading chatFontFamily.
+        // Seed bundled fonts once on first launch.
         BundledFontDefaults.applyIfNeeded(defaults: defaults)
         installedOverrides = Self.decodeInstalledOverrides(
             defaults.data(forKey: AppSettingsKey.aiInstalledOverrides.rawValue))
@@ -156,45 +70,8 @@ final class AISettingsStore {
             defaults.data(forKey: AppSettingsKey.aiDefaultModel.rawValue))
         cleanupModel = Self.decodeDefaultModel(
             defaults.data(forKey: AppSettingsKey.aiCleanupModel.rawValue))
-        webSearchEnabled =
-            defaults.object(forKey: AppSettingsKey.aiWebSearch.rawValue) as? Bool ?? false
-        let savedSearchProvider = defaults.string(forKey: AppSettingsKey.webSearchProvider.rawValue)
-            .flatMap(WebSearchProvider.init(rawValue:))
-        if let savedSearchProvider {
-            webSearchProvider = savedSearchProvider
-        } else {
-            webSearchProvider = .duckDuckGo
-        }
-        choicesEnabled =
-            defaults.object(forKey: AppSettingsKey.aiChoices.rawValue) as? Bool ?? true
-        expandsReasoning =
-            defaults.object(forKey: AppSettingsKey.aiExpandsReasoning.rawValue) as? Bool ?? false
-        responseLength =
-            defaults.string(forKey: AppSettingsKey.aiResponseLength.rawValue)
-            .flatMap(AIResponseLength.init(rawValue:)) ?? .concise
-        systemPrompt = defaults.string(forKey: AppSettingsKey.aiSystemPrompt.rawValue) ?? ""
-        systemPromptEnabled =
-            defaults.object(forKey: AppSettingsKey.aiSystemPromptEnabled.rawValue) as? Bool ?? true
-        // Unset reads as 0, which no retention case carries — `forever` is negative on purpose.
-        retention =
-            AIRetention(rawValue: defaults.integer(forKey: AppSettingsKey.aiRetention.rawValue))
-            ?? .forever
-        let storedChatFontSize = defaults.double(forKey: AppSettingsKey.chatFontSize.rawValue)
-        chatFontSize = storedChatFontSize > 0 ? CGFloat(storedChatFontSize) : 14.0
-        chatFontFamily = defaults.string(forKey: AppSettingsKey.chatFontFamily.rawValue)
-        chatCodeFontFamily = defaults.string(forKey: AppSettingsKey.chatCodeFontFamily.rawValue)
-        opensTo =
-            AIOpensTo(rawValue: defaults.integer(forKey: AppSettingsKey.aiOpensTo.rawValue))
-            ?? .recent
-        newChatAfter =
-            AINewChatAfter(
-                rawValue: defaults.integer(forKey: AppSettingsKey.aiNewChatAfter.rawValue))
-            ?? .fiveMinutes
-        toolRounds =
-            AIToolRounds(rawValue: defaults.integer(forKey: AppSettingsKey.aiToolRounds.rawValue))
-            ?? .twentyFive
-        agentMemoryEnabled =
-            defaults.object(forKey: AppSettingsKey.aiAgentMemory.rawValue) as? Bool ?? false
+        notetakerModel = Self.decodeDefaultModel(
+            defaults.data(forKey: AppSettingsKey.notetakerModel.rawValue))
         shownModels =
             defaults.dictionary(forKey: AppSettingsKey.aiShownModels.rawValue) as? [String: [String]]
             ?? [:]
@@ -217,6 +94,14 @@ final class AISettingsStore {
         }
         if let source = cleanupModel?.source, !isRouteEnabled(source), source.installedKind == nil {
             cleanupModel = nil
+        }
+        if case .api(let connection, let model, _) = notetakerModel,
+            !connections.contains(where: { $0.id == connection && $0.models.contains(model) })
+        {
+            notetakerModel = nil
+        }
+        if let source = notetakerModel?.source, !isRouteEnabled(source), source.installedKind == nil {
+            notetakerModel = nil
         }
         reconcileLocalTextModels()
         if defaultModel == nil {
@@ -248,6 +133,15 @@ final class AISettingsStore {
             guard DictationTextModel(rawValue: model) != nil else { return }
         }
         cleanupModel = selection
+    }
+
+    func selectNotetaker(_ selection: AIModelSelection?) {
+        if case .api(let connection, let model, _) = selection {
+            guard self.connection(id: connection)?.models.contains(model) == true else { return }
+        } else if case .localText(let model) = selection {
+            guard DictationTextModel(rawValue: model) != nil else { return }
+        }
+        notetakerModel = selection
     }
 
     @discardableResult
@@ -311,6 +205,15 @@ final class AISettingsStore {
                 cleanupModel = nil
             }
         }
+        if case .api(connection.id, let model, let effort) = notetakerModel {
+            if connection.models.contains(model) {
+                notetakerModel = .api(
+                    connection: connection.id, model: model,
+                    effort: connection.reasoningOptions(for: model)?.resolvedEffort(effort))
+            } else {
+                notetakerModel = nil
+            }
+        }
         if defaultModel == nil, let model = connection.models.first {
             defaultModel = .api(
                 connection: connection.id, model: model,
@@ -324,6 +227,9 @@ final class AISettingsStore {
         disabledRoutes.remove(AIModelSource.api(id).storageKey)
         if case .api(id, _, _) = cleanupModel {
             cleanupModel = nil
+        }
+        if case .api(id, _, _) = notetakerModel {
+            notetakerModel = nil
         }
         guard case .api(id, _, _) = defaultModel else { return }
         defaultModel = firstAvailableSelection()
@@ -348,6 +254,9 @@ final class AISettingsStore {
         }
         if case .localText(let id) = cleanupModel, DictationTextModel(rawValue: id) == nil {
             cleanupModel = nil
+        }
+        if case .localText(let id) = notetakerModel, DictationTextModel(rawValue: id) == nil {
+            notetakerModel = nil
         }
     }
 
@@ -376,7 +285,8 @@ final class AISettingsStore {
         let selectedModel: String
         switch (kind, defaultModel) {
         case (.claude, .claude(let model, _)), (.grok, .grok(let model, _)),
-            (.openCode, .openCode(let model, _)), (.cursor, .cursor(let model, _)):
+            (.openCode, .openCode(let model, _)), (.cursor, .cursor(let model, _)),
+            (.pi, .pi(let model, _)):
             selectedModel = model
         default:
             return
@@ -404,6 +314,9 @@ final class AISettingsStore {
                 model: replacement.id, effort: replacement.resolvedEffort(nil))
         case .cursor:
             defaultModel = .cursor(
+                model: replacement.id, effort: replacement.resolvedEffort(nil))
+        case .pi:
+            defaultModel = .pi(
                 model: replacement.id, effort: replacement.resolvedEffort(nil))
         case .codex: break
         }
@@ -597,6 +510,14 @@ final class AISettingsStore {
             return
         }
         defaults.set(data, forKey: AppSettingsKey.aiCleanupModel.rawValue)
+    }
+
+    private func persistNotetakerModel() {
+        guard let notetakerModel, let data = try? JSONEncoder().encode(notetakerModel) else {
+            defaults.removeObject(forKey: AppSettingsKey.notetakerModel.rawValue)
+            return
+        }
+        defaults.set(data, forKey: AppSettingsKey.notetakerModel.rawValue)
     }
 
     private func normalized(_ connection: AIConnection) -> AIConnection {

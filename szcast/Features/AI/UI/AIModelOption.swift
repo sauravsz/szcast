@@ -1,4 +1,6 @@
+import AppKit
 import Foundation
+import SwiftUI
 
 struct AIModelOption: Identifiable {
     let selection: AIModelSelection
@@ -18,6 +20,7 @@ struct AIModelOption: Identifiable {
         let grok = installedAI.status(for: .grok)
         let openCode = installedAI.status(for: .openCode)
         let cursor = installedAI.status(for: .cursor)
+        let pi = installedAI.status(for: .pi)
         // The default stays listed even when unticked, or the picker could not show what it holds.
         func shown(_ model: String, _ source: AIModelSource) -> Bool {
             settings.isModelShown(model, in: source)
@@ -42,6 +45,7 @@ struct AIModelOption: Identifiable {
             openCode: enabled.contains(.openCode) && openCode.isReady
                 ? shown(openCode.models, .openCode) : [],
             cursor: enabled.contains(.cursor) && cursor.isReady ? shown(cursor.models, .cursor) : [],
+            pi: enabled.contains(.pi) && pi.isReady ? shown(pi.models, .pi) : [],
             connections: settings.connections.compactMap { connection in
                 guard settings.isRouteEnabled(.api(connection.id)) else { return nil }
                 var trimmed = connection
@@ -69,6 +73,7 @@ struct AIModelOption: Identifiable {
     }
 
     static let cursorIcon = PopoverMenuIcon.asset(AIBrand.cursor.assetName)
+    static let piIcon = PopoverMenuIcon.symbol("terminal")
 
     /// Every route the Mac can reach, on-device first: it is the one an unconfigured Mac has.
     private static func catalog(
@@ -79,6 +84,7 @@ struct AIModelOption: Identifiable {
         grok: [InstalledAIModel],
         openCode: [InstalledAIModel],
         cursor: [InstalledAIModel],
+        pi: [InstalledAIModel],
         connections: [AIConnection]
     ) -> [AIModelOption] {
         let onDevice =
@@ -123,6 +129,11 @@ struct AIModelOption: Identifiable {
                 selection: .cursor(model: model.id, effort: nil), title: model.name,
                 sourceTitle: "Cursor", menuIcon: cursorIcon)
         }
+        let pi = pi.map { model in
+            AIModelOption(
+                selection: .pi(model: model.id, effort: nil), title: model.name,
+                sourceTitle: "Pi", menuIcon: piIcon)
+        }
         let api = connections.flatMap { connection in
             connection.models.map { model in
                 AIModelOption(
@@ -132,7 +143,7 @@ struct AIModelOption: Identifiable {
                     menuIcon: icon(for: connection.provider, model: model))
             }
         }
-        return onDevice + localGGUF + codex + claude + grok + openCode + cursor + api
+        return onDevice + localGGUF + codex + claude + grok + openCode + cursor + pi + api
     }
 
     private static func groupedCatalog(
@@ -143,13 +154,14 @@ struct AIModelOption: Identifiable {
         grok: [InstalledAIModel],
         openCode: [InstalledAIModel],
         cursor: [InstalledAIModel],
+        pi: [InstalledAIModel],
         connections: [AIConnection]
     ) -> [AIModelOptionGroup] {
         var groups: [AIModelOptionGroup] = []
         for option in catalog(
             appleIntelligence: appleIntelligence, localTextModels: localTextModels,
             codex: codex, claude: claude, grok: grok,
-            openCode: openCode, cursor: cursor, connections: connections)
+            openCode: openCode, cursor: cursor, pi: pi, connections: connections)
         {
             if groups.last?.id == option.selection.source {
                 groups[groups.count - 1].options.append(option)
@@ -176,7 +188,7 @@ struct AIModelOption: Identifiable {
             return selection
         case .codex:
             effort = subscription.models.first { $0.id == model }?.resolvedEffort(nil)
-        case .claude, .grok, .openCode, .cursor:
+        case .claude, .grok, .openCode, .cursor, .pi:
             effort = installedAI.models(for: selection.source)
                 .first { $0.id == model }?.resolvedEffort(nil)
         case .api(let connection):
@@ -198,7 +210,7 @@ struct AIModelOption: Identifiable {
             return []
         case .codex:
             return subscription.models.first { $0.id == model }?.efforts ?? []
-        case .claude, .grok, .openCode, .cursor:
+        case .claude, .grok, .openCode, .cursor, .pi:
             return installedAI.models(for: selection.source).first { $0.id == model }?.efforts ?? []
         case .api(let connection):
             return settings.connection(id: connection)?.reasoningOptions(for: model)?
@@ -217,4 +229,36 @@ struct AIModelOptionGroup: Identifiable {
     let title: String
     var options: [AIModelOption]
     var id: AIModelSource { source }
+}
+
+/// A menu draws an image at its own size, so a brand mark is redrawn at the symbols' size.
+struct MenuIconImage: View {
+    let icon: PopoverMenuIcon
+    var edge: CGFloat = 16
+
+    var body: some View {
+        switch icon {
+        case .symbol(let name):
+            Image(systemName: name)
+        case .asset(let name):
+            if let image = Self.sized(name, edge: edge) {
+                Image(nsImage: image)
+            } else {
+                Image(systemName: "sparkles")
+            }
+        case .file, .thumbnail, .blank:
+            Image(systemName: "sparkles")
+        }
+    }
+
+    private static func sized(_ name: String, edge: CGFloat) -> NSImage? {
+        guard let source = NSImage(named: name) else { return nil }
+        let size = NSSize(width: edge, height: edge)
+        let image = NSImage(size: size, flipped: false) { rect in
+            source.draw(in: rect)
+            return true
+        }
+        image.isTemplate = true
+        return image
+    }
 }

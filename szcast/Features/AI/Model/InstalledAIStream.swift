@@ -5,30 +5,59 @@ struct InstalledAIStreamFrame: Equatable, Sendable {
     var sessionID: String?
     var error: String?
     var completed = false
-    /// A tool call the CLI is holding open; the runner answers it and the turn carries on.
-    var controlRequest: ClaudeControlProtocol.Request?
-    var unsupportedRequestID: String?
-    /// The round cap ended the turn. Only the runner knows the number to say it with.
-    var stoppedAtRoundCap = false
 }
 
 enum InstalledAIStreamDecoder {
     static func decode(
-        _ data: Data, kind: InstalledAIKind, servers: [AIToolServer] = []
+        _ data: Data, kind: InstalledAIKind
     ) -> InstalledAIStreamFrame {
         guard let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
             let type = object["type"] as? String
         else { return InstalledAIStreamFrame() }
         switch kind {
         case .openCode: return openCode(object, type: type)
-        case .claude: return claude(object, type: type, servers: servers)
+        case .claude: return claude(object, type: type)
         case .cursor: return cursor(object, type: type)
         case .grok: return grok(object, type: type)
+        case .pi: return pi(object, type: type)
         case .codex: return InstalledAIStreamFrame()
         }
     }
 
     /// No line closes the stream: the runner takes a clean exit as the finish.
+    private static func pi(_ object: [String: Any], type: String) -> InstalledAIStreamFrame {
+        var frame = InstalledAIStreamFrame()
+        switch type {
+        case "message_update":
+            guard let event = object["assistantMessageEvent"] as? [String: Any],
+                let eventType = event["type"] as? String
+            else { return frame }
+            let delta = event["delta"] as? String ?? ""
+            switch eventType {
+            case "text_delta":
+                if !delta.isEmpty { frame.events = [.text(delta)] }
+            case "thinking_delta":
+                frame.events = delta.isEmpty ? [.thinking] : [.thinking, .reasoning(delta)]
+            default:
+                break
+            }
+        case "message_end", "turn_end":
+            guard let msg = object["message"] as? [String: Any] else { return frame }
+            let stopReason = msg["stopReason"] as? String
+            if stopReason == "error" || stopReason == "aborted" {
+                frame.error = (msg["errorMessage"] as? String)
+                    ?? String(localized: "Pi could not finish the response.")
+            }
+        case "agent_end":
+            frame.completed = true
+        case "error":
+            frame.error = message(in: object) ?? String(localized: "Pi could not finish the response.")
+        default:
+            break
+        }
+        return frame
+    }
+
     private static func openCode(
         _ object: [String: Any], type: String
     ) -> InstalledAIStreamFrame {
@@ -73,18 +102,9 @@ enum InstalledAIStreamDecoder {
     }
 
     private static func claude(
-        _ object: [String: Any], type: String, servers: [AIToolServer]
+        _ object: [String: Any], type: String
     ) -> InstalledAIStreamFrame {
         var frame = InstalledAIStreamFrame()
-        if !servers.isEmpty, type == "control_request" {
-            frame.controlRequest = ClaudeControlProtocol.request(object)
-            frame.unsupportedRequestID = ClaudeControlProtocol.unsupportedRequestID(object)
-            return frame
-        }
-        if !servers.isEmpty, type == "assistant" || type == "user" {
-            frame.events = toolEvents(in: object, servers: servers)
-            return frame
-        }
         // Summaries arrive as several thinking blocks; a break keeps them from running together.
         if type == "stream_event", let event = object["event"] as? [String: Any],
             event["type"] as? String == "content_block_start",
@@ -110,11 +130,6 @@ enum InstalledAIStreamDecoder {
             return frame
         }
         guard type == "result" else { return frame }
-        // The cap's own subtype comes with an empty `result`, so it is read before the error is.
-        if object["subtype"] as? String == "error_max_turns" {
-            frame.stoppedAtRoundCap = true
-            return frame
-        }
         if object["is_error"] as? Bool == true {
             frame.error =
                 object["result"] as? String
@@ -126,31 +141,6 @@ enum InstalledAIStreamDecoder {
         }
         frame.completed = true
         return frame
-    }
-
-    /// `tool_use` and `tool_result` blocks, as the two events a transcript row is built from.
-    private static func toolEvents(
-        in object: [String: Any], servers: [AIToolServer]
-    ) -> [AIStreamEvent] {
-        guard let message = object["message"] as? [String: Any],
-            let content = message["content"] as? [[String: Any]]
-        else { return [] }
-        return content.compactMap { block in
-            switch block["type"] as? String {
-            case "tool_use":
-                guard let id = block["id"] as? String, let name = block["name"] as? String,
-                    let call = ClaudeMCPLaunch.route(name)
-                else { return nil }
-                return .toolCall(
-                    id: id, origin: AIToolServerRow.title(of: call.handle, in: servers),
-                    title: AIToolServerRow.label(call.tool))
-            case "tool_result":
-                guard let id = block["tool_use_id"] as? String else { return nil }
-                return .toolResult(id: id, isError: block["is_error"] as? Bool == true)
-            default:
-                return nil
-            }
-        }
     }
 
     /// Cached prompt tokens sit outside `input_tokens`, and only `modelUsage` names the window.
@@ -181,8 +171,7 @@ enum InstalledAIStreamDecoder {
     private static func grok(
         _ object: [String: Any], type: String
     ) -> InstalledAIStreamFrame {
-        // Grok shares the frame shape but never the tools: `--deny *` refuses every call.
-        var frame = claude(object, type: type, servers: [])
+        var frame = claude(object, type: type)
         if let sessionID = object["session_id"] as? String, !sessionID.isEmpty {
             frame.sessionID = sessionID
         }

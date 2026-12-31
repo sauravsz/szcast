@@ -7,20 +7,16 @@ struct ChatSession: Equatable, Sendable {
     private(set) var messages: [ChatMessage]
     /// The route this chat talks to, so coming back to it comes back to the same model.
     var model: AIModelSelection?
-    /// The preset that started the chat; it can change only until the first message is sent.
-    var preset: ChatPreset.Stamp?
 
     init(
         id: UUID = UUID(), createdAt: Date = Date(), updatedAt: Date? = nil,
-        messages: [ChatMessage] = [], model: AIModelSelection? = nil,
-        preset: ChatPreset.Stamp? = nil
+        messages: [ChatMessage] = [], model: AIModelSelection? = nil
     ) {
         self.id = id
         self.createdAt = createdAt
         self.updatedAt = updatedAt ?? createdAt
         self.messages = messages
         self.model = model
-        self.preset = preset
     }
 
     var title: String {
@@ -154,8 +150,7 @@ struct ChatSession: Equatable, Sendable {
                 let attached = String(localized: "attached: \(names.joined(separator: ", "))")
                 turn += " _(\(attached))_"
             }
-            // The choices fence drew buttons; in a pasted transcript it is only markup.
-            let text = message.role == .assistant ? ChatChoices.split(message.text).text : message.text
+            let text = message.text
             parts.append(turn + "\n\n" + text)
         }
         return parts.joined(separator: "\n\n")

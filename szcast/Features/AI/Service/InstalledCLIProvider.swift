@@ -7,12 +7,11 @@ struct InstalledCLIProvider: AIProvider {
     @MainActor
     init(
         kind: InstalledAIKind, executable: URL?, model: String, effort: String?, workspace: URL,
-        launch: InstalledAILaunch = InstalledAILaunch(), toolServers: AIToolServerSession? = nil,
-        toolSession: AIToolSession? = nil
+        launch: InstalledAILaunch = InstalledAILaunch()
     ) {
         runner = InstalledCLITurnRunner(
             kind: kind, executable: executable, model: model, effort: effort,
-            workspace: workspace, launch: launch, toolServers: toolServers, toolSession: toolSession)
+            workspace: workspace, launch: launch)
     }
 
     func stream(_ request: AIRequest) -> AIProviderStream {
@@ -26,12 +25,6 @@ private final class InstalledCLITurnRunner {
         You are generating text inside szcast. Do not invoke tools, read files, inspect the \
         environment, access external resources, or modify anything. Use only the conversation and \
         instructions in this request.
-        """
-    private static let toolSafetyInstructions = """
-        You are generating text inside szcast. The only tools you may use are the MCP tools \
-        supplied with this request, and you may use them for anything they offer. Do not run \
-        commands, read files, inspect the environment, access external resources, or modify \
-        anything except through them.
         """
 
     private static var maximumPartialLineBytes: Int {
@@ -51,9 +44,6 @@ private final class InstalledCLITurnRunner {
     private let effort: String?
     private let workspace: URL
     private let launch: InstalledAILaunch
-    private let toolServers: AIToolServerSession?
-    private let toolSession: AIToolSession?
-    private var bridge: OpenCodeMCPBridge?
 
     private var token: TurnToken?
     private var process: Process?
@@ -61,15 +51,12 @@ private final class InstalledCLITurnRunner {
     private var outputBuffer = Data()
     private var errorBuffer = Data()
     private var turnSessionID: String?
-    /// Every file is the turn's own and private: its prompt, its MCP secrets, its pictures.
+    /// Every file is the turn's own and private: its prompt and its pictures.
     private var privateFiles: [URL] = []
     private var activeExecutable: URL?
-    /// What this turn armed, empty on every route and every turn that offers no server.
-    private var activeServers: [AIToolServer] = []
     private var exitStatus: Int32?
     private var outputClosed = false
     private var input: FileHandle?
-    private var consents: [Task<Void, Never>] = []
     /// Serial queue preserves line order without pinning cooperative pool threads on full pipes.
     private static let ioQueue = DispatchQueue(
         label: "com.sauravsz.szcast.installed-cli.io",
@@ -83,8 +70,7 @@ private final class InstalledCLITurnRunner {
 
     init(
         kind: InstalledAIKind, executable: URL?, model: String, effort: String?, workspace: URL,
-        launch: InstalledAILaunch, toolServers: AIToolServerSession? = nil,
-        toolSession: AIToolSession? = nil
+        launch: InstalledAILaunch
     ) {
         self.kind = kind
         self.launch = launch
@@ -92,8 +78,6 @@ private final class InstalledCLITurnRunner {
         self.model = model
         self.effort = effort
         self.workspace = workspace
-        self.toolServers = toolServers
-        self.toolSession = kind == .openCode ? toolSession : nil
     }
 
     nonisolated func stream(_ request: AIRequest) -> AIProviderStream {
@@ -169,27 +153,9 @@ private final class InstalledCLITurnRunner {
             return
         }
 
-        activeServers = await resolvedToolServers()
         let prompt = prompt(for: request)
         let images = request.messages.last { $0.role == .user }?.images ?? []
         var files: [URL] = []
-        var configURL: URL?
-        if !activeServers.isEmpty {
-            let url = workspace.appending(path: ClaudeMCPLaunch.configurationFileName())
-            do {
-                try await Self.writePrivateFile(
-                    Data(ClaudeMCPLaunch.configuration(servers: activeServers).utf8), to: url)
-            } catch {
-                try? FileManager.default.removeItem(at: url)
-                activeServers = []
-                continuation.finish(
-                    throwing: AIProviderError.unavailable(
-                        String(localized: "szcast could not write its private MCP configuration.")))
-                return
-            }
-            configURL = url
-            files.append(url)
-        }
         var grokPrompt: URL?
         if kind == .grok {
             let url = workspace.appending(path: "szcast-prompt-\(UUID().uuidString).txt")
@@ -224,28 +190,6 @@ private final class InstalledCLITurnRunner {
             files += attachments
         }
 
-        var bridge: OpenCodeMCPBridge?
-        var openCodeConfiguration: String?
-        defer {
-            if self.bridge !== bridge { bridge?.stop() }
-        }
-        if let toolSession, !toolSession.tools.isEmpty {
-            let connection = OpenCodeMCPBridge(session: toolSession) { event in
-                continuation.yield(event)
-            } failure: { [weak self] message in
-                guard self?.token === token else { return }
-                self?.fail(message)
-            }
-            bridge = connection
-            do {
-                openCodeConfiguration = try await connection.start()
-            } catch {
-                Self.remove(files)
-                continuation.finish(throwing: error)
-                return
-            }
-        }
-
         let process = Process()
         let stdin = Pipe()
         let stdout = Pipe()
@@ -253,12 +197,8 @@ private final class InstalledCLITurnRunner {
         process.executableURL = executable
         process.currentDirectoryURL = workspace
         process.environment = environment(for: executable)
-        if let openCodeConfiguration {
-            process.environment?["OPENCODE_CONFIG_CONTENT"] = openCodeConfiguration
-        }
         process.standardInput = kind == .grok ? FileHandle.nullDevice : stdin
-        process.arguments = arguments(
-            promptFile: grokPrompt, mcpConfig: configURL, attachments: attachments)
+        process.arguments = arguments(promptFile: grokPrompt, attachments: attachments)
         process.standardOutput = stdout
         process.standardError = stderr
         stdout.fileHandleForReading.readabilityHandler = { [weak self] handle in
@@ -305,7 +245,6 @@ private final class InstalledCLITurnRunner {
         }
         privateFiles = files
         self.process = process
-        self.bridge = bridge
         activeExecutable = executable
         self.token = token
         exitStatus = nil
@@ -313,19 +252,34 @@ private final class InstalledCLITurnRunner {
         self.continuation = continuation
         guard kind != .grok else { return }
         input = stdin.fileHandleForWriting
-        // A child that exits before reading must fail the write, not SIGPIPE szcast.
         _ = fcntl(stdin.fileHandleForWriting.fileDescriptor, F_SETNOSIGPIPE, 1)
         guard kind == .claude else {
             write(Data(prompt.utf8), closing: true)
             return
         }
-        // Framed as JSON, so a picture rides beside the text as a content block.
-        guard let line = ClaudeControlProtocol.userMessage(prompt, images: images) else {
+        guard let line = Self.claudeUserMessage(prompt, images: images) else {
             fail(String(localized: "szcast could not frame the request for \(kind.title)."))
             return
         }
-        // A tool loop answers on the same pipe, so an armed turn keeps stdin open for it.
-        write(line, closing: activeServers.isEmpty)
+        write(line, closing: true)
+    }
+
+    /// The single user message a Claude `stream-json` turn sends on stdin.
+    private static func claudeUserMessage(_ text: String, images: [AIImage] = []) -> Data? {
+        let pictures: [[String: Any]] = images.map { image in
+            [
+                "type": "image",
+                "source": [
+                    "type": "base64", "media_type": image.mimeType,
+                    "data": image.data.base64EncodedString()
+                ]
+            ]
+        }
+        let content: Any = images.isEmpty ? text : pictures + [["type": "text", "text": text]]
+        var line = try? JSONSerialization.data(
+            withJSONObject: ["type": "user", "message": ["role": "user", "content": content]])
+        line?.append(0x0A)
+        return line
     }
 
     /// A pipe write past the buffer blocks until the child drains it, so never on the main actor.
@@ -384,18 +338,7 @@ private final class InstalledCLITurnRunner {
         for url in urls { try? FileManager.default.removeItem(at: url) }
     }
 
-    /// What this turn may offer: nothing at all unless the route is Claude and MCP armed it.
-    private func resolvedToolServers() async -> [AIToolServer] {
-        guard kind == .claude, let toolServers, !InstalledAIManager.hasManagedMCPPolicy else {
-            return []
-        }
-        return await toolServers.servers()
-    }
-
-    /// Nothing to call is one request; an armed turn takes the reader's cap, which may be none.
-    private var roundCap: Int? { activeServers.isEmpty ? 1 : toolServers?.rounds }
-
-    private func arguments(promptFile: URL?, mcpConfig: URL?, attachments: [URL]) -> [String] {
+    private func arguments(promptFile: URL?, attachments: [URL]) -> [String] {
         switch kind {
         case .claude:
             var result = [
@@ -403,27 +346,17 @@ private final class InstalledCLITurnRunner {
                 "--model", model,
                 "--input-format", "stream-json",
                 "--output-format", "stream-json",
-                // A `-p` run omits thinking text unless a display is named; the setting is ignored.
                 "--thinking-display", "summarized",
                 "--verbose",
                 "--include-partial-messages",
                 "--no-session-persistence",
                 "--disable-slash-commands",
                 "--tools", "",
-                // `--bare` is not among these: it refuses the OAuth sign-in this whole route reuses.
                 "--no-chrome",
-                "--system-prompt",
-                mcpConfig == nil ? Self.safetyInstructions : Self.toolSafetyInstructions
-            ]
-            if let mcpConfig {
-                result += ClaudeMCPLaunch.arguments(
-                    configurationPath: mcpConfig.path, handles: activeServers.map(\.handle),
-                    rounds: roundCap)
-            } else {
-                // A route with nothing to call keeps every tool off and the turn to one request.
-                result += ["--disallowedTools", "*", "--max-turns", "1"]
-                result += InstalledAIManager.claudeWithoutMCPArguments
-            }
+                "--system-prompt", Self.safetyInstructions,
+                "--disallowedTools", "*",
+                "--max-turns", "1"
+            ] + InstalledAIManager.claudeWithoutMCPArguments
             if let effort { result += ["--effort", effort] }
             return result
         case .openCode:
@@ -468,6 +401,27 @@ private final class InstalledCLITurnRunner {
                 "--output-format", "stream-json",
                 "--stream-partial-output"
             ]
+        case .pi:
+            var result = [
+                "--print",
+                "--mode", "json",
+                "--no-session",
+                "--no-tools",
+                "--no-mcp",
+                "--no-extensions",
+                "--no-skills",
+                "--no-prompt-templates",
+                "--no-themes",
+                "--no-context-files",
+                "--model", model
+            ]
+            if let effort {
+                let mapped = effort == AIConnection.ReasoningOptions.noEffort ? "off" : effort
+                if ["off", "minimal", "low", "medium", "high", "xhigh", "max"].contains(mapped) {
+                    result += ["--thinking", mapped]
+                }
+            }
+            return result
         case .codex:
             return []
         }
@@ -482,10 +436,7 @@ private final class InstalledCLITurnRunner {
     }
 
     private func prompt(for request: AIRequest) -> String {
-        var sections = [
-            activeServers.isEmpty && toolSession?.tools.isEmpty != false
-                ? Self.safetyInstructions : Self.toolSafetyInstructions
-        ]
+        var sections = [Self.safetyInstructions]
         if let instructions = request.instructions?.trimmingCharacters(in: .whitespacesAndNewlines),
             !instructions.isEmpty
         {
@@ -517,9 +468,7 @@ private final class InstalledCLITurnRunner {
             }
             outputBuffer.removeSubrange(...newline)
             guard !line.isEmpty else { continue }
-            apply(
-                InstalledAIStreamDecoder.decode(
-                    Data(line), kind: kind, servers: activeServers), token: token)
+            apply(InstalledAIStreamDecoder.decode(Data(line), kind: kind), token: token)
         }
         if outputBuffer.count > Self.maximumPartialLineBytes {
             fail(String(localized: "\(kind.title) returned an oversized response."))
@@ -528,57 +477,19 @@ private final class InstalledCLITurnRunner {
 
     private func apply(_ frame: InstalledAIStreamFrame, token: TurnToken) {
         if let sessionID = frame.sessionID { turnSessionID = sessionID }
-        if let request = frame.controlRequest {
-            answer(request, token: token)
-            return
-        }
-        if let id = frame.unsupportedRequestID {
-            let refusal = "szcast does not answer this request."
-            if let line = ClaudeControlProtocol.error(to: id, message: refusal) {
-                write(line, closing: false)
-            }
-            return
-        }
         for event in frame.events { continuation?.yield(event) }
-        if frame.stoppedAtRoundCap {
-            fail(
-                roundCap.map { String(localized: "Stopped after \($0) rounds of tool calls.") }
-                    ?? String(localized: "\(kind.title) could not finish the response."))
-        } else if let error = frame.error {
+        if let error = frame.error {
             fail(error)
         } else if frame.completed {
             finish()
-            // A stream-json turn is answered; closing stdin is what lets the child leave.
             write(Data(), closing: true)
         }
     }
 
     private func finish() {
-        bridge?.stop()
         continuation?.yield(.finished)
         continuation?.finish()
         continuation = nil
-    }
-
-    /// The reader's decision, through the same trust policy and dialog the BYOK loop asks with.
-    private func answer(_ request: ClaudeControlProtocol.Request, token: TurnToken) {
-        consents.append(
-            Task { [weak self] in
-                let allowed = await self?.toolServers?.consent(request.call) ?? false
-                guard let self, self.token === token else { return }
-                guard
-                    let line = ClaudeControlProtocol.response(
-                        to: request, allowed: allowed,
-                        message: "The user declined this tool call.")
-                else { return }
-                self.write(line, closing: false)
-            })
-    }
-
-    /// A question still waiting its turn belongs to a turn that is over, so it is never asked.
-    private func cancelConsents() {
-        for consent in consents { consent.cancel() }
-        consents = []
     }
 
     private func consumeError(_ data: Data, token: TurnToken) {
@@ -618,7 +529,6 @@ private final class InstalledCLITurnRunner {
     }
 
     private func fail(_ message: String) {
-        bridge?.stop()
         continuation?.finish(throwing: AIProviderError.responseFailed(message))
         continuation = nil
         process?.terminate()
@@ -630,9 +540,6 @@ private final class InstalledCLITurnRunner {
     }
 
     private func cancelActiveTurn() {
-        bridge?.stop()
-        bridge = nil
-        cancelConsents()
         continuation?.finish(throwing: CancellationError())
         continuation = nil
         process?.terminate()
@@ -666,7 +573,7 @@ private final class InstalledCLITurnRunner {
         case .cursor:
             let root = Self.cursorChatsRoot()
             Self.cleanupQueue.async { Self.deleteCursorChat(sessionID, root: root) }
-        case .claude, .codex:
+        case .claude, .codex, .pi:
             break
         }
     }
@@ -707,9 +614,6 @@ private final class InstalledCLITurnRunner {
     }
 
     private func cleanup() {
-        bridge?.stop()
-        bridge = nil
-        cancelConsents()
         process?.terminationHandler = nil
         (process?.standardOutput as? Pipe)?.fileHandleForReading.readabilityHandler = nil
         (process?.standardError as? Pipe)?.fileHandleForReading.readabilityHandler = nil
@@ -723,7 +627,6 @@ private final class InstalledCLITurnRunner {
         outputClosed = false
         removePrivateFiles()
         activeExecutable = nil
-        activeServers = []
         write(Data(), closing: true)
     }
 }

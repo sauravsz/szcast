@@ -27,7 +27,7 @@ final class InstalledAIManager {
         hasManagedMCPPolicy ? [] : ["--strict-mcp-config", "--mcp-config", #"{"mcpServers":{}}"#]
     }
 
-    /// A control request answered without a prompt, so the CLI replies without calling a model.
+    /// Used when probing Claude Code's `initialize` model catalog without calling a model.
     nonisolated private static var claudeControlArguments: [String] {
         [
             "-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose",
@@ -57,8 +57,7 @@ final class InstalledAIManager {
         for file in files {
             let name = file.lastPathComponent
             guard
-                (name.hasPrefix("szcast-mcp-") && name.hasSuffix(".json"))
-                    || (name.hasPrefix("szcast-prompt-") && name.hasSuffix(".txt")),
+                name.hasPrefix("szcast-prompt-") && name.hasSuffix(".txt"),
                 let modified = try? file.resourceValues(forKeys: [.contentModificationDateKey])
                     .contentModificationDate,
                 modified < launch
@@ -139,28 +138,8 @@ final class InstalledAIManager {
         statuses[kind] = InstalledAIStatus()
     }
 
-    /// Claude Code names its own sessions; asking it here costs one small request, not a turn.
-    func claudeTitle(for description: String) async -> String? {
-        guard status(for: .claude).isReady, let executable = status(for: .claude).executable,
-            let request = InstalledAIModel.claudeTitleRequest(description)
-        else { return nil }
-        let output = await InstalledAIProbe.request(
-            executable: executable, arguments: Self.claudeControlArguments,
-            workspace: workspace,
-            environment: ExecutableLocator.environment(
-                running: executable, inherited: launchSettings(.claude).inherited(for: .claude)),
-            input: Data(request.utf8),
-            until: { output in
-                // A whole line: the ID arrives before the title, so a chunk may split between them.
-                output.split(separator: "\n", omittingEmptySubsequences: false).dropLast()
-                    .contains { $0.contains(InstalledAIModel.claudeTitleRequestID) }
-            })
-        return InstalledAIModel.claudeTitle(output).flatMap(ChatTitle.sanitize)
-    }
-
     func provider(
-        kind: InstalledAIKind, model: String, effort: String?,
-        toolServers: AIToolServerSession? = nil, toolSession: AIToolSession? = nil
+        kind: InstalledAIKind, model: String, effort: String?
     ) throws -> any AIProvider {
         guard kind != .codex else {
             throw AIProviderError.unavailable(
@@ -177,8 +156,7 @@ final class InstalledAIManager {
         }
         return InstalledCLIProvider(
             kind: kind, executable: status.executable, model: model, effort: effort,
-            workspace: workspace, launch: launchSettings(kind), toolServers: toolServers,
-            toolSession: toolSession)
+            workspace: workspace, launch: launchSettings(kind))
     }
 
     private enum Command {
@@ -326,6 +304,18 @@ final class InstalledAIManager {
                         : .failed(
                             String(localized: "Cursor returned no models.")),
                     version: version, executable: executable, models: catalog)
+            )
+        case .pi:
+            let models = await InstalledAIProbe.run(
+                executable: executable, arguments: ["--list-models"], workspace: workspace,
+                environment: environment)
+            let catalog = InstalledAIModel.piCatalog(models.output)
+            return (
+                kind,
+                InstalledAIStatus(
+                    phase: models.status == 0 && !catalog.isEmpty ? .ready : .signInRequired,
+                    version: version, executable: executable,
+                    models: models.status == 0 ? catalog : [])
             )
         case .codex:
             return (kind, InstalledAIStatus(phase: .idle))

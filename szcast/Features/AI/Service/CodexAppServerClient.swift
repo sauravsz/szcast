@@ -29,16 +29,11 @@ final class CodexAppServerClient {
 
     var onNotification: ((String, [String: JSONValue]) -> Void)?
     var onExit: ((String) -> Void)?
-    /// Answers a tool call's ask; nil, or a false answer, declines it.
-    var onElicitation: ((CodexElicitation) async -> Bool)?
-    /// A launch is about to replace a running process, whose threads go with it.
-    var onRelaunch: (() -> Void)?
     /// The reader's command path and variables, asked at each launch so an edit takes the next one.
     var launchSettings: () -> InstalledAILaunch = { InstalledAILaunch() }
 
     private let codexHome: URL?
     let workspace: URL
-    /// The command the last launch ran, kept after it stops so Settings can still name it.
     private(set) var executable: URL?
     private var process: Process?
     private var processID: UUID?
@@ -47,11 +42,7 @@ final class CodexAppServerClient {
     private var stderrBuffer = Data()
     private var nextID = 1
     private var pending: [Int: PendingRequest] = [:]
-    /// What the process was launched with; it is fixed at exec, so a different list relaunches.
-    private(set) var toolServers: [AIToolServer] = []
-    private var elicitations: [(threadID: String?, task: Task<Void, Never>)] = []
-    private var pendingLaunch: (id: UUID, servers: [AIToolServer], task: Task<Void, Error>)?
-    /// Bumped by `stop`, so a launch still reading the list does not start a process after it.
+    private var pendingLaunch: (id: UUID, task: Task<Void, Error>)?
     private var generation = 0
 
     init(codexHome: URL? = nil, workspace: URL) {
@@ -89,33 +80,36 @@ final class CodexAppServerClient {
             executable: executable, arguments: configurationFlags + ["mcp", "list", "--json"],
             workspace: workspace, environment: environment)
         guard result.status == 0 else { return nil }
-        return CodexMCPLaunch.foreignNames(listing: result.output)
+        guard let entries = JSONValue(data: Data(result.output.utf8))?.arrayValue else { return nil }
+        var names: [String] = []
+        for entry in entries {
+            guard let name = entry.objectValue?["name"]?.stringValue else { return nil }
+            names.append(name)
+        }
+        return names
     }
 
     var isRunning: Bool { process?.isRunning == true }
 
-    /// One launch at a time, handshake included; every caller for the same list awaits it.
-    func start(toolServers: [AIToolServer] = []) async throws {
+    /// One launch at a time, handshake included.
+    func start() async throws {
         let generation = self.generation
-        while let pending = pendingLaunch {
-            if pending.servers == toolServers { return try await pending.task.value }
-            _ = await pending.task.result
-            try checkStillWanted(since: generation)
+        if let pending = pendingLaunch {
+            return try await pending.task.value
         }
-        if isRunning, self.toolServers == toolServers { return }
+        if isRunning { return }
         let id = UUID()
         let task = Task {
             defer { if pendingLaunch?.id == id { pendingLaunch = nil } }
-            try await launch(toolServers, since: generation)
+            try await launch(since: generation)
         }
-        pendingLaunch = (id, toolServers, task)
+        pendingLaunch = (id, task)
         try await task.value
     }
 
-    /// A status check has no list of its own: it joins whatever launch is pending or running.
+    /// A status check joins whatever launch is pending or running.
     func startForCheck() async throws {
         let generation = self.generation
-        // A failed launch does not answer the check, which then starts plainly on its own.
         while let pending = pendingLaunch {
             _ = await pending.task.result
             try checkStillWanted(since: generation)
@@ -129,7 +123,7 @@ final class CodexAppServerClient {
         try checkNotStopped(since: generation)
     }
 
-    private func launch(_ toolServers: [AIToolServer], since generation: Int) async throws {
+    private func launch(since generation: Int) async throws {
         let settings = launchSettings()
         let executable: URL
         switch settings.command() {
@@ -146,14 +140,8 @@ final class CodexAppServerClient {
         self.executable = executable
         let inherited = settings.inherited(for: .codex)
         try checkNotStopped(since: generation)
-        // The list is only readable at launch, so the old process cannot be talked into it.
         if isRunning {
-            onRelaunch?()
             stop(error: ClientError.processExited(String(localized: "Codex stopped.")))
-        }
-        guard let secrets = CodexMCPLaunch.environment(servers: toolServers) else {
-            throw ClientError.launchFailed(
-                String(localized: "Two MCP servers' secrets would share one variable."))
         }
         do {
             try FileManager.default.createDirectory(
@@ -171,7 +159,7 @@ final class CodexAppServerClient {
                 String(localized: "Its private support folder could not be prepared."))
         }
 
-        // Unread, the reader's servers would start inside the chat; so Codex does not start either.
+        // Disable the user's own external Codex MCP servers so they cannot run inside szcast turns.
         guard
             let foreign = await Self.foreignServerNames(
                 executable: executable, workspace: workspace, codexHome: codexHome,
@@ -186,7 +174,7 @@ final class CodexAppServerClient {
                         """))
         }
         try checkNotStopped(since: generation)
-        if let name = CodexMCPLaunch.unaddressableName(foreign) {
+        if let name = foreign.first(where: { $0.contains(".") || $0.contains("=") }) {
             throw ClientError.launchFailed(
                 String(
                     localized: """
@@ -195,26 +183,16 @@ final class CodexAppServerClient {
                         in your Codex configuration.
                         """))
         }
-        if let taken = CodexMCPLaunch.takenName(servers: toolServers, foreignNames: foreign) {
-            throw ClientError.launchFailed(
-                String(
-                    localized: """
-                        Your Codex configuration has its own MCP server named \u{201C}\(taken)\u{201D}. \
-                        Rename it to use this szcast server with Codex.
-                        """))
-        }
+        let disableFlags = foreign.flatMap { ["-c", "mcp_servers.\($0).enabled=false"] }
         let process = Process()
         let stdin = Pipe()
         let stdout = Pipe()
         let stderr = Pipe()
         process.executableURL = executable
-        process.arguments =
-            Self.configurationFlags
-            + CodexMCPLaunch.arguments(servers: toolServers, disabling: foreign)
-            + ["app-server"]
+        process.arguments = Self.configurationFlags + disableFlags + ["app-server"]
         process.currentDirectoryURL = workspace
         var environment = ExecutableLocator.environment(
-            running: executable, adding: secrets, inherited: inherited)
+            running: executable, adding: [:], inherited: inherited)
         // Tests can isolate app-server state; production deliberately inherits the user's Codex home.
         if let codexHome { environment["CODEX_HOME"] = codexHome.path }
         process.environment = environment
@@ -257,7 +235,6 @@ final class CodexAppServerClient {
         // A server that dies mid-write must fail the write, not SIGPIPE szcast.
         _ = fcntl(stdin.fileHandleForWriting.fileDescriptor, F_SETNOSIGPIPE, 1)
         input = CodexInputWriter(stdin.fileHandleForWriting)
-        self.toolServers = toolServers
 
         // A failed handshake would otherwise leave `isRunning` true on an uninitialized server.
         do {
@@ -312,14 +289,6 @@ final class CodexAppServerClient {
                 self?.finishRequest(id, with: .failure(CancellationError()))
             }
         }
-    }
-
-    /// A question still waiting its turn belongs to a turn that is over, so it is never asked.
-    func cancelElicitations(threadID: String) {
-        for elicitation in elicitations where elicitation.threadID == threadID {
-            elicitation.task.cancel()
-        }
-        elicitations.removeAll { $0.threadID == threadID }
     }
 
     func stop() {
@@ -414,21 +383,8 @@ final class CodexAppServerClient {
             finishRequest(id, with: .failure(ClientError.requestFailed(message)))
         case .notification(let method, let params):
             onNotification?(method, params)
-        case .request(let id, let method, let params):
-            guard method == "mcpServer/elicitation/request",
-                let elicitation = CodexElicitation(params: params), let onElicitation
-            else {
-                declineServerRequest(id: id, method: method)
-                return
-            }
-            let task = Task { [weak self] in
-                let action: CodexElicitation.Action =
-                    await onElicitation(elicitation) ? .accept : .decline
-                // `persist` is never answered: only Settings may change a standing decision.
-                _ = try? self?.send(
-                    CodexAppServerProtocol.response(id: id, result: ["action": action.rawValue]))
-            }
-            elicitations.append((elicitation.threadID, task))
+        case .request(let id, let method, _):
+            declineServerRequest(id: id, method: method)
         case .invalid:
             break
         }
@@ -449,8 +405,7 @@ final class CodexAppServerClient {
         case "tool/requestUserInput":
             result = ["answers": [:]]
         case "mcpServer/elicitation/request":
-            // A form, or a call on a turn that armed nothing: neither is a question szcast asks.
-            result = ["action": CodexElicitation.Action.decline.rawValue]
+            result = ["action": "decline"]
         default:
             _ = try? send(
                 CodexAppServerProtocol.errorResponse(
@@ -494,9 +449,6 @@ final class CodexAppServerClient {
             request.timeout.cancel()
             request.continuation.resume(throwing: error)
         }
-        for elicitation in elicitations { elicitation.task.cancel() }
-        elicitations = []
-        toolServers = []
         if !keepTerminationHandler {
             process?.terminationHandler = nil
         }

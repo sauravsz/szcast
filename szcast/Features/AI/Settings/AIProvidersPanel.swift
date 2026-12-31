@@ -1043,6 +1043,7 @@ struct AIProvidersPanel: View {
         case .installed(.grok): return .asset(AIBrand.grok.assetName)
         case .installed(.openCode): return .asset(AIBrand.openCode.assetName)
         case .installed(.cursor): return AIModelOption.cursorIcon
+        case .installed(.pi): return AIModelOption.piIcon
         case .api(let id):
             guard let connection = settings.connection(id: id) else { return .symbol("sparkles") }
             return AIModelOption.icon(

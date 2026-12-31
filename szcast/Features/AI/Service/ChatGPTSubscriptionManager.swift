@@ -31,9 +31,9 @@ final class ChatGPTSubscriptionManager {
         client = CodexAppServerClient(
             workspace: root.appending(path: "Workspace", directoryHint: .isDirectory))
         turns = CodexTurnRunner(client: client)
-        turns.connect = { [weak self] servers in
+        turns.connect = { [weak self] in
             guard let self else { throw CancellationError() }
-            try await self.ensureConnected(toolServers: servers)
+            try await self.ensureConnected()
             return self.models
         }
         turns.onTurnEnded = { [weak self] in self?.turnDidEnd() }
@@ -71,20 +71,10 @@ final class ChatGPTSubscriptionManager {
         client.stop()
     }
 
-    /// A helper launched with a server no longer offered stops now, not ten idle minutes later.
-    func dropWithdrawnServers(keeping offered: Set<String>) {
-        guard !turns.isActive, client.toolServers.contains(where: { !offered.contains($0.handle) })
-        else { return }
-        idleTask?.cancel()
-        turns.reset()
-        client.stop()
-    }
-
     /// What a turn needs before it starts: a running server and confirmed access.
-    private func ensureConnected(toolServers: [AIToolServer]) async throws {
+    private func ensureConnected() async throws {
         idleTask?.cancel()
-        // A changed list relaunches, since it is fixed at exec; access outlives the process.
-        try await client.start(toolServers: toolServers)
+        try await client.start()
         guard access == nil else { return }
         guard try await verifyAccess() else {
             throw AIProviderError.unavailable(
@@ -261,10 +251,8 @@ struct CodexInstalledProvider: AIProvider {
     let turns: CodexTurnRunner
     let model: String
     let effort: String?
-    /// Set only by chat: a quick action has nothing to call and arms no server.
-    var toolServers: AIToolServerSession?
 
     func stream(_ request: AIRequest) -> AIProviderStream {
-        turns.stream(request, model: model, effort: effort, toolServers: toolServers)
+        turns.stream(request, model: model, effort: effort)
     }
 }

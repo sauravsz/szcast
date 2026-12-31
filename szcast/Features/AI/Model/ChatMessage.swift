@@ -28,15 +28,12 @@ struct ChatMessage: Identifiable, Equatable, Sendable {
     var reasoning: [ChatReasoning]
     /// What the route reported for this reply; the context card reads the latest one.
     var usage: AIUsage?
-    /// The server a question was addressed to with `@server`; the text is stored without it.
-    let toolScope: String?
 
     init(
         id: UUID = UUID(), role: Role, text: String, state: State = .complete,
         sentAt: Date = Date(), images: [AIImage] = [], documents: [AIDocument] = [],
         searches: [ChatSearch] = [],
-        toolUses: [ChatToolUse] = [], reasoning: [ChatReasoning] = [], usage: AIUsage? = nil,
-        toolScope: String? = nil
+        toolUses: [ChatToolUse] = [], reasoning: [ChatReasoning] = [], usage: AIUsage? = nil
     ) {
         self.id = id
         self.role = role
@@ -49,7 +46,6 @@ struct ChatMessage: Identifiable, Equatable, Sendable {
         self.toolUses = toolUses
         self.reasoning = reasoning
         self.usage = usage
-        self.toolScope = toolScope
     }
 
     /// Text still arrives only into the last of a streaming reply's `count` segments.

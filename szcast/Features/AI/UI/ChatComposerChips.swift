@@ -1,31 +1,6 @@
 import AppKit
 import SwiftUI
 
-/// The MCP `@server` pill: its glyph alone, since the handle it confirms is already in the text.
-struct ComposerChip: View {
-    @Environment(\.metrics) private var metrics
-    let symbol: String
-    let label: String
-
-    /// Load-bearing: part of the strip width that `searchFieldWidth(for:)` takes out of the field.
-    static func width(_ metrics: InterfaceMetrics) -> CGFloat {
-        metrics.size.chatAttachmentGlyph + metrics.spacing.sm * 2
-    }
-
-    var body: some View {
-        Image(systemName: symbol)
-            .font(metrics.typography.chip)
-            .symbolRenderingMode(.hierarchical)
-            .frame(width: metrics.size.chatAttachmentGlyph)
-            .foregroundStyle(Theme.Colors.textSecondary)
-            .padding(.horizontal, metrics.spacing.sm)
-            .padding(.vertical, metrics.spacing.xxs)
-            .background(Capsule().fill(Theme.Colors.controlSurface))
-            .tooltip(String(localized: "Offers only \(label)'s tools"), edge: .bottom)
-            .accessibilityLabel("Addressed to \(label)")
-    }
-}
-
 struct AttachmentChip: View {
     @Environment(\.metrics) private var metrics
     let attachment: ChatAttachment

@@ -1,53 +1,40 @@
 import AppKit
 import SwiftUI
 
-private enum AISettingsCategory: String, CaseIterable, Identifiable {
-    case all = "All"
-    case chat = "Chat & Commands"
-    case presets = "Presets & Prompts"
-    case system = "System & MCP"
-
-    var id: Self { self }
-}
-
+/// Quick AI sub-tab inside unified Dictation & AI Settings.
 struct AISettingsView: View {
     @Environment(AppCore.self) private var core
     @Environment(AISettingsStore.self) private var settings
     @Environment(AppSettings.self) private var appSettings
-    @Environment(ChatPresetStore.self) private var presetStore
-    @Environment(ChatPromptStore.self) private var promptStore
-    @Environment(MCPSettingsStore.self) private var mcpStore
     @Environment(ChatGPTSubscriptionManager.self) private var subscription
     @Environment(InstalledAIManager.self) private var installedAI
-    @Environment(SettingsNavigationState.self) private var navigation
 
-    @State private var selectedCategory: AISettingsCategory = .all
     @State private var providersPresented = false
+    @State private var byokEditor: AIConnectionEditorTarget?
+    @State private var pendingRemoval: AIConnection?
+    @State private var byokKeyStatuses: [UUID: Bool] = [:]
+    @State private var byokErrorMessage: String?
 
     var body: some View {
         @Bindable var appSettings = appSettings
-        @Bindable var settings = settings
 
         ScrollView(.vertical, showsIndicators: true) {
             VStack(alignment: .leading, spacing: 22) {
-                headerAndBentoStrip
-                categoryTabBar
-                overviewAISection(appSettings: $appSettings)
+                DashboardFeatureSwitchCard(
+                    anchor: .aiAI,
+                    enableTitle: "Enable Quick AI",
+                    isEnabled: $appSettings.aiEnabled,
+                    showsHeader: false
+                )
+
+                if let byokErrorMessage {
+                    errorBanner(byokErrorMessage)
+                }
 
                 Group {
-                    if selectedCategory == .all || selectedCategory == .chat {
-                        commandsSection
-                        chatSection(settings: $settings)
-                        conversationsSection(settings: $settings)
-                    }
-                    if selectedCategory == .all || selectedCategory == .presets {
-                        ChatPresetsSection()
-                        ChatPromptsSection()
-                    }
-                    if selectedCategory == .all || selectedCategory == .system {
-                        systemPromptSection(settings: $settings)
-                        MCPSettingsSection()
-                    }
+                    byokSection
+                    modelsSection
+                    commandsSection
                 }
                 .settingsEnabled(appSettings.aiEnabled)
             }
@@ -56,422 +43,241 @@ struct AISettingsView: View {
             .frame(maxWidth: .infinity, alignment: .topLeading)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .settingsScrollTarget(.ai)
-        .onChange(of: navigation.scrollRequest, initial: true) { _, request in
-            if request?.target.tab == .ai {
-                selectedCategory = .all
-            }
-        }
+        .settingsScrollTarget(.dictationAndAI)
         .settingsEditorPanel(isPresented: $providersPresented) {
-            AIProvidersPanel(onDone: { providersPresented = false })
+            AIProvidersPanel(onDone: {
+                providersPresented = false
+                refreshBYOKSnapshots()
+            })
+        }
+        .settingsEditorPanel(item: $byokEditor) { target in
+            AIConnectionEditorPanel(
+                target: target,
+                onSave: saveBYOKConnection,
+                onCancel: { byokEditor = nil }
+            )
+        }
+        .confirmationDialog(
+            pendingRemoval.map { String(localized: "Remove “\($0.title)”?") }
+                ?? String(localized: "Remove connection?"),
+            isPresented: Binding(
+                get: { pendingRemoval != nil },
+                set: { if !$0 { pendingRemoval = nil } }
+            ),
+            titleVisibility: .visible
+        ) {
+            Button("Remove Connection", role: .destructive) {
+                if let target = pendingRemoval {
+                    if !AIConnectionKeychainHelper.remove(target, settings: settings) {
+                        byokErrorMessage = String(localized: "Could not remove saved API credentials.")
+                    }
+                    pendingRemoval = nil
+                    refreshBYOKSnapshots()
+                }
+            }
+            Button("Cancel", role: .cancel) { pendingRemoval = nil }
+        } message: {
+            Text("Its saved API key will also be deleted.")
         }
         .onAppear {
             core.applyInstalledAILifecycle()
+            refreshBYOKSnapshots()
         }
-        // Switched on with the pane already open, provider status would otherwise stay empty.
         .onChange(of: appSettings.aiEnabled) { core.applyInstalledAILifecycle() }
+        .onChange(of: settings.enabledInstalledProviders) { core.applyInstalledAILifecycle() }
+        .onChange(of: settings.connections) { refreshBYOKSnapshots() }
     }
 
-    // MARK: - Header & Clickable Bento Strip
+    // MARK: - BYOK Section
 
-    private var headerAndBentoStrip: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            DashboardPageHeader("AI")
+    private var byokSection: some View {
+        DashboardSettingsCard(title: "Bring Your Own Key (BYOK)") {
+            HStack(spacing: 8) {
+                quickBYOKTile("Ollama", kind: .ollama)
+                quickBYOKTile("OpenAI", kind: .openAI)
+                quickBYOKTile("Gemini", kind: .gemini)
+                quickBYOKTile("Groq", kind: .groq)
+                quickBYOKTile("Custom URL", kind: .openAICompatible)
+            }
 
-            HStack(spacing: 12) {
-                DashboardBentoStatCard(
-                    eyebrow: "1 · CHAT & MODEL",
-                    title: activeModelLabel,
-                    statusText: appSettings.aiEnabled ? (settings.webSearchEnabled ? "Web Search On" : "Ready") : "Off",
-                    statusColor: appSettings.aiEnabled ? DashboardPalette.liveGreen : DashboardPalette.muted,
-                    isSelected: selectedCategory == .chat
-                ) {
-                    toggleCategory(.chat)
-                }
-
-                DashboardBentoStatCard(
-                    eyebrow: "2 · PRESETS & PROMPTS",
-                    title: "\(presetStore.presets.count) Presets · \(promptStore.prompts.count) Prompts",
-                    statusText: settings.systemPromptEnabled ? "System Prompt On" : "Default Prompt",
-                    statusColor: settings.systemPromptEnabled ? DashboardPalette.rausch : DashboardPalette.liveGreen,
-                    isSelected: selectedCategory == .presets
-                ) {
-                    toggleCategory(.presets)
-                }
-
-                DashboardBentoStatCard(
-                    eyebrow: "3 · MCP & SYSTEM",
-                    title: "\(mcpStore.servers.count) MCP Servers",
-                    statusText: appSettings.mcpEnabled ? "Tools Active" : "Disabled",
-                    statusColor: appSettings.mcpEnabled ? DashboardPalette.liveGreen : DashboardPalette.muted,
-                    isSelected: selectedCategory == .system
-                ) {
-                    toggleCategory(.system)
+            if !settings.connections.isEmpty {
+                DashboardDivider()
+                VStack(spacing: 8) {
+                    ForEach(settings.connections) { connection in
+                        byokConnectionRow(connection)
+                    }
                 }
             }
         }
     }
 
-    private func toggleCategory(_ category: AISettingsCategory) {
-        withAnimation(DashboardCardMotion.gentle) {
-            selectedCategory = (selectedCategory == category) ? .all : category
-        }
-    }
-
-    private var categoryTabBar: some View {
-        HStack(spacing: 20) {
-            ForEach(AISettingsCategory.allCases) { category in
-                DashboardUnderlineTab(
-                    title: category.rawValue,
-                    isSelected: selectedCategory == category
-                ) {
-                    withAnimation(DashboardCardMotion.gentle) { selectedCategory = category }
-                }
+    private func quickBYOKTile(_ title: String, kind: AIProviderKind) -> some View {
+        let icon = AIModelOption.icon(for: kind)
+        return Button {
+            byokEditor = AIConnectionEditorTarget(
+                connection: AIConnection(provider: kind),
+                hasStoredKey: false,
+                headers: [:],
+                isNew: true
+            )
+        } label: {
+            VStack(spacing: 6) {
+                MenuIconImage(icon: icon, edge: 16)
+                    .foregroundStyle(DashboardPalette.ink)
+                Text(title)
+                    .dashboardFont(size: 11, weight: .medium)
+                    .foregroundStyle(DashboardPalette.ink)
+                    .lineLimit(1)
             }
-            Spacer(minLength: 0)
+            .frame(maxWidth: .infinity)
+            .padding(.vertical, 10)
+            .background(DashboardPalette.surfaceSoft)
+            .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+            .overlay(
+                RoundedRectangle(cornerRadius: 10, style: .continuous)
+                    .strokeBorder(DashboardPalette.hairline, lineWidth: 1)
+            )
         }
-        .overlay(alignment: .bottom) {
-            Rectangle()
-                .fill(DashboardPalette.hairline)
-                .frame(height: 1)
-        }
+        .buttonStyle(.plain)
     }
-
-    // MARK: - Master AI & Model Selection Card
 
     @ViewBuilder
-    private func overviewAISection(appSettings: Bindable<AppSettings>) -> some View {
-        VStack(alignment: .leading, spacing: 14) {
-            DashboardAnchorHeader(
-                anchor: .aiAI,
-                trailingText: self.appSettings.aiEnabled ? String(localized: "Enabled") : String(localized: "Disabled")
-            )
+    private func byokConnectionRow(_ connection: AIConnection) -> some View {
+        let isLocal = AIEndpointPolicy.isLoopback(connection.baseURL)
+        let hasKey = byokKeyStatuses[connection.id] == true
+        let isReady = isLocal || hasKey
+        let icon = AIModelOption.icon(for: connection.provider, model: connection.models.first ?? "")
+        let modelCount = connection.models.count
+        let countText = modelCount == 1
+            ? String(localized: "1 model")
+            : String(localized: "\(modelCount) models")
 
-            VStack(alignment: .leading, spacing: 14) {
-                HStack(spacing: 12) {
-                    SettingsFeatureToggleLabel(
-                        anchor: .aiAI, title: "Enable AI",
-                        subtitle: "Nothing loads or sends while off."
-                    )
-                    Spacer(minLength: 12)
-                    DashboardStatusBadge(
-                        text: self.appSettings.aiEnabled ? "Active" : "Off",
-                        style: self.appSettings.aiEnabled ? .greenSoft : .neutral
-                    )
-                    Toggle("", isOn: appSettings.aiEnabled)
-                        .labelsHidden()
-                        .toggleStyle(.switch)
-                        .tint(DashboardPalette.switchTint)
-                }
+        HStack(spacing: 10) {
+            Button {
+                openBYOKEditor(for: connection)
+            } label: {
+                HStack(spacing: 10) {
+                    MenuIconImage(icon: icon, edge: 16)
+                        .foregroundStyle(DashboardPalette.ink)
+                        .frame(width: 22, height: 22)
 
-                Divider().overlay(DashboardPalette.hairline)
-
-                Group {
-                    AIModelSelectionRows(
-                        selection: settings.defaultModel,
-                        usesSplitRows: true,
-                        select: { $0.map(settings.select) },
-                        modelLabel: {
-                            SettingsRowTitle(.aiAI, "Model")
-                                .dashboardFont(size: 13, weight: .medium)
-                                .foregroundStyle(DashboardPalette.ink)
-                        },
-                        effortLabel: {
-                            SettingsRowTitle(.aiAI, "Reasoning effort")
-                                .dashboardFont(size: 13, weight: .medium)
-                                .foregroundStyle(DashboardPalette.ink)
-                        }
-                    )
-
-                    Divider().overlay(DashboardPalette.hairline)
-
-                    DashboardLabeledRow {
-                        SettingsRowTitle(.aiAI, "Providers")
-                            .dashboardFont(size: 13, weight: .medium)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(connection.title)
+                            .dashboardFont(size: 13, weight: .semibold)
                             .foregroundStyle(DashboardPalette.ink)
-                        Text(providerSummary)
+                        Text(countText)
                             .dashboardFont(size: 11)
                             .foregroundStyle(DashboardPalette.muted)
                             .lineLimit(1)
-                    } control: {
-                        DashboardSecondaryPillButton("Manage Providers…") {
-                            providersPresented = true
-                        }
                     }
+
+                    Spacer(minLength: 6)
+
+                    DashboardStatusBadge(
+                        text: isLocal ? "Local" : (isReady ? "Ready" : "No Key"),
+                        style: isReady ? .greenSoft : .neutral,
+                        backgroundOverride: isReady ? nil : DashboardPalette.surfaceCard
+                    )
                 }
-                .settingsEnabled(self.appSettings.aiEnabled)
+                .contentShape(Rectangle())
             }
-            .dashboardSurfaceCard(padding: 16, alignment: .leading)
+            .buttonStyle(.plain)
+            .accessibilityLabel(String(localized: "Edit \(connection.title)"))
+
+            DashboardCircleIconButton(systemImage: "trash", helpText: "Remove \(connection.title)") {
+                pendingRemoval = connection
+            }
+            .accessibilityLabel(String(localized: "Remove \(connection.title)"))
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 8)
+        .background(DashboardPalette.surfaceSoft)
+        .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+    }
+
+    // MARK: - Models Section
+
+    private var modelsSection: some View {
+        DashboardSettingsCard(title: "Models") {
+            AIModelSelectionRows(
+                selection: settings.defaultModel,
+                showsEffortPicker: false,
+                usesSplitRows: true,
+                select: { selection in
+                    guard let selection else { return }
+                    settings.select(selection.withEffort(AIConnection.ReasoningOptions.noEffort))
+                },
+                modelLabel: {
+                    SettingsRowTitle(.aiAI, "Default model")
+                        .dashboardFont(size: appSettings.settingsRowTitleFontSize, weight: .medium)
+                        .foregroundStyle(DashboardPalette.ink)
+                },
+                effortLabel: { EmptyView() }
+            )
+
+            DashboardDivider()
+
+            AIModelSelectionRows(
+                selection: settings.notetakerModel,
+                inheritedTitle: String(localized: "Same as Quick AI"),
+                showsEffortPicker: false,
+                usesSplitRows: true,
+                select: { selection in
+                    settings.selectNotetaker(
+                        selection?.withEffort(AIConnection.ReasoningOptions.noEffort))
+                },
+                modelLabel: {
+                    SettingsRowTitle(.aiAI, "Notetaker model")
+                        .dashboardFont(size: appSettings.settingsRowTitleFontSize, weight: .medium)
+                        .foregroundStyle(DashboardPalette.ink)
+                },
+                effortLabel: { EmptyView() }
+            )
+
+            DashboardDivider()
+
+            HStack(spacing: 12) {
+                VStack(alignment: .leading, spacing: 2) {
+                    SettingsRowTitle(.aiAI, "Providers")
+                        .dashboardFont(size: appSettings.settingsRowTitleFontSize, weight: .medium)
+                        .foregroundStyle(DashboardPalette.ink)
+                    Text(providerSummary)
+                        .dashboardFont(size: appSettings.settingsRowSubtitleFontSize)
+                        .foregroundStyle(DashboardPalette.muted)
+                        .lineLimit(1)
+                }
+                Spacer()
+                DashboardSecondaryPillButton("Manage All…") { providersPresented = true }
+            }
         }
     }
 
-    // MARK: - Commands Card
+    // MARK: - Commands Section
 
     private var commandsSection: some View {
-        let entries = CommandCatalog.entries(ownedBy: .ai)
-        return VStack(alignment: .leading, spacing: 14) {
-            DashboardAnchorHeader(
-                anchor: .aiCommands,
-                trailingText: "\(entries.count) commands"
-            )
-
-            VStack(spacing: 0) {
-                ForEach(Array(entries.enumerated()), id: \.element.id) { index, entry in
-                    if index > 0 {
-                        Divider().overlay(DashboardPalette.hairline)
-                    }
-                    FeatureCommandRow(entry: entry, anchor: .aiCommands)
-                        .padding(.vertical, 8)
+        let aiCommands: [CommandID] = [.quickAI, .askAIAboutScreenArea]
+        return DashboardSettingsCard(anchor: .aiCommands, spacing: 0) {
+            ForEach(Array(aiCommands.enumerated()), id: \.element) { index, command in
+                if index > 0 {
+                    DashboardDivider()
+                        .padding(.vertical, 6)
                 }
-            }
-            .dashboardSurfaceCard(padding: 14, alignment: .leading)
-        }
-    }
-
-    // MARK: - Chat & Typography Cards
-
-    @ViewBuilder
-    private func chatSection(settings: Bindable<AISettingsStore>) -> some View {
-        VStack(alignment: .leading, spacing: 14) {
-            DashboardAnchorHeader(
-                anchor: .aiChat,
-                trailingText: self.settings.webSearchEnabled
-                    ? self.settings.webSearchProvider.title
-                    : String(localized: "Chat & appearance")
-            )
-
-            VStack(alignment: .leading, spacing: 14) {
-                DashboardToggleRow(isOn: settings.webSearchEnabled) {
-                    SettingsRowTitle(.aiChat, "Web search")
-                }
-
-                if self.settings.webSearchEnabled {
-                    VStack(alignment: .leading, spacing: 12) {
-                        DashboardLabeledRow {
-                            SettingsRowTitle(.aiChat, "Search engine")
-                                .dashboardFont(size: 13, weight: .medium)
-                                .foregroundStyle(DashboardPalette.ink)
-                        } control: {
-                            Picker("", selection: settings.webSearchProvider) {
-                                ForEach(WebSearchProvider.allCases) { provider in
-                                    Text(provider.title).tag(provider)
-                                }
-                            }
-                            .labelsHidden()
-                            .pickerStyle(.menu)
-                            .controlSize(.small)
-                        }
-
-                        if self.settings.webSearchProvider.requiresAPIKey {
-                            WebSearchAPIKeyRow(provider: self.settings.webSearchProvider)
-                        }
-                    }
-                    .padding(12)
-                    .background(DashboardPalette.surfaceSoft)
-                    .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
-                }
-
-                Divider().overlay(DashboardPalette.hairline)
-
-                DashboardToggleRow(isOn: settings.choicesEnabled) {
-                    SettingsRowTitle(.aiChat, "Suggested replies")
-                }
-
-                Divider().overlay(DashboardPalette.hairline)
-
-                DashboardToggleRow(isOn: settings.expandsReasoning) {
-                    SettingsRowTitle(.aiChat, "Expand thinking")
-                }
-
-                Divider().overlay(DashboardPalette.hairline)
-
-                DashboardLabeledRow {
-                    SettingsRowTitle(.aiChat, "Response length")
-                        .dashboardFont(size: 13, weight: .medium)
-                        .foregroundStyle(DashboardPalette.ink)
-                    Text("Quick AI & AI Chat")
-                        .dashboardFont(size: 11)
+                HStack(spacing: 12) {
+                    Image(systemName: command.sfSymbol)
                         .foregroundStyle(DashboardPalette.muted)
-                } control: {
-                    Picker("", selection: settings.responseLength) {
-                        ForEach(AIResponseLength.allCases) { Text($0.title).tag($0) }
-                    }
-                    .labelsHidden()
-                    .pickerStyle(.menu)
-                    .controlSize(.small)
-                }
-
-                Divider().overlay(DashboardPalette.hairline)
-
-                DashboardLabeledRow {
-                    SettingsRowTitle(.aiChat, "Tool call rounds")
-                        .dashboardFont(size: 13, weight: .medium)
+                        .frame(width: SettingsListMetrics.iconSize)
+                    Text(command.name)
+                        .dashboardFont(size: appSettings.settingsRowTitleFontSize, weight: .medium)
                         .foregroundStyle(DashboardPalette.ink)
-                } control: {
-                    Picker("", selection: settings.toolRounds) {
-                        ForEach(AIToolRounds.allCases) { Text($0.title).tag($0) }
-                    }
-                    .labelsHidden()
-                    .pickerStyle(.menu)
-                    .controlSize(.small)
+                    Spacer()
+                    ShortcutRecorder(action: .command(command))
                 }
-                .help("Stops after this many rounds. API connections, Codex & Claude.")
-
-                Divider().overlay(DashboardPalette.hairline)
-
-                DashboardToggleRow(isOn: settings.agentMemoryEnabled) {
-                    SettingsRowTitle(.aiChat, "Agent memory")
-                }
-                .help("Loads first 200 lines of <workdir>/memory/MEMORY.md in Agent Mode.")
+                .padding(.vertical, 4)
             }
-            .dashboardSurfaceCard(padding: 16, alignment: .leading)
-
-            VStack(alignment: .leading, spacing: 14) {
-                DashboardLabeledRow {
-                    SettingsRowTitle(.aiChat, "Chat font size")
-                        .dashboardFont(size: 13, weight: .medium)
-                        .foregroundStyle(DashboardPalette.ink)
-                    Text("\(Int(self.settings.chatFontSize)) pt (default: 14 pt)")
-                        .dashboardFont(size: 11)
-                        .foregroundStyle(DashboardPalette.muted)
-                } control: {
-                    Stepper("", value: settings.chatFontSize, in: 10...24, step: 1)
-                        .labelsHidden()
-                        .controlSize(.small)
-                }
-
-                Divider().overlay(DashboardPalette.hairline)
-
-                DashboardLabeledRow {
-                    SettingsRowTitle(.aiChat, "Chat font")
-                        .dashboardFont(size: 13, weight: .medium)
-                        .foregroundStyle(DashboardPalette.ink)
-                } control: {
-                    Picker("", selection: settings.chatFontFamily) {
-                        BundledFontPickerOptions()
-                    }
-                    .labelsHidden()
-                    .pickerStyle(.menu)
-                    .frame(maxWidth: 220, alignment: .trailing)
-                }
-
-                Divider().overlay(DashboardPalette.hairline)
-
-                DashboardLabeledRow {
-                    SettingsRowTitle(.aiChat, "Code font")
-                        .dashboardFont(size: 13, weight: .medium)
-                        .foregroundStyle(DashboardPalette.ink)
-                } control: {
-                    Picker("", selection: settings.chatCodeFontFamily) {
-                        Text("System Monospaced").tag(nil as String?)
-                        ForEach(availableMonospacedFontFamilies, id: \.self) { family in
-                            Text(family).tag(Optional(family))
-                        }
-                    }
-                    .labelsHidden()
-                    .pickerStyle(.menu)
-                    .frame(maxWidth: 220, alignment: .trailing)
-                }
-
-                ChatTypographyPreview(
-                    fontSize: self.settings.chatFontSize,
-                    fontFamily: self.settings.chatFontFamily,
-                    codeFontFamily: self.settings.chatCodeFontFamily
-                )
-            }
-            .dashboardSurfaceCard(padding: 16, alignment: .leading)
         }
     }
 
-    // MARK: - Conversations & System Prompt Cards
-
-    @ViewBuilder
-    private func conversationsSection(settings: Bindable<AISettingsStore>) -> some View {
-        VStack(alignment: .leading, spacing: 14) {
-            DashboardAnchorHeader(
-                anchor: .aiConversations,
-                trailingText: self.settings.retention.title
-            )
-
-            VStack(alignment: .leading, spacing: 14) {
-                DashboardLabeledRow {
-                    SettingsRowTitle(.aiConversations, "Opens to")
-                        .dashboardFont(size: 13, weight: .medium)
-                        .foregroundStyle(DashboardPalette.ink)
-                } control: {
-                    Picker("", selection: settings.opensTo) {
-                        ForEach(AIOpensTo.allCases) { Text($0.title).tag($0) }
-                    }
-                    .labelsHidden()
-                    .pickerStyle(.menu)
-                    .controlSize(.small)
-                }
-
-                if self.settings.opensTo == .recent {
-                    Divider().overlay(DashboardPalette.hairline)
-
-                    DashboardLabeledRow {
-                        SettingsRowTitle(.aiConversations, "Start a new conversation after")
-                            .dashboardFont(size: 13, weight: .medium)
-                            .foregroundStyle(DashboardPalette.ink)
-                    } control: {
-                        Picker("", selection: settings.newChatAfter) {
-                            ForEach(AINewChatAfter.allCases) { Text($0.title).tag($0) }
-                        }
-                        .labelsHidden()
-                        .pickerStyle(.menu)
-                        .controlSize(.small)
-                    }
-                }
-
-                Divider().overlay(DashboardPalette.hairline)
-
-                DashboardLabeledRow {
-                    SettingsRowTitle(.aiConversations, "Keep conversations")
-                        .dashboardFont(size: 13, weight: .medium)
-                        .foregroundStyle(DashboardPalette.ink)
-                    Text("Deletes older unpinned chats. Stored locally.")
-                        .dashboardFont(size: 11)
-                        .foregroundStyle(DashboardPalette.muted)
-                } control: {
-                    Picker("", selection: settings.retention) {
-                        ForEach(AIRetention.allCases) { Text($0.title).tag($0) }
-                    }
-                    .labelsHidden()
-                    .pickerStyle(.menu)
-                    .controlSize(.small)
-                }
-            }
-            .dashboardSurfaceCard(padding: 16, alignment: .leading)
-        }
-    }
-
-    @ViewBuilder
-    private func systemPromptSection(settings: Bindable<AISettingsStore>) -> some View {
-        VStack(alignment: .leading, spacing: 14) {
-            DashboardAnchorHeader(
-                anchor: .aiSystemPrompt,
-                trailingText: self.settings.systemPromptEnabled ? String(localized: "Enabled") : String(localized: "Off")
-            )
-
-            VStack(alignment: .leading, spacing: 14) {
-                DashboardToggleRow(isOn: settings.systemPromptEnabled) {
-                    SettingsRowTitle(.aiSystemPrompt, "Send a system prompt")
-                }
-                .help("Off also skips szcast's default prompt.")
-
-                Divider().overlay(DashboardPalette.hairline)
-
-                SystemPromptEditor(text: settings.systemPrompt)
-                    .settingsEnabled(self.settings.systemPromptEnabled)
-            }
-            .dashboardSurfaceCard(padding: 16, alignment: .leading)
-        }
-    }
-
-    private var activeModelLabel: String {
-        settings.defaultModel?.model ?? String(localized: "Select Model")
-    }
+    // MARK: - Helpers
 
     private var providerSummary: String {
         var providers: [String] = []
@@ -482,147 +288,78 @@ struct AISettingsView: View {
         }
         if !settings.connections.isEmpty {
             let count = settings.connections.count
-            providers.append(String(localized: "\(count) BYOK"))
+            providers.append(
+                count == 1
+                    ? String(localized: "1 connection")
+                    : String(localized: "\(count) connections")
+            )
         }
         return providers.isEmpty
-            ? String(localized: "Configure API keys, Codex, CLI, or local GGUF.")
-            : providers.joined(separator: ", ")
+            ? String(localized: "No CLI or API providers ready") : providers.joined(separator: ", ")
     }
 
-    private var availableMonospacedFontFamilies: [String] {
-        let manager = NSFontManager.shared
-        let mono = manager.availableFontFamilies.filter { family in
-            if let font = NSFont(name: family, size: 12) {
-                return manager.traits(of: font).contains(.fixedPitchFontMask)
-            }
-            return manager.font(withFamily: family, traits: .fixedPitchFontMask, weight: 5, size: 12) != nil
+    private func refreshBYOKSnapshots() {
+        let snapshot = AIConnectionKeychainHelper.loadSnapshot(for: settings.connections)
+        byokKeyStatuses = snapshot.keyStatuses
+        if snapshot.hadError {
+            byokErrorMessage = String(localized: "Could not verify saved API key status.")
         }
-        return mono.isEmpty ? ["Menlo", "Monaco", "Courier New"] : mono.sorted()
     }
-}
 
-private struct WebSearchAPIKeyRow: View {
-    let provider: WebSearchProvider
-    @Environment(AISettingsStore.self) private var settings
-    @State private var apiKey: String = ""
-    @State private var isStored: Bool = false
+    private func openBYOKEditor(for connection: AIConnection) {
+        do {
+            byokEditor = AIConnectionEditorTarget(
+                connection: connection,
+                hasStoredKey: byokKeyStatuses[connection.id] == true,
+                headers: try AIConnectionKeychainHelper.headers(for: connection.id),
+                isNew: false
+            )
+        } catch {
+            byokErrorMessage = String(localized: "Saved custom headers could not be unlocked.")
+        }
+    }
 
-    var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            HStack(spacing: 6) {
-                SettingsRowTitle(.aiChat, "\(provider.title) API key")
-                    .dashboardFont(size: 12, weight: .semibold)
-                    .foregroundStyle(DashboardPalette.ink)
-                Circle()
-                    .fill(isStored ? DashboardPalette.liveGreen : DashboardPalette.rawAmber)
-                    .frame(width: 6, height: 6)
-                Spacer()
-                Text(isStored ? "Stored securely in Keychain." : "Required for live web search.")
-                    .dashboardFont(size: 11)
-                    .foregroundStyle(DashboardPalette.muted)
-            }
+    private func saveBYOKConnection(
+        _ connection: AIConnection, key: String, headers: [String: String], isNew: Bool
+    ) -> String? {
+        let failure = AIConnectionKeychainHelper.save(
+            connection,
+            key: key,
+            headers: headers,
+            isNew: isNew,
+            hasStoredKey: byokKeyStatuses[connection.id] == true,
+            settings: settings,
+            subscription: subscription,
+            installedAI: installedAI
+        )
+        if let failure {
+            return failure
+        }
+        byokEditor = nil
+        refreshBYOKSnapshots()
+        return nil
+    }
 
-            HStack(spacing: 8) {
-                RevealableSecureField(
-                    title: String(localized: "\(provider.title) API Key"),
-                    text: $apiKey,
-                    prompt: Text(provider.placeholder)
-                )
-                .labelsHidden()
-                .textFieldStyle(.plain)
+    private func errorBanner(_ message: String) -> some View {
+        HStack(spacing: 10) {
+            Image(systemName: "exclamationmark.triangle.fill")
+                .foregroundStyle(DashboardPalette.rausch)
+            Text(message)
                 .dashboardFont(size: 12)
-                .padding(.horizontal, 10)
-                .padding(.vertical, 6)
-                .background(DashboardPalette.surfaceCard)
-                .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
-                .overlay(
-                    RoundedRectangle(cornerRadius: 8, style: .continuous)
-                        .strokeBorder(DashboardPalette.hairline, lineWidth: 1)
-                )
-
-                if isStored && apiKey.isEmpty {
-                    DashboardSecondaryPillButton("Clear") {
-                        settings.setWebSearchAPIKey("", for: provider)
-                        isStored = false
-                        apiKey = ""
-                    }
-                } else {
-                    DashboardPrimaryPillButton(
-                        "Save",
-                        disabled: apiKey.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-                    ) {
-                        settings.setWebSearchAPIKey(apiKey, for: provider)
-                        isStored = true
-                        apiKey = ""
-                    }
-                }
-            }
+                .foregroundStyle(DashboardPalette.ink)
+            Spacer()
+            Button("Dismiss") { byokErrorMessage = nil }
+                .buttonStyle(.plain)
+                .dashboardFont(size: 11, weight: .medium)
+                .foregroundStyle(DashboardPalette.rausch)
         }
-        .onAppear { refresh() }
-        .onChange(of: provider) { refresh() }
-    }
-
-    private func refresh() {
-        isStored = settings.hasWebSearchAPIKey(for: provider)
-        apiKey = ""
-    }
-}
-
-private struct ChatTypographyPreview: View {
-    let fontSize: CGFloat
-    let fontFamily: String?
-    let codeFontFamily: String?
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Text("PREVIEW")
-                .dashboardFont(size: 10, weight: .bold)
-                .tracking(0.4)
-                .foregroundStyle(DashboardPalette.muted)
-            VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
-                Text("Heading 2 Preview")
-                    .font(previewFont(size: (fontSize * 1.15).rounded(), weight: .semibold))
-                    .foregroundStyle(DashboardPalette.ink)
-                Text("This is how your AI chat assistant responses will look with styled text.")
-                    .font(previewFont(size: fontSize, weight: .regular))
-                    .foregroundStyle(DashboardPalette.body)
-                Text("let code = \"preview\";")
-                    .font(previewCodeFont(size: max(fontSize - 1, 9)))
-                    .padding(.horizontal, 8)
-                    .padding(.vertical, 4)
-                    .background(
-                        RoundedRectangle(cornerRadius: 6, style: .continuous)
-                            .fill(DashboardPalette.surfaceCard)
-                    )
-                    .overlay(
-                        RoundedRectangle(cornerRadius: 6, style: .continuous)
-                            .strokeBorder(DashboardPalette.hairline, lineWidth: 1)
-                    )
-            }
-            .padding(14)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(
-                RoundedRectangle(cornerRadius: 12, style: .continuous)
-                    .fill(DashboardPalette.surfaceSoft)
-            )
-            .overlay(
-                RoundedRectangle(cornerRadius: 12, style: .continuous)
-                    .strokeBorder(DashboardPalette.hairline, lineWidth: 1)
-            )
-        }
-    }
-
-    private func previewFont(size: CGFloat, weight: Font.Weight) -> Font {
-        if let fontFamily, !fontFamily.isEmpty {
-            return .custom(fontFamily, size: size).weight(weight)
-        }
-        return .system(size: size, weight: weight)
-    }
-
-    private func previewCodeFont(size: CGFloat) -> Font {
-        if let codeFontFamily, !codeFontFamily.isEmpty {
-            return .custom(codeFontFamily, size: size)
-        }
-        return .system(size: size, design: .monospaced)
+        .padding(.horizontal, 14)
+        .padding(.vertical, 10)
+        .background(DashboardPalette.rauschSoft)
+        .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: 10, style: .continuous)
+                .strokeBorder(DashboardPalette.rauschGlowStroke, lineWidth: 1)
+        )
     }
 }

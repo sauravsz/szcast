@@ -1,16 +1,9 @@
 import AppKit
 import SwiftUI
 
-struct ChatFindHighlight: Equatable {
-    let query: String
-    let matches: Set<UUID>
-    let current: ChatFindOccurrence?
-}
-
 /// Where a transcript is drawn: the palette's scroll grammar is measured against its own bars.
 enum ChatSurface {
     case palette
-    case window
 }
 
 struct ChatTranscriptView: View {
@@ -22,9 +15,6 @@ struct ChatTranscriptView: View {
     let surface: ChatSurface
     /// Offered on the last reply once it has finished; nil where a surface has no room for it.
     var onRegenerate: (() -> Void)?
-    /// Answers with one of the last reply's choices; nil leaves them unshown.
-    var onChoose: ((String) -> Void)?
-    var find: ChatFindHighlight?
     /// Cleared when the reader scrolls up, so a streaming reply stops dragging them back down.
     @State private var followsTail = true
     @State private var userIsScrolling = false
@@ -49,12 +39,9 @@ struct ChatTranscriptView: View {
                             surface: surface,
                             status: isLast ? status : nil,
                             onRegenerate: isLast && message.role == .assistant
-                                ? onRegenerate : nil,
-                            // Only the latest reply's choices still answer anything.
-                            onChoose: isLast && message.state == .complete ? onChoose : nil
+                                ? onRegenerate : nil
                         )
                         .equatable()
-                        .environment(\.chatTextHighlight, highlight(for: message.id))
                         .id(message.id)
                     }
                     if let total = usage?.totalTokens {
@@ -73,8 +60,6 @@ struct ChatTranscriptView: View {
                     surface == .palette ? metrics.spacing.chatTranscriptBottom : metrics.spacing.xl
                 )
                 .lineSpacing(metrics.spacing.chatLine)
-                // The gutter sits outside the cap, as the composer's does, so both share a column.
-                .frame(maxWidth: surface == .window ? Theme.Size.aiChatReadingWidth : nil)
                 .padding(.horizontal, metrics.spacing.xxl)
                 .frame(maxWidth: .infinity)
             }
@@ -110,16 +95,6 @@ struct ChatTranscriptView: View {
                 followsTail = true
                 follow(proxy, always: true)
             }
-            .onChange(of: find?.current) { _, current in
-                guard current != nil else { return }
-                followsTail = false
-                // Next turn: the text holding the match takes its anchor in this same update.
-                Task { @MainActor in
-                    withAnimation(.easeOut(duration: Theme.Duration.chatFooter)) {
-                        proxy.scrollTo(ChatTextHighlight.currentAnchor, anchor: .center)
-                    }
-                }
-            }
             .onChange(of: tailRevision) { follow(proxy, always: false) }
             .onChange(of: usage) { follow(proxy, always: false) }
             .overlay(alignment: .bottom) {
@@ -141,12 +116,6 @@ struct ChatTranscriptView: View {
             + ":\(last.toolUses.count):\(last.searches.count):\(last.state)"
     }
 
-    private func highlight(for id: UUID) -> ChatTextHighlight? {
-        guard let find, find.matches.contains(id) else { return nil }
-        return ChatTextHighlight(
-            query: find.query, current: find.current?.messageID == id ? find.current : nil)
-    }
-
     /// A sent message always comes into view; a growing reply only while the reader is at the end.
     private func follow(_ proxy: ScrollViewProxy, always: Bool) {
         guard always || (followsTail && !userIsScrolling) else { return }
@@ -161,7 +130,6 @@ private struct TranscriptScrollChrome: ViewModifier {
     func body(content: Content) -> some View {
         switch surface {
         case .palette: content.edgeDissolve().thinScrollbar()
-        case .window: content
         }
     }
 }
@@ -210,21 +178,14 @@ private struct ChatMessageView: View, @MainActor Equatable {
     let surface: ChatSurface
     let status: String?
     let onRegenerate: (() -> Void)?
-    let onChoose: ((String) -> Void)?
-    @Environment(\.chatTextHighlight) private var highlight
     @Environment(\.chatTypography) private var chatTypography
 
     @State private var hovered = false
 
-    /// The fence is the choices' carrier, never prose: it is left out of the text and the copy.
-    private var parts: (text: String, choices: [String]) {
-        message.role == .assistant ? ChatChoices.split(message.text) : (message.text, [])
-    }
-
     /// Read only once the reply is done: a link half-streamed is not a source yet.
     private var references: [ChatReference] {
         guard message.role == .assistant, message.state != .streaming else { return [] }
-        return ChatReferences.extract(from: parts.text)
+        return ChatReferences.extract(from: message.text)
     }
 
     /// The palette aligns a reply with its header's chevron; the window, with the composer's edge.
@@ -250,13 +211,13 @@ private struct ChatMessageView: View, @MainActor Equatable {
             if message.state != .streaming, let onRegenerate {
                 column
                     .accessibilityAction(named: String(localized: "Copy Message")) {
-                        Paster.copyPlainText(parts.text)
+                        Paster.copyPlainText(message.text)
                     }
                     .accessibilityAction(named: String(localized: "Regenerate Response"), onRegenerate)
             } else if message.state != .streaming {
                 column
                     .accessibilityAction(named: String(localized: "Copy Message")) {
-                        Paster.copyPlainText(parts.text)
+                        Paster.copyPlainText(message.text)
                     }
             } else {
                 column
@@ -269,7 +230,7 @@ private struct ChatMessageView: View, @MainActor Equatable {
     private var footer: some View {
         HStack(spacing: metrics.spacing.sm) {
             if message.role == .user { timestamp }
-            ChatCopyButton(text: parts.text)
+            ChatCopyButton(text: message.text)
             if let onRegenerate { RegenerateButton(action: onRegenerate) }
             if message.role == .assistant { timestamp }
         }
@@ -336,8 +297,7 @@ private struct ChatMessageView: View, @MainActor Equatable {
     /// Only a reply is markdown — what the user typed is shown back exactly as they typed it.
     @ViewBuilder private var rendered: some View {
         if message.role == .assistant {
-            let split = parts
-            let references = message.state == .streaming ? [] : ChatReferences.extract(from: split.text)
+            let references = message.state == .streaming ? [] : ChatReferences.extract(from: message.text)
             let segments = message.segments
             VStack(alignment: .leading, spacing: metrics.spacing.lg) {
                 ForEach(Array(segments.enumerated()), id: \.offset) { offset, segment in
@@ -358,17 +318,12 @@ private struct ChatMessageView: View, @MainActor Equatable {
                                 isThinking: message.state == .streaming && block.duration == nil)
                         }
                     }
-                    .environment(\.chatFindPath, [offset])
-                }
-                if let onChoose, !split.choices.isEmpty {
-                    ChatSuggestionChips(choices: split.choices, onChoose: onChoose)
                 }
                 if !references.isEmpty { ChatSourcesView(references: references) }
             }
             .environment(\.chatCitations, ChatReferences.numbers(for: references))
         } else {
-            Text(highlight?.attributed(message.text, leaf: [0]) ?? AttributedString(message.text))
-                .findAnchor(highlight, leaf: [0])
+            Text(message.text)
         }
     }
 }
@@ -386,7 +341,7 @@ private struct ChatMarkdownSegmentView: View {
         if hasCached, cachedMidStream == midStream, cachedText == text {
             return cachedBlocks
         }
-        return MarkdownBlock.parse(ChatChoices.split(text).text, midStream: midStream)
+        return MarkdownBlock.parse(text, midStream: midStream)
     }
 
     var body: some View {
@@ -395,14 +350,14 @@ private struct ChatMarkdownSegmentView: View {
         ChatBlocksView(blocks: currentBlocks, failedBlockIndex: failedBlock)
             .onChange(of: text, initial: true) { _, newText in
                 guard !hasCached || cachedText != newText || cachedMidStream != midStream else { return }
-                cachedBlocks = MarkdownBlock.parse(ChatChoices.split(newText).text, midStream: midStream)
+                cachedBlocks = MarkdownBlock.parse(newText, midStream: midStream)
                 cachedText = newText
                 cachedMidStream = midStream
                 hasCached = true
             }
             .onChange(of: midStream) { _, newMidStream in
                 guard !hasCached || cachedText != text || cachedMidStream != newMidStream else { return }
-                cachedBlocks = MarkdownBlock.parse(ChatChoices.split(text).text, midStream: newMidStream)
+                cachedBlocks = MarkdownBlock.parse(text, midStream: newMidStream)
                 cachedText = text
                 cachedMidStream = newMidStream
                 hasCached = true
@@ -414,7 +369,6 @@ extension ChatMessageView {
     static func == (lhs: Self, rhs: Self) -> Bool {
         lhs.message == rhs.message && lhs.surface == rhs.surface && lhs.status == rhs.status
             && (lhs.onRegenerate == nil) == (rhs.onRegenerate == nil)
-            && (lhs.onChoose == nil) == (rhs.onChoose == nil)
     }
 }
 
@@ -494,8 +448,6 @@ private struct RegenerateButton: View {
 
 private struct ChatReasoningBlock: View {
     @Environment(\.metrics) private var metrics
-    @Environment(\.chatTextHighlight) private var highlight
-    @Environment(\.chatFindPath) private var path
     @Environment(\.chatExpandsReasoning) private var expandsByDefault
     let block: ChatReasoning
     let isThinking: Bool
@@ -510,14 +462,7 @@ private struct ChatReasoningBlock: View {
             localized: "Thought for \(seconds.formatted(.units(allowed: [.seconds], width: .narrow)))")
     }
 
-    /// A match inside a folded block would be found and then invisible, so find unfolds it.
-    private var isOpen: Bool {
-        (expanded ?? expandsByDefault)
-            || highlight.map {
-                block.text.range(of: $0.query, options: [.caseInsensitive, .diacriticInsensitive])
-                    != nil
-            } == true
-    }
+    private var isOpen: Bool { expanded ?? expandsByDefault }
 
     var body: some View {
         VStack(alignment: .leading, spacing: metrics.spacing.sm) {
@@ -543,9 +488,7 @@ private struct ChatReasoningBlock: View {
             .buttonStyle(.plain)
             .accessibilityLabel(isOpen ? "Hide reasoning" : "Show reasoning")
             if isOpen {
-                let text = block.displayText
-                Text(highlight?.attributed(text, leaf: path) ?? AttributedString(text))
-                    .findAnchor(highlight, leaf: path)
+                Text(block.displayText)
                     .font(metrics.typography.rowTrailing)
                     .foregroundStyle(Theme.Colors.textSecondary)
                     .textSelection(.enabled)
@@ -562,10 +505,9 @@ private struct ChatReasoningBlock: View {
     }
 }
 
-/// Splits top-level Markdown blocks around `:::collapsible` sections while keeping `ChatFind` leaf indices exact.
+/// Splits top-level Markdown blocks around `:::collapsible` sections.
 private struct ChatBlocksView: View {
     @Environment(\.metrics) private var metrics
-    @Environment(\.chatFindPath) private var path
     let blocks: [MarkdownBlock]
     let failedBlockIndex: Int?
 
@@ -621,19 +563,12 @@ private struct ChatBlocksView: View {
 
 private struct ChatCollapsibleSection: View {
     @Environment(\.metrics) private var metrics
-    @Environment(\.chatTextHighlight) private var highlight
-    @Environment(\.chatFindPath) private var parentPath
     @Environment(\.chatTypography) private var chatTypography
     let title: String
     let blocks: [MarkdownBlock]
     let blockIndex: Int
     let failed: Bool
     @State private var isExpanded = false
-
-    private var hasCurrentMatchInside: Bool {
-        guard let leaf = highlight?.current?.leaf else { return false }
-        return leaf.starts(with: parentPath + [blockIndex])
-    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: metrics.spacing.sm) {
@@ -660,7 +595,6 @@ private struct ChatCollapsibleSection: View {
                     blocks: blocks,
                     failedFrom: failed ? 0 : nil
                 )
-                .environment(\.chatFindPath, parentPath + [blockIndex])
                 .padding(.leading, metrics.spacing.md)
                 .transition(.opacity)
             }
@@ -674,9 +608,6 @@ private struct ChatCollapsibleSection: View {
                     RoundedRectangle(cornerRadius: metrics.radius.row, style: .continuous)
                         .strokeBorder(Theme.Colors.cardStroke, lineWidth: Theme.Size.hairline))
         )
-        .onChange(of: hasCurrentMatchInside, initial: true) { _, matched in
-            if matched { isExpanded = true }
-        }
     }
 }
 
@@ -846,5 +777,82 @@ private struct ChatSearchRow: View {
         }
         .foregroundStyle(Theme.Colors.textSecondary)
         .animation(.easeOut(duration: Theme.Duration.chatFooter), value: search.isComplete)
+    }
+}
+
+private struct ChatChipSurface: ViewModifier {
+    @Environment(\.metrics) private var metrics
+    let leadsWithBadge: Bool
+
+    func body(content: Content) -> some View {
+        content
+            .foregroundStyle(Theme.Colors.textPrimary)
+            .padding(.leading, leadsWithBadge ? metrics.spacing.sm : metrics.spacing.xl)
+            .padding(.trailing, metrics.spacing.xl)
+            .padding(.vertical, metrics.spacing.sm)
+            .background { Capsule().fill(Color.clear).frosted(in: Capsule()) }
+            .contentShape(Capsule())
+    }
+}
+
+extension View {
+    func chatChip(leadsWithBadge: Bool = false) -> some View {
+        modifier(ChatChipSurface(leadsWithBadge: leadsWithBadge))
+    }
+}
+
+struct ChatFlowLayout: Layout {
+    let spacing: CGFloat
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let width = proposal.width ?? .infinity
+        let rows = arrange(subviews, width: width)
+        let widest = rows.map(\.width).max() ?? 0
+        let height = rows.reduce(0) { $0 + $1.height } + spacing * CGFloat(max(rows.count - 1, 0))
+        return CGSize(width: min(widest, width), height: height)
+    }
+
+    func placeSubviews(
+        in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()
+    ) {
+        var y = bounds.minY
+        for row in arrange(subviews, width: bounds.width) {
+            var x = bounds.minX
+            for index in row.indices {
+                let size = fitted(subviews[index], width: bounds.width)
+                subviews[index].place(at: CGPoint(x: x, y: y), proposal: ProposedViewSize(size))
+                x += size.width + spacing
+            }
+            y += row.height + spacing
+        }
+    }
+
+    private struct Row {
+        var indices: [Int] = []
+        var width: CGFloat = 0
+        var height: CGFloat = 0
+    }
+
+    private func fitted(_ subview: LayoutSubview, width: CGFloat) -> CGSize {
+        let ideal = subview.sizeThatFits(.unspecified)
+        guard ideal.width > width, width.isFinite else { return ideal }
+        return subview.sizeThatFits(ProposedViewSize(width: width, height: nil))
+    }
+
+    private func arrange(_ subviews: Subviews, width: CGFloat) -> [Row] {
+        var rows: [Row] = []
+        var row = Row()
+        for index in subviews.indices {
+            let size = fitted(subviews[index], width: width)
+            if !row.indices.isEmpty, row.width + spacing + size.width > width {
+                rows.append(row)
+                row = Row()
+            }
+            row.width = row.indices.isEmpty ? size.width : row.width + spacing + size.width
+            row.height = max(row.height, size.height)
+            row.indices.append(index)
+        }
+        if !row.indices.isEmpty { rows.append(row) }
+        return rows
     }
 }

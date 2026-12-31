@@ -6,14 +6,15 @@ enum InstalledAIKind: String, CaseIterable, Codable, Identifiable, Sendable {
     case grok
     case openCode
     case cursor
+    case pi
 
-    /// Claude, Grok, OpenCode and Cursor — Codex uses its app-server instead.
-    static let managedCLIKinds: [InstalledAIKind] = [.claude, .grok, .openCode, .cursor]
+    /// Claude, Grok, OpenCode, Cursor and Pi — Codex uses its app-server instead.
+    static let managedCLIKinds: [InstalledAIKind] = [.claude, .grok, .openCode, .cursor, .pi]
 
     var id: String { rawValue }
 
-    /// OpenCode's JSON stream has no closing line, so a clean exit is its finish.
-    var finishesAtExit: Bool { self == .openCode }
+    /// OpenCode and Pi exit cleanly once their turn completes; treat clean exit as finish too.
+    var finishesAtExit: Bool { self == .openCode || self == .pi }
 
     var title: String {
         switch self {
@@ -22,6 +23,7 @@ enum InstalledAIKind: String, CaseIterable, Codable, Identifiable, Sendable {
         case .grok: return "Grok"
         case .openCode: return "OpenCode"
         case .cursor: return "Cursor"
+        case .pi: return "Pi"
         }
     }
 
@@ -32,6 +34,7 @@ enum InstalledAIKind: String, CaseIterable, Codable, Identifiable, Sendable {
         case .grok: return "grok"
         case .openCode: return "opencode"
         case .cursor: return "agent"
+        case .pi: return "pi"
         }
     }
 
@@ -42,6 +45,7 @@ enum InstalledAIKind: String, CaseIterable, Codable, Identifiable, Sendable {
         case .grok: return URL(string: "https://x.ai/cli")!
         case .openCode: return URL(string: "https://opencode.ai/v2/docs")!
         case .cursor: return URL(string: "https://cursor.com/docs/cli/overview")!
+        case .pi: return URL(string: "https://pi.dev")!
         }
     }
 
@@ -50,6 +54,7 @@ enum InstalledAIKind: String, CaseIterable, Codable, Identifiable, Sendable {
         switch self {
         case .claude: return [".claude/local/claude"]
         case .grok: return [".grok/bin/grok"]
+        case .pi: return [".pi/agent/bin/pi", ".local/bin/pi"]
         case .codex, .openCode, .cursor: return []
         }
     }
@@ -61,6 +66,7 @@ enum InstalledAIKind: String, CaseIterable, Codable, Identifiable, Sendable {
         case .grok: return .grok
         case .openCode: return .openCode
         case .cursor: return .cursor
+        case .pi: return .pi
         }
     }
 
@@ -71,7 +77,7 @@ enum InstalledAIKind: String, CaseIterable, Codable, Identifiable, Sendable {
         case .claude:
             return hasManagedMCPPolicy
                 ? String(localized: "Claude’s MCP configuration is managed by your organization.") : nil
-        case .codex, .grok, .openCode: return nil
+        case .codex, .grok, .openCode, .pi: return nil
         }
     }
 
@@ -82,6 +88,7 @@ enum InstalledAIKind: String, CaseIterable, Codable, Identifiable, Sendable {
         case .grok: return "grok login"
         case .openCode: return "opencode auth login"
         case .cursor: return "agent login"
+        case .pi: return "pi auth login"
         }
     }
 }
@@ -95,6 +102,7 @@ extension AIModelSource {
         case .grok: return .grok
         case .openCode: return .openCode
         case .cursor: return .cursor
+        case .pi: return .pi
         case .appleIntelligence, .localText, .api: return nil
         }
     }
@@ -284,6 +292,32 @@ struct InstalledAIModel: Equatable, Identifiable, Sendable {
             guard !id.isEmpty, !name.isEmpty, !seen.contains(id) else { continue }
             seen.insert(id)
             models.append(InstalledAIModel(id: id, name: name))
+        }
+        return models
+    }
+
+    private static let piEfforts = ["off", "minimal", "low", "medium", "high", "xhigh", "max"].map {
+        ChatGPTSubscription.Effort(id: $0, detail: nil)
+    }
+
+    /// `pi --list-models` rows: `<provider> <model> <context> <max-out> <thinking> <images>`.
+    static func piCatalog(_ output: String) -> [InstalledAIModel] {
+        let clean = output.replacingOccurrences(
+            of: "\u{001B}\\[[0-9;]*[A-Za-z]", with: "", options: .regularExpression)
+        var models: [InstalledAIModel] = []
+        var seen = Set<String>()
+        for raw in clean.components(separatedBy: .newlines) {
+            let cols = raw.split(whereSeparator: \.isWhitespace).map(String.init)
+            guard cols.count >= 6, cols[0].lowercased() != "provider" else { continue }
+            let id = "\(cols[0])/\(cols[1])"
+            guard seen.insert(id).inserted else { continue }
+            let thinking = cols[4].lowercased() == "yes"
+            let images = cols[5].lowercased() == "yes"
+            models.append(
+                InstalledAIModel(
+                    id: id, name: id,
+                    efforts: thinking ? piEfforts : [],
+                    acceptsImages: images))
         }
         return models
     }

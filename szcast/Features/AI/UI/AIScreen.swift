@@ -4,9 +4,8 @@ import SwiftUI
 struct AIScreen: PaletteScreen {
     let vm: PaletteState
     let metrics: InterfaceMetrics
-    let chat: AIChatState
+    let chat: QuickAIState
     let coordinator: QuickAICoordinator
-    let chatCoordinator: AIChatCoordinator
     /// The staged files' menu is the palette's to hang, like every other header menu.
     let openAttachments: () -> Void
 
@@ -30,14 +29,6 @@ struct AIScreen: PaletteScreen {
                     coordinator.stopResponse()
                 })
         }
-        items.append(
-            PopoverMenuItem(
-                title: chat.session.messages.isEmpty
-                    ? String(localized: "Open AI Chat") : String(localized: "Continue in AI Chat"),
-                systemImage: "bubble.left.and.bubble.right", shortcut: "⌘J"
-            ) {
-                coordinator.continueInChat()
-            })
         items.append(
             PopoverMenuItem(
                 title: String(localized: "New Chat"), systemImage: "plus.bubble", shortcut: "⌘N"
@@ -72,28 +63,6 @@ struct AIScreen: PaletteScreen {
                     coordinator.removeSelectedText()
                 })
         }
-        items.append(
-            PopoverMenuItem(
-                title: chat.artifactsEnabled
-                    ? String(localized: "Disable Artifacts Mode")
-                    : String(localized: "Enable Artifacts Mode"),
-                systemImage: chat.artifactsEnabled ? "leaf.fill" : "leaf",
-                startsSection: chat.lastAssistantText == nil && chat.stagedSelection == nil
-            ) {
-                chat.artifactsEnabled.toggle()
-            })
-        let artifacts = chatCoordinator.artifacts(in: chat)
-        if !artifacts.isEmpty {
-            items.append(
-                PopoverMenuItem(
-                    title: String(localized: "Preview Artifacts"), systemImage: "play.rectangle"
-                ) {
-                    if let first = artifacts.first {
-                        ChatArtifactPreviewController.shared.show(
-                            code: first.code, kind: first.kind, relativeTo: nil, allItems: artifacts)
-                    }
-                })
-        }
         if !chat.pendingAttachments.isEmpty {
             items.append(
                 PopoverMenuItem(
@@ -104,20 +73,13 @@ struct AIScreen: PaletteScreen {
         }
         items.append(
             PopoverMenuItem(
-                title: String(localized: "Chat History"), systemImage: "clock.arrow.circlepath",
-                startsSection: true,
-                shortcut: "⌘Y"
-            ) {
-                coordinator.showHistory()
-            })
-        items.append(
-            PopoverMenuItem(
                 title: String(localized: "AI Settings"), systemImage: "slider.horizontal.3",
+                startsSection: true,
                 shortcut: "⌥⌘,"
             ) {
-                chatCoordinator.showSettings()
+                coordinator.showSettings()
             })
-        return PopoverMenuContent(header: chatCoordinator.title(of: chat), items: items)
+        return PopoverMenuContent(header: String(localized: "Quick AI"), items: items)
     }
 
     func activate(at selection: Int) {
@@ -130,16 +92,13 @@ struct AIScreen: PaletteScreen {
 
     func secondary(at selection: Int) -> Bool { false }
 
-    /// Raycast's chords where it has one; ⌘Y is History, as in Safari, and ⌘. is Stop.
     func perform(_ shortcut: PaletteShortcut, at selection: Int) -> Bool {
         switch shortcut {
-        case .continueInChat: coordinator.continueInChat()
         case .newItem: coordinator.startNewChat()
         case .restart where canRegenerate: coordinator.regenerate()
         case .copyFile where chat.lastAssistantText != nil: coordinator.copyLastResponse()
-        case .quickLook: coordinator.showHistory()
         case .stop where chat.isStreaming: coordinator.stopResponse()
-        case .settings: chatCoordinator.showSettings()
+        case .settings: coordinator.showSettings()
         default: return false
         }
         return true
@@ -153,54 +112,36 @@ struct AIScreen: PaletteScreen {
         at selection: Int, focus: FocusState<String?>.Binding
     ) -> PaletteHeaderAccessory? {
         let attachments = chat.pendingAttachments
-        let addressed = chatCoordinator.addressedServer(in: vm.query)
-        guard !attachments.isEmpty || addressed != nil else { return nil }
-        let width =
-            (attachments.isEmpty ? 0 : AttachmentsPill.width(for: attachments, metrics))
-            + (addressed == nil ? 0 : ComposerChip.width(metrics))
-            + (attachments.isEmpty || addressed == nil ? 0 : metrics.spacing.sm)
+        guard !attachments.isEmpty else { return nil }
+        let width = AttachmentsPill.width(for: attachments, metrics)
         return PaletteHeaderAccessory(
             width: width + metrics.spacing.md,
             fieldNames: [], firstIncompleteField: nil,
             view: AnyView(
-                HStack(spacing: metrics.spacing.sm) {
-                    if let addressed {
-                        ComposerChip(symbol: "wrench.and.screwdriver", label: "@\(addressed.slug)")
-                    }
-                    // Absent, not empty: an empty stack would still take a gap after the `@` chip.
-                    if !attachments.isEmpty {
-                        AttachmentsPill(attachments: attachments, onOpen: openAttachments)
-                    }
-                }
-                // Clear of the caret, so a chip never reads as laid over the last word.
-                .padding(.leading, metrics.spacing.md)))
+                AttachmentsPill(attachments: attachments, onOpen: openAttachments)
+                    .padding(.leading, metrics.spacing.md)))
     }
 
     func body(selection: Int, scroll: ScrollIntent) -> AnyView {
         AnyView(
-            AIChatView(
+            QuickAIConversationView(
                 chat: chat,
-                settings: chatCoordinator.aiSettings,
-                availability: { chatCoordinator.availability(for: chat) },
-                onConfigure: chatCoordinator.showSettings,
-                onAppear: chatCoordinator.prepareForChat,
-                onChoose: { coordinator.send($0) }))
+                availability: { coordinator.availability() },
+                onConfigure: coordinator.showSettings,
+                onAppear: coordinator.prepareForChat))
     }
 }
 
-private struct AIChatView: View {
+private struct QuickAIConversationView: View {
     @Environment(\.metrics) private var metrics
-    let chat: AIChatState
-    let settings: AISettingsStore
+    let chat: QuickAIState
     let availability: () -> String?
     let onConfigure: () -> Void
     let onAppear: () -> Void
-    let onChoose: (String) -> Void
 
     var body: some View {
         Group {
             if chat.session.messages.isEmpty {
-                // Read in the body, so a CLI signing in or a provider switched on is seen at once.
                 let unavailability = availability()
                 AIEmptyState(
                     message: chat.notice ?? unavailability,
@@ -211,15 +152,14 @@ private struct AIChatView: View {
                     messages: chat.session.messages,
                     status: chat.liveStatus,
                     usage: chat.usage,
-                    surface: .palette,
-                    onChoose: chat.isStreaming || !settings.choicesEnabled ? nil : onChoose
+                    surface: .palette
                 )
                 .id(chat.session.id)
-                .environment(\.chatExpandsReasoning, settings.expandsReasoning)
+                .environment(\.chatExpandsReasoning, false)
                 .environment(\.chatTypography, ChatTypography(
-                    baseSize: settings.chatFontSize,
-                    fontFamily: settings.chatFontFamily,
-                    codeFontFamily: settings.chatCodeFontFamily,
+                    baseSize: 13,
+                    fontFamily: BundledFontDefaults.family,
+                    codeFontFamily: "",
                     scale: metrics.scale
                 ))
             }
@@ -252,7 +192,6 @@ private struct AttachmentsPill: View {
         }.joined(separator: "\n")
     }
 
-    /// Load-bearing: part of the strip width that `searchFieldWidth(for:)` takes out of the field.
     static func width(for attachments: [ChatAttachment], _ metrics: InterfaceMetrics) -> CGFloat {
         let pill = metrics.size.chatAttachmentInset * 2 + metrics.size.chatAttachmentThumb
         guard let label = labelText(for: attachments) else { return pill }
@@ -288,7 +227,6 @@ private struct AttachmentsPill: View {
     }
 }
 
-/// The newest file's kind as a glyph; its picture waits in the menu, where a row has the room.
 private struct AttachmentGlyph: View {
     @Environment(\.metrics) private var metrics
     let attachment: ChatAttachment
@@ -332,24 +270,6 @@ struct AIModelButton: View {
             icon: icon,
             isOpen: isOpen,
             help: String(localized: "Switch AI model  ⌘P"),
-            action: action
-        )
-        .fixedSize(horizontal: true, vertical: false)
-    }
-}
-
-struct AIReasoningButton: View {
-    let title: String
-    let isOpen: Bool
-    let action: () -> Void
-
-    var body: some View {
-        HeaderMenuButton(
-            title: title,
-            systemImage: "brain",
-            symbolSize: Theme.Size.barBrandIcon,
-            isOpen: isOpen,
-            help: String(localized: "Change reasoning effort"),
             action: action
         )
         .fixedSize(horizontal: true, vertical: false)

@@ -83,14 +83,14 @@ extension InstalledAIKind {
             return ["OPENCODE_CONFIG_CONTENT": Self.openCodeConfiguration]
         case .grok:
             return ["GROK_DISABLE_AUTOUPDATER": "1", "GROK_AGENT_DASHBOARD": "0"]
-        case .cursor, .codex:
+        case .cursor, .codex, .pi:
             return [:]
         }
     }
 
-    /// `NO_COLOR` keeps output parseable; `TC_MCP_` names carry szcast's MCP secrets to Codex.
+    /// `NO_COLOR` keeps output parseable.
     func isManagedVariable(_ name: String) -> Bool {
-        name == "NO_COLOR" || name.hasPrefix("TC_MCP_") || managedEnvironment[name] != nil
+        name == "NO_COLOR" || managedEnvironment[name] != nil
     }
 
     static let openCodeAgent = "szcast"

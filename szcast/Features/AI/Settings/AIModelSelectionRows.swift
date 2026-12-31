@@ -12,6 +12,8 @@ struct AIModelSelectionRows<ModelLabel: View, EffortLabel: View>: View {
     var excludesOnDevice = false
     /// Hides terminal coding-agent CLIs for lightweight tasks such as dictation cleanup.
     var excludesInstalledCLIs = false
+    /// Hides the reasoning-effort dropdown when callers keep effort silent.
+    var showsEffortPicker = true
     /// Aligns label left and picker control right inside non-`Form` dashboard cards.
     var usesSplitRows = false
     let select: (AIModelSelection?) -> Void
@@ -34,7 +36,7 @@ struct AIModelSelectionRows<ModelLabel: View, EffortLabel: View>: View {
                         .pickerStyle(.menu)
                         .frame(maxWidth: 260, alignment: .trailing)
                 }
-                if !efforts.isEmpty {
+                if showsEffortPicker && !efforts.isEmpty {
                     Divider()
                     HStack(alignment: .center, spacing: Theme.Spacing.md) {
                         VStack(alignment: .leading, spacing: 2) {
@@ -50,7 +52,7 @@ struct AIModelSelectionRows<ModelLabel: View, EffortLabel: View>: View {
             }
         } else {
             modelPicker
-            if !efforts.isEmpty {
+            if showsEffortPicker && !efforts.isEmpty {
                 effortPicker
             }
         }

@@ -4,7 +4,6 @@ import SwiftUI
 /// Everything the text is drawn from; the view re-renders only when one of these changes.
 struct ChatMarkdownSource: Equatable {
     let blocks: [MarkdownBlock]
-    let highlight: ChatTextHighlight?
     let citations: [String: Int]
     let prefix: [Int]
     let firstBlockIndex: Int
@@ -14,7 +13,6 @@ struct ChatMarkdownSource: Equatable {
 
     init(
         blocks: [MarkdownBlock],
-        highlight: ChatTextHighlight?,
         citations: [String: Int],
         prefix: [Int],
         firstBlockIndex: Int = 0,
@@ -23,7 +21,6 @@ struct ChatMarkdownSource: Equatable {
         chatTypography: ChatTypography = ChatTypography()
     ) {
         self.blocks = blocks
-        self.highlight = highlight
         self.citations = citations
         self.prefix = prefix
         self.firstBlockIndex = firstBlockIndex
@@ -36,7 +33,6 @@ struct ChatMarkdownSource: Equatable {
 struct ChatRenderedText {
     let string: NSAttributedString
     let codeBlocks: [CodeBlock]
-    let current: NSRange?
 
     struct CodeBlock {
         let block: NSTextBlock
@@ -46,13 +42,11 @@ struct ChatRenderedText {
     }
 }
 
-/// Markdown into one attributed string; each text takes `ChatFindIndex.leaves`' path for find.
+/// Markdown into one attributed string for selectable text views.
 @MainActor
 struct ChatMarkdownRenderer {
     /// The strip a code block leaves above its code for the language and the Copy button.
     static let codeHeaderHeight: CGFloat = 16
-    /// Marks the current match while the string is built; citations inserted later move it.
-    private static let currentMatch = NSAttributedString.Key("SzcastChatFindCurrent")
     /// A reply is untrusted text, so a `file:` or app-scheme link must never open on a click.
     private static let openableSchemes: Set<String> = ["http", "https", "mailto"]
     /// The source a formula's attachment character stands for, which is what copying it gives.
@@ -100,15 +94,7 @@ struct ChatMarkdownRenderer {
         if output.string.string.hasSuffix("\n") {
             output.string.deleteCharacters(in: NSRange(location: output.string.length - 1, length: 1))
         }
-        var current: NSRange?
-        output.string.enumerateAttribute(
-            Self.currentMatch, in: NSRange(location: 0, length: output.string.length)
-        ) { value, range, stop in
-            guard value != nil else { return }
-            current = range
-            stop.pointee = true
-        }
-        return ChatRenderedText(string: output.string, codeBlocks: output.codeBlocks, current: current)
+        return ChatRenderedText(string: output.string, codeBlocks: output.codeBlocks)
     }
 
     private var bodyFont: NSFont { chatTypography.bodyFont() }
@@ -230,7 +216,6 @@ struct ChatMarkdownRenderer {
     ) {
         let parsed = MarkdownBlock.inline(text)
         let drawn = attributed(parsed, font: font, color: textColor(context))
-        mark(drawn, leaf: leaf)
         insertCitations(into: drawn, from: parsed)
         let style = paragraphStyle(in: context, extra: extraBlocks)
         style.alignment = alignment
@@ -313,22 +298,7 @@ struct ChatMarkdownRenderer {
         return string
     }
 
-    /// Every match takes the find tint; the current one the solid mark, and the tag found later.
-    private func mark(_ text: NSMutableAttributedString, leaf: [Int]) {
-        guard let highlight = source.highlight else { return }
-        let plain = text.string
-        for (index, range) in ChatFindIndex.ranges(of: highlight.query, in: plain).enumerated() {
-            let span = NSRange(range, in: plain)
-            let isCurrent = highlight.current?.leaf == leaf && highlight.current?.index == index
-            let tint = isCurrent ? Theme.Colors.findCurrent : Theme.Colors.findMatch
-            text.addAttribute(.backgroundColor, value: NSColor(tint), range: span)
-            guard isCurrent else { continue }
-            text.addAttribute(.foregroundColor, value: NSColor(Theme.Colors.findCurrentInk), range: span)
-            text.addAttribute(Self.currentMatch, value: true, range: span)
-        }
-    }
-
-    /// After find, whose matches count the text as the reply wrote it, without the numbers.
+    /// Inserts citation markers after parsing inline markdown.
     private func insertCitations(into text: NSMutableAttributedString, from parsed: AttributedString) {
         let plain = String(parsed.characters)
         for anchor in ChatCitations.anchors(in: parsed, numbers: source.citations).reversed() {
@@ -404,7 +374,6 @@ struct ChatMarkdownRenderer {
         let body = NSMutableAttributedString(
             string: text, attributes: [.font: font, .foregroundColor: textColor(context)])
         if !context.failed { colorSyntax(of: body, language: language) }
-        mark(body, leaf: leaf)
         let start = output.string.length
         body.append(NSAttributedString(string: "\n", attributes: [.font: font]))
         body.addAttribute(.paragraphStyle, value: style, range: NSRange(location: 0, length: body.length))
