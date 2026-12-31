@@ -306,13 +306,159 @@ struct BitwardenOrganization: Identifiable, Hashable, Sendable {
     let name: String
 }
 
-/// Decrypted Bitwarden vault item (Login, Secure Note, Card, or Identity).
+struct BitwardenAttachment: Identifiable, Hashable, Sendable {
+    let id: String
+    var fileName: String
+    var size: Int64?
+    var sizeName: String
+    var key: String?
+    var url: String?
+}
+
+/// Validates attachment filenames, sizes, download URLs, auth header scoping, and 0600 file writes.
+enum BitwardenAttachmentPolicy {
+    static let maxAttachmentBytes: Int64 = 100 * 1024 * 1024
+
+    static func isWithinSizeLimit(_ byteCount: Int64, maxBytes: Int64 = maxAttachmentBytes) -> Bool {
+        byteCount >= 0 && byteCount <= maxBytes
+    }
+
+    static func sanitizedFileName(_ raw: String) -> String? {
+        guard !raw.isEmpty,
+              !raw.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+              raw != ".",
+              !raw.contains(".."),
+              !raw.contains("/"),
+              !raw.contains("\\"),
+              raw.utf8.count <= 255
+        else { return nil }
+        let hasControl = raw.unicodeScalars.contains {
+            CharacterSet.controlCharacters.contains($0) || CharacterSet.newlines.contains($0)
+        }
+        return hasControl ? nil : raw
+    }
+
+    static func validatedDownloadURL(_ rawURL: String, apiBaseURL: URL) -> URL? {
+        let trimmed = rawURL.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty,
+              let components = URLComponents(string: trimmed),
+              let scheme = components.scheme?.lowercased(),
+              let host = components.host?.lowercased(), !host.isEmpty,
+              components.user == nil,
+              components.password == nil,
+              let url = components.url
+        else { return nil }
+        if scheme == "https" {
+            return url
+        }
+        if scheme == "http",
+           apiBaseURL.scheme?.lowercased() == "http",
+           sameOrigin(url, apiBaseURL)
+        {
+            return url
+        }
+        return nil
+    }
+
+    static func shouldSendAuthorizationHeader(to downloadURL: URL, apiBaseURL: URL) -> Bool {
+        sameOrigin(downloadURL, apiBaseURL)
+    }
+
+    private static func sameOrigin(_ lhs: URL, _ rhs: URL) -> Bool {
+        guard let lhsScheme = lhs.scheme?.lowercased(),
+              let rhsScheme = rhs.scheme?.lowercased(),
+              lhsScheme == rhsScheme,
+              let lhsHost = lhs.host?.lowercased(),
+              let rhsHost = rhs.host?.lowercased(),
+              lhsHost == rhsHost
+        else { return false }
+        let defaultPort = lhsScheme == "https" ? 443 : 80
+        return (lhs.port ?? defaultPort) == (rhs.port ?? defaultPort)
+    }
+
+    static func displaySize(size: Int64?, sizeName: String) -> String {
+        let trimmed = sizeName.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !trimmed.isEmpty { return trimmed }
+        if let size, size >= 0 {
+            return ByteCountFormatter.string(fromByteCount: size, countStyle: .file)
+        }
+        return String(localized: "Unknown size")
+    }
+
+    /// Writes bytes to a sibling `0600` temp file before replacing `destinationURL` atomically,
+    /// removing the temp file on any error.
+    static func writeSecureFile(_ data: Data, to destinationURL: URL) throws {
+        let directory = destinationURL.deletingLastPathComponent()
+        let tempURL = directory.appendingPathComponent(".szcast-bw-\(UUID().uuidString).tmp")
+        let fm = FileManager.default
+        let tempPath = tempURL.path
+        let fd = open(tempPath, O_WRONLY | O_CREAT | O_EXCL, S_IRUSR | S_IWUSR)
+        guard fd >= 0 else {
+            throw BitwardenError.serverError(String(localized: "Could not create temporary file for attachment."))
+        }
+        var closed = false
+        var renamed = false
+        defer {
+            if !closed { close(fd) }
+            if !renamed { try? fm.removeItem(at: tempURL) }
+        }
+        try data.withUnsafeBytes { rawBuffer in
+            guard let base = rawBuffer.baseAddress, !rawBuffer.isEmpty else { return }
+            var written = 0
+            while written < rawBuffer.count {
+                let count = write(fd, base.advanced(by: written), rawBuffer.count - written)
+                if count < 0 {
+                    if errno == EINTR { continue }
+                    throw BitwardenError.serverError(String(localized: "Could not write attachment data to disk."))
+                }
+                written += count
+            }
+        }
+        _ = fchmod(fd, S_IRUSR | S_IWUSR)
+        _ = fsync(fd)
+        close(fd)
+        closed = true
+        guard Darwin.rename(tempPath, destinationURL.path) == 0 else {
+            throw BitwardenError.serverError(String(localized: "Could not move attachment into place."))
+        }
+        renamed = true
+        try? fm.setAttributes([.posixPermissions: 0o600], ofItemAtPath: destinationURL.path)
+    }
+}
+
+struct BitwardenSSHKey: Equatable, Hashable, Sendable {
+    var privateKey: String = ""
+    var publicKey: String = ""
+    var keyFingerprint: String = ""
+
+    var isEmpty: Bool {
+        privateKey.isEmpty && publicKey.isEmpty && keyFingerprint.isEmpty
+    }
+}
+
+/// Non-secret FIDO2/Passkey metadata for read-only inspection.
+/// Private key material (`keyValue`) is intentionally never stored on this model or logged.
+struct BitwardenPasskeyMetadata: Identifiable, Hashable, Sendable {
+    let id: String
+    let credentialId: String
+    let rpId: String
+    let rpName: String
+    let userName: String
+    let userDisplayName: String
+    let creationDate: Date?
+    let discoverable: Bool?
+}
+
+/// Decrypted Bitwarden vault item (Login, Secure Note, Card, Identity, or SSH Key).
 struct BitwardenItem: Identifiable, Hashable, Sendable {
     enum ItemType: Int, CaseIterable, Identifiable, Sendable, Codable {
         case login = 1
         case secureNote = 2
         case card = 3
         case identity = 4
+        case sshKey = 5
+
+        static let creatableCases: [ItemType] = [.login, .secureNote, .card, .identity]
 
         var id: Int { rawValue }
 
@@ -322,6 +468,7 @@ struct BitwardenItem: Identifiable, Hashable, Sendable {
             case .secureNote: String(localized: "Secure Note")
             case .card: String(localized: "Card")
             case .identity: String(localized: "Identity")
+            case .sshKey: String(localized: "SSH Key")
             }
         }
 
@@ -331,6 +478,7 @@ struct BitwardenItem: Identifiable, Hashable, Sendable {
             case .secureNote: "note.text"
             case .card: "creditcard.fill"
             case .identity: "person.text.rectangle.fill"
+            case .sshKey: "terminal.fill"
             }
         }
     }
@@ -416,6 +564,10 @@ struct BitwardenItem: Identifiable, Hashable, Sendable {
 
     var hasPasskey = false
     var serverRevision: String?
+    var sshKey: BitwardenSSHKey?
+    var attachments: [BitwardenAttachment] = []
+    var passkeys: [BitwardenPasskeyMetadata] = []
+    var encryptedKey: String?
     var isInTrash: Bool { deletedDate != nil }
     var primaryURI: String { uris.first?.uri ?? "" }
 
@@ -438,6 +590,10 @@ struct BitwardenItem: Identifiable, Hashable, Sendable {
             let full = identity?.fullName ?? ""
             if !full.isEmpty { return full }
             return identity?.email ?? folderName ?? String(localized: "Identity")
+        case .sshKey:
+            let fingerprint = sshKey?.keyFingerprint ?? ""
+            if !fingerprint.isEmpty { return fingerprint }
+            return folderName ?? String(localized: "SSH Key")
         }
     }
 }
@@ -465,6 +621,7 @@ struct BitwardenItemDraft: Equatable, Sendable {
     var notes: String = ""
     var card: BitwardenItem.CardData = .init()
     var identity: BitwardenItem.IdentityData = .init()
+    var sshKey: BitwardenSSHKey = .init()
     var fields: [CustomFieldDraft] = []
     var favorite: Bool = false
     var reprompt: Bool = false
@@ -479,6 +636,7 @@ enum BitwardenFilter: Hashable, Sendable {
     case notes
     case cards
     case identities
+    case sshKeys
     case folder(String, String)
     case collection(String, String)
     case organization(String, String)
@@ -493,6 +651,7 @@ enum BitwardenFilter: Hashable, Sendable {
         case .notes: String(localized: "Secure Notes")
         case .cards: String(localized: "Cards")
         case .identities: String(localized: "Identities")
+        case .sshKeys: String(localized: "SSH Keys")
         case .folder(_, let name), .collection(_, let name), .organization(_, let name): name
         case .trash: String(localized: "Trash")
         }

@@ -59,7 +59,7 @@ struct BitwardenItemEditorView: View {
 
             if isCreating {
                 Picker("", selection: draftBinding.type) {
-                    ForEach(BitwardenItem.ItemType.allCases) { type in
+                    ForEach(BitwardenItem.ItemType.creatableCases) { type in
                         Text(type.displayName).tag(type)
                     }
                 }
@@ -383,6 +383,21 @@ struct BitwardenItemEditorView: View {
                     }
                 }
             }
+
+        case .sshKey:
+            Text(
+                String(
+                    localized: "SSH keys are read-only here. Their key material and extra fields are preserved when you save."
+                )
+            )
+            .font(editorFont(size: 11.5))
+            .foregroundStyle(BitwardenPalette.textSecondary)
+            .padding(metrics.spacing.sm)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(RoundedRectangle(cornerRadius: metrics.scaled(7)).fill(BitwardenPalette.surfaceInput))
+            .overlay(
+                RoundedRectangle(cornerRadius: metrics.scaled(7))
+                    .strokeBorder(BitwardenPalette.borderSubtle, lineWidth: 1))
         }
     }
 

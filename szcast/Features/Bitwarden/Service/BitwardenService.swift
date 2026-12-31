@@ -19,10 +19,13 @@ final class BitwardenService {
         enum Action: Equatable, Sendable {
             case copyPassword
             case autofill
+            case autoType(pressReturn: Bool)
             case copyTotp
             case copyCardNumber
             case copyCardCode
+            case copySSHPrivateKey
             case copyCustomField(Int)
+            case downloadAttachment(String)
             case revealSecrets
             case editItem
             case addSite(String, String?)
@@ -39,6 +42,7 @@ final class BitwardenService {
     var onConfirm: ((String, String, String) async -> Bool)?
     var onVaultLocked: (() -> Void)?
     var onAutofill: ((String, String?, UUID) -> Void)?
+    var onAutoType: ((String, String?, UUID, Bool) -> Void)?
 
     var resumedItem: BitwardenItem?
     var selectedItem: BitwardenItem?
@@ -968,6 +972,8 @@ final class BitwardenService {
             revealedItemIDs.insert(item.id)
         case .autofill:
             requestAutofill(for: item)
+        case .autoType(let pressReturn):
+            requestAutoType(for: item, pressReturn: pressReturn)
         case .copyPassword:
             if resumeOnReopen { resumedItem = item }
             copySecretToPasteboard(item.password, label: String(localized: "Password"))
@@ -979,6 +985,13 @@ final class BitwardenService {
         case .copyCardCode:
             if resumeOnReopen { resumedItem = item }
             copySecretToPasteboard(item.card?.code ?? "", label: String(localized: "Security Code"))
+        case .copySSHPrivateKey:
+            if resumeOnReopen { resumedItem = item }
+            copySecretToPasteboard(item.sshKey?.privateKey ?? "", label: String(localized: "SSH Private Key"))
+        case .downloadAttachment(let attachmentID):
+            if let attachment = item.attachments.first(where: { $0.id == attachmentID }) {
+                Task { await self.saveAttachment(attachment, for: item) }
+            }
         case .copyCustomField(let index):
             if item.fields.indices.contains(index) {
                 let field = item.fields[index]
@@ -1065,6 +1078,136 @@ final class BitwardenService {
             return
         }
         onAutofill?(item.id, item.serverRevision, session.generation)
+    }
+
+    func requestAutoType(for item: BitwardenItem, pressReturn: Bool = false) {
+        enforceAutoLockDeadlineIfNeeded()
+        guard isUnlocked, !isFormActive, pendingReprompt == nil, current(item),
+              item.type == .login, !item.isInTrash, !item.password.isEmpty else { return }
+        if item.reprompt && !repromptAuthorizedIDs.contains(item.id) {
+            pendingReprompt = PendingReprompt(
+                itemID: item.id, itemName: item.name, action: .autoType(pressReturn: pressReturn))
+            return
+        }
+        onAutoType?(item.id, item.serverRevision, session.generation, pressReturn)
+    }
+
+    func copySSHPublicKey(for item: BitwardenItem) {
+        guard let publicKey = item.sshKey?.publicKey, !publicKey.isEmpty else { return }
+        copyPlainValue(publicKey, label: String(localized: "SSH Public Key"))
+    }
+
+    func copySSHFingerprint(for item: BitwardenItem) {
+        guard let fingerprint = item.sshKey?.keyFingerprint, !fingerprint.isEmpty else { return }
+        copyPlainValue(fingerprint, label: String(localized: "SSH Key Fingerprint"))
+    }
+
+    func copySSHPrivateKey(for item: BitwardenItem) {
+        guard let privateKey = item.sshKey?.privateKey, !privateKey.isEmpty else { return }
+        if item.reprompt && !repromptAuthorizedIDs.contains(item.id) {
+            pendingReprompt = PendingReprompt(
+                itemID: item.id, itemName: item.name, action: .copySSHPrivateKey)
+            return
+        }
+        if resumeOnReopen { resumedItem = item }
+        copySecretToPasteboard(privateKey, label: String(localized: "SSH Private Key"))
+    }
+
+    func downloadAttachment(
+        _ attachment: BitwardenAttachment,
+        for item: BitwardenItem
+    ) async -> Result<(fileName: String, data: Data), Error> {
+        enforceAutoLockDeadlineIfNeeded()
+        guard isUnlocked, !isOfflineSession, current(item) else {
+            return .failure(BitwardenError.serverError(String(localized: "Reconnect online to download attachments.")))
+        }
+        guard let safeName = BitwardenAttachmentPolicy.sanitizedFileName(attachment.fileName) else {
+            return .failure(BitwardenError.serverError(String(localized: "Attachment filename is unsafe.")))
+        }
+        if let size = attachment.size, !BitwardenAttachmentPolicy.isWithinSizeLimit(size) {
+            return .failure(BitwardenError.serverError(String(localized: "Attachment exceeds the maximum allowed size.")))
+        }
+        guard let endpoints = resolvedEndpoints else {
+            return .failure(BitwardenError.invalidServerURL)
+        }
+        guard let baseKeys = encryptionKeys(forOrganizationID: item.organizationId) else {
+            return .failure(BitwardenError.cryptoFailed("Vault encryption keys are unavailable."))
+        }
+        let cipherKeys: BitwardenCrypto.SymmetricKeyPair
+        if let encCipherKey = item.encryptedKey, !encCipherKey.isEmpty {
+            guard let unwrapped = try? BitwardenCrypto.unwrapSymmetricKey(
+                protectedKey: encCipherKey, stretchedKey: baseKeys)
+            else {
+                return .failure(BitwardenError.cryptoFailed("Could not unwrap cipher key for attachment."))
+            }
+            cipherKeys = unwrapped
+        } else {
+            cipherKeys = baseKeys
+        }
+        let ticket = session.generation
+        do {
+            let token = try await ensureAccessToken(endpoints: endpoints)
+            guard session.accepts(ticket) else { return .failure(BitwardenError.sessionExpired) }
+            let meta = try await apiClient.fetchAttachmentMetadata(
+                cipherID: item.id, attachmentID: attachment.id,
+                accessToken: token, endpoints: endpoints)
+            guard session.accepts(ticket) else { return .failure(BitwardenError.sessionExpired) }
+            if let metaSize = meta.size, !BitwardenAttachmentPolicy.isWithinSizeLimit(metaSize) {
+                return .failure(BitwardenError.serverError(String(localized: "Attachment exceeds the maximum allowed size.")))
+            }
+            guard let encryptedKey = meta.key ?? attachment.key, !encryptedKey.isEmpty else {
+                return .failure(BitwardenError.cryptoFailed("Missing encrypted Bitwarden attachment key."))
+            }
+            guard let downloadURL = meta.url ?? attachment.url, !downloadURL.isEmpty else {
+                return .failure(BitwardenError.serverError(String(localized: "Attachment download URL is missing.")))
+            }
+            let encryptedBytes = try await apiClient.downloadAttachmentData(
+                from: downloadURL, accessToken: token, endpoints: endpoints)
+            guard session.accepts(ticket) else { return .failure(BitwardenError.sessionExpired) }
+            let plaintext = try BitwardenCrypto.decryptAttachmentData(
+                encryptedBytes, encryptedAttachmentKey: encryptedKey, cipherKeys: cipherKeys)
+            recordActivity()
+            return .success((safeName, plaintext))
+        } catch {
+            return .failure(error)
+        }
+    }
+
+    func saveAttachment(_ attachment: BitwardenAttachment, for item: BitwardenItem) async {
+        enforceAutoLockDeadlineIfNeeded()
+        guard isUnlocked, !isOfflineSession, current(item) else {
+            onShowError?(String(localized: "Reconnect online to download attachments."))
+            return
+        }
+        if item.reprompt && !repromptAuthorizedIDs.contains(item.id) {
+            pendingReprompt = PendingReprompt(
+                itemID: item.id, itemName: item.name, action: .downloadAttachment(attachment.id))
+            return
+        }
+        guard let safeName = BitwardenAttachmentPolicy.sanitizedFileName(attachment.fileName) else {
+            onShowError?(String(localized: "Attachment filename is unsafe."))
+            return
+        }
+        let panel = NSSavePanel()
+        panel.nameFieldStringValue = safeName
+        panel.canCreateDirectories = true
+        guard panel.runModal() == .OK, let destinationURL = panel.url else { return }
+        let result = await downloadAttachment(attachment, for: item)
+        switch result {
+        case .success(let payload):
+            var mutableData = payload.data
+            defer {
+                mutableData.resetBytes(in: mutableData.startIndex..<mutableData.endIndex)
+            }
+            do {
+                try BitwardenAttachmentPolicy.writeSecureFile(mutableData, to: destinationURL)
+                onShowMessage?(String(localized: "Saved attachment"))
+            } catch {
+                onShowError?(error.localizedDescription)
+            }
+        case .failure(let error):
+            onShowError?(error.localizedDescription)
+        }
     }
 
     func authorizedLogin(id: String, revision: String?, generation: UUID,
@@ -1252,6 +1395,7 @@ final class BitwardenService {
             notes: item.notes,
             card: item.card ?? .init(),
             identity: item.identity ?? .init(),
+            sshKey: item.sshKey ?? .init(),
             fields: item.fields.map {
                 BitwardenItemDraft.CustomFieldDraft(name: $0.name, value: $0.value, type: $0.type)
             },
@@ -1434,6 +1578,7 @@ final class BitwardenService {
             notes: item.notes,
             card: item.card ?? .init(),
             identity: item.identity ?? .init(),
+            sshKey: item.sshKey ?? .init(),
             fields: item.fields.map {
                 BitwardenItemDraft.CustomFieldDraft(name: $0.name, value: $0.value, type: $0.type)
             },
@@ -1652,6 +1797,8 @@ final class BitwardenService {
                 return !item.isInTrash && item.type == .card
             case .identities:
                 return !item.isInTrash && item.type == .identity
+            case .sshKeys:
+                return !item.isInTrash && item.type == .sshKey
             case .folder(let id, _):
                 return !item.isInTrash && item.folderId == id
             case .collection(let id, _):

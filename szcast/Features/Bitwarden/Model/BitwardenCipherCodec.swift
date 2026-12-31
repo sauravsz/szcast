@@ -129,9 +129,10 @@ enum BitwardenCipherCodec {
             keys = userKeys
         }
 
+        let rawCipherKey = stringValue(raw, keys: ["key", "Key"])
+        let encryptedCipherKey = (rawCipherKey?.isEmpty == false) ? rawCipherKey : nil
         let cipherKeyOverride: BitwardenCrypto.SymmetricKeyPair
-        if let perCipherEncKey = stringValue(raw, keys: ["key", "Key"]),
-           !perCipherEncKey.isEmpty,
+        if let perCipherEncKey = encryptedCipherKey,
            let unwrapped = try? BitwardenCrypto.unwrapSymmetricKey(
                protectedKey: perCipherEncKey, stretchedKey: keys)
         {
@@ -161,6 +162,9 @@ enum BitwardenCipherCodec {
         var totpRaw = ""
         var cardData: BitwardenItem.CardData?
         var identityData: BitwardenItem.IdentityData?
+        var sshKeyData: BitwardenSSHKey?
+        var passkeys: [BitwardenPasskeyMetadata] = []
+        var attachments: [BitwardenAttachment] = []
 
         if let login = stringDict(raw, key: "login") ?? stringDict(raw, key: "Login") {
             username = (try? BitwardenCrypto.decryptEncString(
@@ -177,6 +181,27 @@ enum BitwardenCipherCodec {
                     let match = intValue(uriObj, keys: ["match", "Match"])
                     uris.append(BitwardenItem.URIItem(uri: uri, match: match))
                 }
+            }
+            for (index, credObj) in dictArray(login, keys: ["fido2Credentials", "Fido2Credentials"]).enumerated() {
+                let credID = decodeEncOrPlain(credObj, ["credentialId", "CredentialId"], cipherKeyOverride)
+                let rpId = decodeEncOrPlain(credObj, ["rpId", "RpId"], cipherKeyOverride)
+                let rpName = decodeEncOrPlain(credObj, ["rpName", "RpName"], cipherKeyOverride)
+                let userName = decodeEncOrPlain(credObj, ["userName", "UserName"], cipherKeyOverride)
+                let displayName = decodeEncOrPlain(
+                    credObj, ["userDisplayName", "UserDisplayName"], cipherKeyOverride)
+                let created = parseDate(
+                    decodeEncOrPlain(credObj, ["creationDate", "CreationDate"], cipherKeyOverride))
+                let discoverable = parseBoolValue(
+                    credObj, fieldKeys: ["discoverable", "Discoverable"], symKeys: cipherKeyOverride)
+                passkeys.append(BitwardenPasskeyMetadata(
+                    id: credID.isEmpty ? "passkey-\(index)" : credID,
+                    credentialId: credID,
+                    rpId: rpId,
+                    rpName: rpName,
+                    userName: userName,
+                    userDisplayName: displayName,
+                    creationDate: created,
+                    discoverable: discoverable))
             }
         }
 
@@ -213,6 +238,28 @@ enum BitwardenCipherCodec {
                 licenseNumber: dec(identity, ["licenseNumber", "LicenseNumber"], cipherKeyOverride))
         }
 
+        if itemType == .sshKey,
+           let sshObj = stringDict(raw, key: "sshKey") ?? stringDict(raw, key: "SSHKey")
+        {
+            sshKeyData = BitwardenSSHKey(
+                privateKey: dec(sshObj, ["privateKey", "PrivateKey"], cipherKeyOverride),
+                publicKey: dec(sshObj, ["publicKey", "PublicKey"], cipherKeyOverride),
+                keyFingerprint: dec(sshObj, ["keyFingerprint", "KeyFingerprint"], cipherKeyOverride))
+        }
+
+        let rawAttachments = dictArray(raw, keys: ["attachments", "Attachments"])
+        for attObj in rawAttachments {
+            guard let attID = stringValue(attObj, keys: ["id", "Id"]), !attID.isEmpty else { continue }
+            let rawName = stringValue(attObj, keys: ["fileName", "FileName"])
+            let fileName = (try? BitwardenCrypto.decryptEncString(rawName, keys: cipherKeyOverride)) ?? ""
+            let size = int64Value(attObj, keys: ["size", "Size"])
+            let sizeName = stringValue(attObj, keys: ["sizeName", "SizeName"]) ?? ""
+            let attKey = stringValue(attObj, keys: ["key", "Key"])
+            let attURL = stringValue(attObj, keys: ["url", "Url"])
+            attachments.append(BitwardenAttachment(
+                id: attID, fileName: fileName, size: size, sizeName: sizeName, key: attKey, url: attURL))
+        }
+
         var fields: [BitwardenItem.CustomField] = []
         for fieldObj in dictArray(raw, keys: ["fields", "Fields"]) {
             let fName = dec(fieldObj, ["name", "Name"], cipherKeyOverride)
@@ -230,6 +277,12 @@ enum BitwardenCipherCodec {
            let fido2 = login["fido2Credentials"] ?? login["Fido2Credentials"]
         {
             preserved["fido2Credentials"] = fido2
+        }
+        if !rawAttachments.isEmpty {
+            preserved["attachments"] = rawAttachments
+        }
+        if let sshObj = stringDict(raw, key: "sshKey") ?? stringDict(raw, key: "SSHKey") {
+            preserved["sshKey"] = sshObj
         }
         if let pwHistory = raw["passwordHistory"] ?? raw["PasswordHistory"] {
             preserved["passwordHistory"] = pwHistory
@@ -261,8 +314,12 @@ enum BitwardenCipherCodec {
             revisionDate: revisionDate,
             creationDate: creationDate,
             preservedRawData: preservedRawData,
-            hasPasskey: (preserved["fido2Credentials"] as? [Any])?.isEmpty == false,
-            serverRevision: serverRevision)
+            hasPasskey: !passkeys.isEmpty || (preserved["fido2Credentials"] as? [Any])?.isEmpty == false,
+            serverRevision: serverRevision,
+            sshKey: sshKeyData,
+            attachments: attachments,
+            passkeys: passkeys,
+            encryptedKey: encryptedCipherKey)
     }
 
     static func encodeCipherRequest(
@@ -357,13 +414,35 @@ enum BitwardenCipherCodec {
                 "passportNumber": try BitwardenCrypto.encryptEncString(nonEmpty(i.passportNumber), keys: keys) ?? NSNull(),
                 "licenseNumber": try BitwardenCrypto.encryptEncString(nonEmpty(i.licenseNumber), keys: keys) ?? NSNull()
             ] as [String: Any]
+
+        case .sshKey:
+            var sshDict: [String: Any] = [:]
+            if let data = draft.preservedRawData,
+               let preserved = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
+               let rawSSH = preserved["sshKey"] as? [String: Any]
+            {
+                sshDict = rawSSH
+            }
+            if !draft.sshKey.isEmpty {
+                sshDict["privateKey"] = try BitwardenCrypto.encryptEncString(
+                    nonEmpty(draft.sshKey.privateKey), keys: keys) ?? NSNull()
+                sshDict["publicKey"] = try BitwardenCrypto.encryptEncString(
+                    nonEmpty(draft.sshKey.publicKey), keys: keys) ?? NSNull()
+                sshDict["keyFingerprint"] = try BitwardenCrypto.encryptEncString(
+                    nonEmpty(draft.sshKey.keyFingerprint), keys: keys) ?? NSNull()
+            }
+            payload["sshKey"] = sshDict
         }
 
         if let data = draft.preservedRawData,
-           let preserved = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
-           let pwHistory = preserved["passwordHistory"]
+           let preserved = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any]
         {
-            payload["passwordHistory"] = pwHistory
+            if let pwHistory = preserved["passwordHistory"] {
+                payload["passwordHistory"] = pwHistory
+            }
+            if let rawAttachments = preserved["attachments"] {
+                payload["attachments"] = rawAttachments
+            }
         }
 
         let cleanFields = draft.fields.filter {
@@ -388,6 +467,52 @@ enum BitwardenCipherCodec {
         _ symKeys: BitwardenCrypto.SymmetricKeyPair
     ) -> String {
         (try? BitwardenCrypto.decryptEncString(stringValue(dict, keys: keys), keys: symKeys)) ?? ""
+    }
+
+    private static func decodeEncOrPlain(
+        _ dict: [String: Any],
+        _ keys: [String],
+        _ symKeys: BitwardenCrypto.SymmetricKeyPair
+    ) -> String {
+        guard let raw = stringValue(dict, keys: keys), !raw.isEmpty else { return "" }
+        if raw.hasPrefix("0.") || raw.hasPrefix("2.") {
+            return (try? BitwardenCrypto.decryptEncString(raw, keys: symKeys)) ?? ""
+        }
+        return raw
+    }
+
+    private static func parseBoolValue(
+        _ dict: [String: Any],
+        fieldKeys: [String],
+        symKeys: BitwardenCrypto.SymmetricKeyPair
+    ) -> Bool? {
+        for key in fieldKeys {
+            if let boolVal = dict[key] as? Bool {
+                return boolVal
+            }
+        }
+        let raw = decodeEncOrPlain(dict, fieldKeys, symKeys).lowercased()
+        if raw == "true" { return true }
+        if raw == "false" { return false }
+        return nil
+    }
+
+    private static func int64Value(_ dict: [String: Any], keys: [String]) -> Int64? {
+        for key in keys {
+            if let val = dict[key] as? Int64 {
+                return val
+            }
+            if let val = dict[key] as? Int {
+                return Int64(val)
+            }
+            if let val = dict[key] as? NSNumber {
+                return val.int64Value
+            }
+            if let str = dict[key] as? String, let parsed = Int64(str.trimmingCharacters(in: .whitespaces)) {
+                return parsed
+            }
+        }
+        return nil
     }
 
     private static func nonEmpty(_ value: String) -> String? {

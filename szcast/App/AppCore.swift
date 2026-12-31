@@ -563,6 +563,10 @@ final class AppCore {
         service.onAutofill = { [weak self] id, revision, generation in
             self?.autofillCoordinator.request(id: id, revision: revision, generation: generation)
         }
+        service.onAutoType = { [weak self] id, revision, generation, pressReturn in
+            self?.autofillCoordinator.requestAutoType(
+                id: id, revision: revision, generation: generation, pressReturn: pressReturn)
+        }
         service.onHidePalette = { [weak self] in
             self?.paletteCoordinator.hidePalette(restoreFocus: false)
         }

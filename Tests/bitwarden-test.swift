@@ -52,6 +52,7 @@ struct BitwardenTests {
         await testPhase3SessionConflictSearchAndFolders()
         testPassphraseGenerator()
         await testOrgAndCollectionAssignment()
+        await testAttachmentsSSHKeysAndPasskeys()
         testPrivacyAndRedactionGuards()
 
         print("BitwardenTests: \(passes) passed, \(failures) failed")
@@ -1162,6 +1163,301 @@ struct BitwardenTests {
             }
         } catch {
             expect(false, "Org/collection editor test threw: \(error)")
+        }
+    }
+
+    // MARK: - Attachments, SSH Keys (Type 5) & Passkey Metadata
+
+    static func testAttachmentsSSHKeysAndPasskeys() async {
+        // Filename, size, URL & auth-header policies
+        expect(BitwardenAttachmentPolicy.sanitizedFileName("recovery-codes.txt") == "recovery-codes.txt", "Valid filename")
+        for unsafe in ["", "   ", ".", "..", "../secret", "dir/file", "dir\\file", "a\0b", "a\nb", "a..b.txt",
+                       String(repeating: "x", count: 256)]
+        {
+            expect(BitwardenAttachmentPolicy.sanitizedFileName(unsafe) == nil, "Rejects unsafe filename")
+        }
+        expect(BitwardenAttachmentPolicy.isWithinSizeLimit(0), "Zero-byte attachment within limit")
+        expect(BitwardenAttachmentPolicy.isWithinSizeLimit(BitwardenAttachmentPolicy.maxAttachmentBytes), "Exact max allowed")
+        expect(!BitwardenAttachmentPolicy.isWithinSizeLimit(BitwardenAttachmentPolicy.maxAttachmentBytes + 1), "Over max blocked")
+        expect(!BitwardenAttachmentPolicy.isWithinSizeLimit(-1), "Negative size blocked")
+
+        let apiBase = URL(string: "https://vault.example.test/api")!
+        let sameOriginURL = URL(string: "https://vault.example.test/attachments/1/file")!
+        let presignedURL = URL(string: "https://storage.blob.example.net/c/file?sig=abc")!
+        expect(
+            BitwardenAttachmentPolicy.validatedDownloadURL(presignedURL.absoluteString, apiBaseURL: apiBase) != nil,
+            "HTTPS presigned download URL allowed")
+        expect(
+            BitwardenAttachmentPolicy.validatedDownloadURL("http://evil.example.net/a", apiBaseURL: apiBase) == nil,
+            "Cross-origin HTTP download URL rejected")
+        expect(
+            BitwardenAttachmentPolicy.validatedDownloadURL("https://user:pw@vault.example.test/a", apiBaseURL: apiBase) == nil,
+            "Download URL with embedded credentials rejected")
+        expect(
+            BitwardenAttachmentPolicy.shouldSendAuthorizationHeader(to: sameOriginURL, apiBaseURL: apiBase),
+            "Same-origin download receives auth header")
+        expect(
+            !BitwardenAttachmentPolicy.shouldSendAuthorizationHeader(to: presignedURL, apiBaseURL: apiBase),
+            "Cross-origin presigned download omits auth header")
+
+        // Secure 0600 temp-then-rename write
+        let tempDir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("bw-att-write-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: tempDir) }
+        do {
+            try FileManager.default.createDirectory(at: tempDir, withIntermediateDirectories: true)
+            let dest = tempDir.appendingPathComponent("saved.bin")
+            let sample = Data("attachment-payload-bytes".utf8)
+            try BitwardenAttachmentPolicy.writeSecureFile(sample, to: dest)
+            let readBack = try Data(contentsOf: dest)
+            let attrs = try FileManager.default.attributesOfItem(atPath: dest.path)
+            let perms = (attrs[.posixPermissions] as? NSNumber)?.intValue
+            let entries = try FileManager.default.contentsOfDirectory(atPath: tempDir.path)
+            expect(
+                readBack == sample && perms == 0o600 && entries == ["saved.bin"],
+                "writeSecureFile enforces 0600 and cleans temp")
+        } catch {
+            expect(false, "writeSecureFile threw: \(error)")
+        }
+
+        // Attachment crypto round-trip and fail-closed tamper checks
+        let cipherKeys = BitwardenCrypto.SymmetricKeyPair(
+            encKey: SymmetricKey(size: .bits256), macKey: SymmetricKey(size: .bits256))
+        let wrongKeys = BitwardenCrypto.SymmetricKeyPair(
+            encKey: SymmetricKey(size: .bits256), macKey: SymmetricKey(size: .bits256))
+        do {
+            for payload in [Data(), Data("Hello encrypted attachment!".utf8), Data((0..<4096).map { UInt8($0 & 0xFF) })] {
+                let packed = try BitwardenCrypto.encryptAttachmentData(payload, cipherKeys: cipherKeys)
+                let plain = try BitwardenCrypto.decryptAttachmentData(
+                    packed.encryptedData, encryptedAttachmentKey: packed.encryptedKey, cipherKeys: cipherKeys)
+                expect(plain == payload, "Attachment encrypt/decrypt round-trips (\(payload.count) bytes)")
+            }
+            let sample = Data("tamper-check".utf8)
+            let packed = try BitwardenCrypto.encryptAttachmentData(sample, cipherKeys: cipherKeys)
+            var badType = packed.encryptedData
+            badType[0] = 0x00
+            let badTypeRejected = (try? BitwardenCrypto.decryptAttachmentData(
+                badType, encryptedAttachmentKey: packed.encryptedKey, cipherKeys: cipherKeys)) == nil
+            var badMAC = packed.encryptedData
+            badMAC[20] ^= 0xFF
+            let badMACRejected = (try? BitwardenCrypto.decryptAttachmentData(
+                badMAC, encryptedAttachmentKey: packed.encryptedKey, cipherKeys: cipherKeys)) == nil
+            var badCT = packed.encryptedData
+            badCT[badCT.count - 1] ^= 0x01
+            let badCTRejected = (try? BitwardenCrypto.decryptAttachmentData(
+                badCT, encryptedAttachmentKey: packed.encryptedKey, cipherKeys: cipherKeys)) == nil
+            let missingKeyRejected = (try? BitwardenCrypto.decryptAttachmentData(
+                packed.encryptedData, encryptedAttachmentKey: "", cipherKeys: cipherKeys)) == nil
+            let wrongKeyRejected = (try? BitwardenCrypto.decryptAttachmentData(
+                packed.encryptedData, encryptedAttachmentKey: packed.encryptedKey, cipherKeys: wrongKeys)) == nil
+            let truncatedRejected = (try? BitwardenCrypto.decryptAttachmentData(
+                Data(packed.encryptedData.prefix(40)),
+                encryptedAttachmentKey: packed.encryptedKey,
+                cipherKeys: cipherKeys)) == nil
+            expect(
+                badTypeRejected && badMACRejected && badCTRejected && missingKeyRejected
+                    && wrongKeyRejected && truncatedRejected,
+                "Attachment crypto fails closed on type, MAC, ciphertext, key, and truncation errors")
+        } catch {
+            expect(false, "Attachment crypto threw: \(error)")
+        }
+
+        // Codec: SSH key (type 5), attachments + unknown fields, encrypted passkey metadata (no keyValue)
+        do {
+            expect(!BitwardenItem.ItemType.creatableCases.contains(.sshKey), "New Item picker excludes SSH Key")
+            let kdf = BitwardenKdfConfig(kdf: 0, kdfIterations: 1_000, kdfMemory: nil, kdfParallelism: nil)
+            let mk = try BitwardenCrypto.deriveAccountKey(password: "AdvPass!", email: "adv@test.local", kdf: kdf)
+            let stretched = try BitwardenCrypto.stretchAccountKey(mk)
+            let userKeys = BitwardenCrypto.SymmetricKeyPair(
+                encKey: SymmetricKey(size: .bits256), macKey: SymmetricKey(size: .bits256))
+            let rawUser = userKeys.encKey.withUnsafeBytes { Data($0) } + userKeys.macKey.withUnsafeBytes { Data($0) }
+            let protectedUserKey = try BitwardenCrypto.encryptEncStringData(rawUser, keys: stretched)
+            let attachmentPlain = Data("ssh-config-secret-file".utf8)
+            let packedAttachment = try BitwardenCrypto.encryptAttachmentData(attachmentPlain, cipherKeys: userKeys)
+
+            let syncDict: [String: Any] = [
+                "profile": ["email": "adv@test.local", "key": protectedUserKey],
+                "folders": [],
+                "collections": [],
+                "ciphers": [
+                    [
+                        "id": "c-ssh-1",
+                        "type": 5,
+                        "reprompt": 1,
+                        "revisionDate": "2026-12-31T01:00:00Z",
+                        "name": try BitwardenCrypto.encryptEncString("Deploy Key", keys: userKeys) ?? "",
+                        "sshKey": [
+                            "privateKey": try BitwardenCrypto.encryptEncString("PRIVATE-KEY-SYNTH", keys: userKeys) ?? "",
+                            "publicKey": try BitwardenCrypto.encryptEncString("ssh-ed25519 AAAA-SYNTH", keys: userKeys) ?? "",
+                            "keyFingerprint": try BitwardenCrypto.encryptEncString("SHA256:synth123", keys: userKeys) ?? "",
+                            "futureField": "keep-me"
+                        ],
+                        "attachments": [
+                            [
+                                "id": "att-1",
+                                "fileName": try BitwardenCrypto.encryptEncString("config.txt", keys: userKeys) ?? "",
+                                "size": String(packedAttachment.encryptedData.count),
+                                "sizeName": "100 B",
+                                "key": packedAttachment.encryptedKey,
+                                "url": "https://cdn.example.invalid/att-1?sig=1",
+                                "extraAttField": "keep-att"
+                            ]
+                        ]
+                    ],
+                    [
+                        "id": "c-pk-meta",
+                        "type": 1,
+                        "revisionDate": "2026-12-31T01:00:00Z",
+                        "name": try BitwardenCrypto.encryptEncString("Passkey Account", keys: userKeys) ?? "",
+                        "login": [
+                            "username": try BitwardenCrypto.encryptEncString("pkuser", keys: userKeys) ?? "",
+                            "password": try BitwardenCrypto.encryptEncString("pkpass", keys: userKeys) ?? "",
+                            "fido2Credentials": [
+                                [
+                                    "credentialId": try BitwardenCrypto.encryptEncString("cred-abc-123", keys: userKeys) ?? "",
+                                    "rpId": try BitwardenCrypto.encryptEncString("github.com", keys: userKeys) ?? "",
+                                    "rpName": try BitwardenCrypto.encryptEncString("GitHub", keys: userKeys) ?? "",
+                                    "userName": try BitwardenCrypto.encryptEncString("octocat", keys: userKeys) ?? "",
+                                    "userDisplayName": try BitwardenCrypto.encryptEncString("Octo Cat", keys: userKeys) ?? "",
+                                    "creationDate": try BitwardenCrypto.encryptEncString(
+                                        "2026-12-01T12:00:00Z", keys: userKeys) ?? "",
+                                    "discoverable": try BitwardenCrypto.encryptEncString("true", keys: userKeys) ?? "",
+                                    "keyValue": try BitwardenCrypto.encryptEncString("NEVER-EXPOSE", keys: userKeys) ?? ""
+                                ]
+                            ]
+                        ]
+                    ]
+                ]
+            ]
+            let syncBytes = try JSONSerialization.data(withJSONObject: syncDict)
+            let decoded = try BitwardenCipherCodec.decodeSync(data: syncBytes, stretchedKey: stretched)
+
+            guard let sshItem = decoded.items.first(where: { $0.id == "c-ssh-1" }) else {
+                expect(false, "SSH Key cipher decoded")
+                return
+            }
+            expect(sshItem.type == .sshKey, "SSH key cipher has type .sshKey")
+            expect(sshItem.sshKey?.publicKey == "ssh-ed25519 AAAA-SYNTH", "SSH publicKey decrypted")
+            expect(sshItem.sshKey?.keyFingerprint == "SHA256:synth123", "SSH keyFingerprint decrypted")
+            expect(sshItem.sshKey?.privateKey == "PRIVATE-KEY-SYNTH", "SSH privateKey decrypted")
+            expect(sshItem.attachments.first?.fileName == "config.txt", "Attachment filename decrypted")
+            expect(
+                sshItem.attachments.first?.size == Int64(packedAttachment.encryptedData.count),
+                "Attachment string size parsed")
+
+            let sshDraft = BitwardenItemDraft(
+                itemID: sshItem.id, serverRevision: sshItem.serverRevision, type: .sshKey,
+                name: "Deploy Key Renamed", sshKey: sshItem.sshKey ?? .init(),
+                preservedRawData: sshItem.preservedRawData)
+            let encodedSSH = try BitwardenCipherCodec.encodeCipherRequest(draft: sshDraft, keys: userKeys)
+            let encodedSSHDict = encodedSSH["sshKey"] as? [String: Any]
+            let encodedAtts = encodedSSH["attachments"] as? [[String: Any]]
+            expect((encodedSSHDict?["futureField"] as? String) == "keep-me", "SSH unknown field preserved on round-trip")
+            expect((encodedAtts?.first?["extraAttField"] as? String) == "keep-att", "Attachment unknown field preserved")
+
+            guard let pkItem = decoded.items.first(where: { $0.id == "c-pk-meta" }),
+                  let pk = pkItem.passkeys.first
+            else {
+                expect(false, "Passkey metadata decoded")
+                return
+            }
+            expect(pkItem.hasPasskey && pk.rpId == "github.com" && pk.rpName == "GitHub", "Passkey RP metadata decrypted")
+            expect(pk.credentialId == "cred-abc-123" && pk.userName == "octocat", "Passkey credential metadata decrypted")
+            expect(pk.userDisplayName == "Octo Cat" && pk.discoverable == true && pk.creationDate != nil, "Passkey flags parsed")
+            expect(!String(describing: pk).contains("NEVER-EXPOSE"), "Passkey metadata excludes private keyValue")
+
+            // End-to-end service test for attachment download (no Bearer header on presigned CDN) + SSH copy reprompt
+            let suite = "test.bw.adv.\(UUID().uuidString)"
+            let defaults = UserDefaults(suiteName: suite) ?? .standard
+            let keychain = KeychainSecretStore(scope: suite)
+            let cacheDir = FileManager.default.temporaryDirectory
+                .appendingPathComponent("bw-adv-cache-\(UUID().uuidString)", isDirectory: true)
+            defer {
+                MockURLProtocol.handler = nil
+                UserDefaults.standard.removePersistentDomain(forName: suite)
+                try? FileManager.default.removeItem(at: cacheDir)
+                try? keychain.removeSecret(for: "masterPassword")
+            }
+            let cfg = URLSessionConfiguration.ephemeral
+            cfg.protocolClasses = [MockURLProtocol.self]
+            let service = BitwardenService(
+                defaults: defaults, keychain: keychain,
+                apiClient: BitwardenAPIClient(session: URLSession(configuration: cfg)),
+                cache: BitwardenVaultCache(directoryURL: cacheDir))
+            service.serverPreset = .custom
+            service.customServerURL = "https://vault.adv.local"
+            service.email = "adv@test.local"
+
+            var cdnHadAuthHeader = false
+            var serveOversized = false
+            MockURLProtocol.handler = { req in
+                let urlStr = req.url?.absoluteString ?? ""
+                let okResp = HTTPURLResponse(url: req.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!
+                if urlStr.hasSuffix("/identity/accounts/prelogin/password") {
+                    return (okResp, try JSONSerialization.data(withJSONObject: ["kdf": 0, "kdfIterations": 1_000]))
+                }
+                if urlStr.hasSuffix("/identity/connect/token") {
+                    return (okResp, try JSONSerialization.data(withJSONObject: ["access_token": "tok_adv", "expires_in": 3600]))
+                }
+                if urlStr.contains("/api/sync") { return (okResp, syncBytes) }
+                if urlStr.hasSuffix("/api/ciphers/c-ssh-1/attachment/att-1") {
+                    let meta = try JSONSerialization.data(withJSONObject: [
+                        "id": "att-1",
+                        "url": "https://cdn.example.invalid/att-1?sig=1",
+                        "key": packedAttachment.encryptedKey,
+                        "size": serveOversized
+                            ? String(BitwardenAttachmentPolicy.maxAttachmentBytes + 10)
+                            : String(packedAttachment.encryptedData.count)
+                    ])
+                    return (okResp, meta)
+                }
+                if urlStr.hasPrefix("https://cdn.example.invalid/att-1") {
+                    cdnHadAuthHeader = req.value(forHTTPHeaderField: "Authorization") != nil
+                    return (okResp, packedAttachment.encryptedData)
+                }
+                return (okResp, Data("{}".utf8))
+            }
+
+            let unlocked = await service.unlock(vaultPassword: "AdvPass!")
+            expect(unlocked, "Advanced features service unlocked")
+            if let liveSSH = service.items.first(where: { $0.id == "c-ssh-1" }),
+               let attachment = liveSSH.attachments.first
+            {
+                let dlResult = await service.downloadAttachment(attachment, for: liveSSH)
+                if case .success(let payload) = dlResult {
+                    expect(
+                        payload.fileName == "config.txt" && payload.data == attachmentPlain,
+                        "Attachment downloaded & decrypted")
+                } else {
+                    expect(false, "Expected attachment download success")
+                }
+                expect(!cdnHadAuthHeader, "Cross-origin attachment download omitted Authorization header")
+
+                serveOversized = true
+                let overResult = await service.downloadAttachment(attachment, for: liveSSH)
+                if case .failure = overResult {
+                    expect(true, "Oversized attachment metadata rejected")
+                } else {
+                    expect(false, "Expected oversized attachment to fail")
+                }
+
+                // SSH key copy guards
+                service.copySSHPublicKey(for: liveSSH)
+                expect(NSPasteboard.general.string(forType: .string) == "ssh-ed25519 AAAA-SYNTH", "SSH public key copied")
+                service.copySSHFingerprint(for: liveSSH)
+                expect(NSPasteboard.general.string(forType: .string) == "SHA256:synth123", "SSH fingerprint copied")
+                service.copySSHPrivateKey(for: liveSSH)
+                expect(service.pendingReprompt?.itemID == liveSSH.id, "SSH private key copy gated by reprompt")
+                expect(service.submitReprompt(vaultPassword: "AdvPass!"), "Reprompt allows SSH private key copy")
+                expect(
+                    NSPasteboard.general.string(forType: .string) == "PRIVATE-KEY-SYNTH"
+                        && NSPasteboard.general.types?.contains(.init("org.nspasteboard.ConcealedType")) == true,
+                    "SSH private key copied as concealed secret")
+            } else {
+                expect(false, "Missing live SSH item or attachment")
+            }
+        } catch {
+            expect(false, "Advanced features test threw: \(error)")
         }
     }
 

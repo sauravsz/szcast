@@ -12,6 +12,15 @@ struct BitwardenAPIClient: Sendable {
         let twoFactorToken: String?
     }
 
+    struct AttachmentMetadataResponse: Sendable {
+        let id: String?
+        let url: String?
+        let fileName: String?
+        let size: Int64?
+        let sizeName: String?
+        let key: String?
+    }
+
     private final class NoRedirects: NSObject, URLSessionTaskDelegate {
         nonisolated func urlSession(
             _ session: URLSession, task: URLSessionTask,
@@ -287,6 +296,92 @@ struct BitwardenAPIClient: Sendable {
         guard (200..<300).contains(response.statusCode) else {
             throw parseServerError(data: data, statusCode: response.statusCode)
         }
+    }
+
+    // MARK: - Encrypted Attachments
+
+    func fetchAttachmentMetadata(
+        cipherID: String,
+        attachmentID: String,
+        accessToken: String,
+        endpoints: BitwardenServerEndpoints
+    ) async throws -> AttachmentMetadataResponse {
+        guard isSafePathComponent(cipherID), isSafePathComponent(attachmentID) else {
+            throw BitwardenError.serverError(String(localized: "Invalid attachment identifier."))
+        }
+        let url = endpoints.apiBaseURL
+            .appending(path: "ciphers")
+            .appending(component: cipherID)
+            .appending(path: "attachment")
+            .appending(component: attachmentID)
+        let request = authorizedRequest(url: url, method: "GET", accessToken: accessToken)
+        let (data, response) = try await perform(request)
+        if response.statusCode == 401 { throw BitwardenError.sessionExpired }
+        guard (200..<300).contains(response.statusCode) else {
+            throw parseServerError(data: data, statusCode: response.statusCode)
+        }
+        guard let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
+            throw BitwardenError.serverError(String(localized: "Invalid attachment metadata response."))
+        }
+        let sizeNum: Int64? = {
+            if let value = (json["size"] ?? json["Size"]) as? NSNumber { return value.int64Value }
+            if let str = (json["size"] ?? json["Size"]) as? String { return Int64(str) }
+            return nil
+        }()
+        return AttachmentMetadataResponse(
+            id: (json["id"] as? String) ?? (json["Id"] as? String),
+            url: (json["url"] as? String) ?? (json["Url"] as? String),
+            fileName: (json["fileName"] as? String) ?? (json["FileName"] as? String),
+            size: sizeNum,
+            sizeName: (json["sizeName"] as? String) ?? (json["SizeName"] as? String),
+            key: (json["key"] as? String) ?? (json["Key"] as? String))
+    }
+
+    func downloadAttachmentData(
+        from rawURL: String,
+        accessToken: String,
+        endpoints: BitwardenServerEndpoints,
+        maxBytes: Int64 = BitwardenAttachmentPolicy.maxAttachmentBytes
+    ) async throws -> Data {
+        guard maxBytes >= 0,
+              let url = BitwardenAttachmentPolicy.validatedDownloadURL(rawURL, apiBaseURL: endpoints.apiBaseURL)
+        else {
+            throw BitwardenError.serverError(String(localized: "Attachment download URL was rejected."))
+        }
+        var request = URLRequest(url: url)
+        request.httpMethod = "GET"
+        request.setValue(Self.macOSDevice, forHTTPHeaderField: "Device-Type")
+        request.setValue(Self.desktopClient, forHTTPHeaderField: "Bitwarden-Client-Name")
+        if BitwardenAttachmentPolicy.shouldSendAuthorizationHeader(to: url, apiBaseURL: endpoints.apiBaseURL) {
+            request.setValue("Bearer \(accessToken)", forHTTPHeaderField: "Authorization")
+        }
+        let (bytes, rawResponse) = try await session.bytes(for: request, delegate: NoRedirects())
+        guard let http = rawResponse as? HTTPURLResponse else {
+            throw BitwardenError.serverError("Invalid HTTP response from Bitwarden server.")
+        }
+        if http.statusCode == 401 { throw BitwardenError.sessionExpired }
+        guard (200..<300).contains(http.statusCode) else {
+            throw BitwardenError.serverError("Bitwarden server error (HTTP \(http.statusCode)).")
+        }
+        if http.expectedContentLength > maxBytes {
+            throw BitwardenError.serverError(String(localized: "Attachment exceeds the maximum allowed size."))
+        }
+        var buffer = Data()
+        if http.expectedContentLength > 0 && http.expectedContentLength <= maxBytes {
+            buffer.reserveCapacity(Int(http.expectedContentLength))
+        }
+        for try await byte in bytes {
+            try Task.checkCancellation()
+            guard Int64(buffer.count) < maxBytes else {
+                throw BitwardenError.serverError(String(localized: "Attachment exceeds the maximum allowed size."))
+            }
+            buffer.append(byte)
+        }
+        return buffer
+    }
+
+    private func isSafePathComponent(_ value: String) -> Bool {
+        !value.isEmpty && value != "." && !value.contains("..") && !value.contains("/") && !value.contains("\\")
     }
 
     // MARK: - Private HTTP Helpers

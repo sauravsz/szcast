@@ -153,6 +153,91 @@ enum BitwardenCrypto {
 
     // MARK: - EncString Encrypt & Decrypt
 
+    /// Decrypts a Bitwarden Type-2 `EncArrayBuffer` attachment (`0x02 || iv[16] || mac[32] || ct`).
+    /// Fails closed if the per-attachment key is missing, unauthenticated, or MAC verification fails.
+    static func decryptAttachmentData(
+        _ encryptedData: Data,
+        encryptedAttachmentKey: String,
+        cipherKeys: SymmetricKeyPair
+    ) throws -> Data {
+        guard !encryptedAttachmentKey.isEmpty else {
+            throw BitwardenError.cryptoFailed("Missing encrypted Bitwarden attachment key.")
+        }
+        let rawAttachmentKey = try decryptEncStringData(
+            encryptedAttachmentKey,
+            encKey: cipherKeys.encKey,
+            macKey: cipherKeys.macKey)
+        guard rawAttachmentKey.count == 64 else {
+            throw BitwardenError.cryptoFailed("Unsupported unauthenticated Bitwarden attachment key.")
+        }
+        let attachmentKeys = SymmetricKeyPair(
+            encKey: SymmetricKey(data: rawAttachmentKey.prefix(32)),
+            macKey: SymmetricKey(data: rawAttachmentKey.suffix(32)))
+
+        // Type byte (1) + IV (16) + HMAC-SHA256 (32) + at least one AES block (16) = 65 bytes.
+        guard encryptedData.count >= 65 else {
+            throw BitwardenError.cryptoFailed("Malformed Bitwarden attachment payload.")
+        }
+        let start = encryptedData.startIndex
+        let encType = encryptedData[start]
+        guard encType == 0x02 else {
+            throw BitwardenError.cryptoFailed("Unsupported Bitwarden attachment encryption type: \(encType).")
+        }
+        let ivEnd = encryptedData.index(start, offsetBy: 17)
+        let macEnd = encryptedData.index(start, offsetBy: 49)
+        let iv = Data(encryptedData[encryptedData.index(start, offsetBy: 1)..<ivEnd])
+        let mac = Data(encryptedData[ivEnd..<macEnd])
+        let ciphertext = Data(encryptedData[macEnd..<encryptedData.endIndex])
+        guard !ciphertext.isEmpty, ciphertext.count.isMultiple(of: 16) else {
+            throw BitwardenError.cryptoFailed("Malformed Bitwarden attachment ciphertext length.")
+        }
+
+        var signed = Data()
+        signed.append(iv)
+        signed.append(ciphertext)
+        let expectedMAC = Data(HMAC<SHA256>.authenticationCode(for: signed, using: attachmentKeys.macKey))
+        guard TOTPCrypto.constantTimeEqual(expectedMAC, mac) else {
+            throw BitwardenError.cryptoFailed("Bitwarden attachment integrity check failed.")
+        }
+
+        let encData = attachmentKeys.encKey.withUnsafeBytes { Data($0) }
+        do {
+            return try KdbxAesCipher.decryptCBC(ciphertext, key: encData, iv: iv)
+        } catch {
+            throw BitwardenError.cryptoFailed("Failed to decrypt Bitwarden attachment.")
+        }
+    }
+
+    /// Encrypts attachment bytes into Bitwarden's Type-2 `EncArrayBuffer` layout
+    /// (`0x02 || iv[16] || mac[32] || ct`) using a fresh random 64-byte attachment key.
+    static func encryptAttachmentData(
+        _ plaintext: Data,
+        cipherKeys: SymmetricKeyPair
+    ) throws -> (encryptedData: Data, encryptedKey: String) {
+        var rawKey = [UInt8](repeating: 0, count: 64)
+        var ivBytes = [UInt8](repeating: 0, count: 16)
+        guard SecRandomCopyBytes(kSecRandomDefault, rawKey.count, &rawKey) == errSecSuccess,
+              SecRandomCopyBytes(kSecRandomDefault, ivBytes.count, &ivBytes) == errSecSuccess
+        else {
+            throw BitwardenError.cryptoFailed("Unable to generate random attachment key or IV.")
+        }
+        let keyData = Data(rawKey)
+        let encKeyData = Data(rawKey.prefix(32))
+        let macKey = SymmetricKey(data: rawKey.suffix(32))
+        let iv = Data(ivBytes)
+        let ciphertext = try KdbxAesCipher.encryptCBC(plaintext, key: encKeyData, iv: iv)
+        var signed = Data()
+        signed.append(iv)
+        signed.append(ciphertext)
+        let mac = Data(HMAC<SHA256>.authenticationCode(for: signed, using: macKey))
+        var blob = Data([0x02])
+        blob.append(iv)
+        blob.append(mac)
+        blob.append(ciphertext)
+        let encryptedKey = try encryptEncStringData(keyData, keys: cipherKeys)
+        return (blob, encryptedKey)
+    }
+
     static func decryptEncString(
         _ value: String?,
         keys: SymmetricKeyPair

@@ -224,6 +224,29 @@ struct BitwardenScreen: PaletteScreen {
                 menuItems.append(PopoverMenuItem(
                     title: String(localized: "Autofill Login"), systemImage: "rectangle.and.pencil.and.ellipsis",
                     shortcut: "⌘F") { service.requestAutofill(for: item) })
+                menuItems.append(PopoverMenuItem(
+                    title: String(localized: "Auto-Type Login"), systemImage: "keyboard"
+                ) { service.requestAutoType(for: item, pressReturn: false) })
+                menuItems.append(PopoverMenuItem(
+                    title: String(localized: "Auto-Type & Press Return"), systemImage: "return"
+                ) { service.requestAutoType(for: item, pressReturn: true) })
+            }
+            if item.type == .sshKey, let sshKey = item.sshKey {
+                if !sshKey.publicKey.isEmpty {
+                    menuItems.append(PopoverMenuItem(
+                        title: String(localized: "Copy Public Key"), systemImage: "doc.on.doc"
+                    ) { service.copySSHPublicKey(for: item) })
+                }
+                if !sshKey.keyFingerprint.isEmpty {
+                    menuItems.append(PopoverMenuItem(
+                        title: String(localized: "Copy Fingerprint"), systemImage: "number"
+                    ) { service.copySSHFingerprint(for: item) })
+                }
+                if !sshKey.privateKey.isEmpty {
+                    menuItems.append(PopoverMenuItem(
+                        title: String(localized: "Copy Private Key"), systemImage: "key.fill"
+                    ) { service.copySSHPrivateKey(for: item) })
+                }
             }
             if !item.username.isEmpty {
                 menuItems.append(
@@ -597,6 +620,7 @@ private struct BitwardenSplitVaultView: View {
                 filterRow(.notes, icon: "note.text", count: countType(.secureNote))
                 filterRow(.cards, icon: "creditcard.fill", count: countType(.card))
                 filterRow(.identities, icon: "person.text.rectangle.fill", count: countType(.identity))
+                filterRow(.sshKeys, icon: "terminal.fill", count: countType(.sshKey))
 
                 HStack {
                     sectionLabel(String(localized: "Folders"))
@@ -1018,6 +1042,7 @@ private struct BitwardenInspectorView: View {
     @Environment(\.metrics) private var metrics
     let item: BitwardenItem
     @Bindable var service: BitwardenService
+    @State private var autoTypePressReturn = false
 
     var body: some View {
         let revealed = service.isRevealed(item)
@@ -1030,19 +1055,7 @@ private struct BitwardenInspectorView: View {
                 }
 
                 if item.hasPasskey {
-                    HStack(spacing: metrics.spacing.sm) {
-                        Image(systemName: "person.badge.key")
-                            .foregroundStyle(BitwardenPalette.accentMutedText)
-                        Text(String(localized: "Passkey stored in Bitwarden. Use Bitwarden to sign in."))
-                            .font(bitwardenFont(metrics, size: 11))
-                            .foregroundStyle(BitwardenPalette.textSecondary)
-                    }
-                    .padding(metrics.scaled(10))
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .background(
-                        RoundedRectangle(cornerRadius: metrics.radius.row, style: .continuous)
-                            .fill(BitwardenPalette.accentSoft)
-                    )
+                    passkeysSection
                 }
 
                 switch item.type {
@@ -1054,12 +1067,18 @@ private struct BitwardenInspectorView: View {
                     cardFields(revealed: revealed)
                 case .identity:
                     identityFields(revealed: revealed)
+                case .sshKey:
+                    sshKeyFields(revealed: revealed)
                 }
 
                 if let config = item.totpConfig {
                     BitwardenTotpCard(
                         config: config,
                         onCopy: { service.copyTotpCode(for: item) })
+                }
+
+                if !item.attachments.isEmpty {
+                    attachmentsSection
                 }
 
                 if !item.fields.isEmpty {
@@ -1073,6 +1092,9 @@ private struct BitwardenInspectorView: View {
                 inspectorFooterActions
             }
             .padding(metrics.spacing.lg)
+        }
+        .onChange(of: item.id) { _, _ in
+            autoTypePressReturn = false
         }
     }
 
@@ -1153,12 +1175,24 @@ private struct BitwardenInspectorView: View {
     private func loginFields(revealed: Bool) -> some View {
         VStack(alignment: .leading, spacing: metrics.spacing.sm) {
             if !item.isInTrash, !item.password.isEmpty {
-                Button {
-                    service.requestAutofill(for: item)
-                } label: {
-                    Label("Autofill Login", systemImage: "rectangle.and.pencil.and.ellipsis")
+                HStack(spacing: metrics.spacing.sm) {
+                    Button {
+                        service.requestAutofill(for: item)
+                    } label: {
+                        Label("Autofill Login", systemImage: "rectangle.and.pencil.and.ellipsis")
+                    }
+                    .buttonStyle(.bordered)
+                    Button {
+                        service.requestAutoType(for: item, pressReturn: autoTypePressReturn)
+                    } label: {
+                        Label(String(localized: "Auto-Type"), systemImage: "keyboard")
+                    }
+                    .buttonStyle(BitwardenPillButtonStyle(kind: .secondary))
                 }
-                .buttonStyle(.bordered)
+                Toggle(String(localized: "Press Return after Auto-Type"), isOn: $autoTypePressReturn)
+                    .toggleStyle(.checkbox)
+                    .font(bitwardenFont(metrics, size: 10.5))
+                    .foregroundStyle(BitwardenPalette.textSecondary)
             }
             if !item.username.isEmpty {
                 fieldCard(
@@ -1291,6 +1325,153 @@ private struct BitwardenInspectorView: View {
                         service.copySensitiveIdentityValue(pair.1, label: pair.0, item: item)
                     }
                 }
+            }
+        }
+    }
+
+    private var passkeysSection: some View {
+        VStack(alignment: .leading, spacing: metrics.spacing.xs) {
+            HStack(spacing: metrics.spacing.sm) {
+                Image(systemName: "person.badge.key")
+                    .foregroundStyle(BitwardenPalette.accentMutedText)
+                Text(String(localized: "Passkeys"))
+                    .font(bitwardenFont(metrics, size: 11, weight: .semibold))
+                Spacer(minLength: 0)
+                if !item.passkeys.isEmpty {
+                    Text("\(item.passkeys.count)")
+                        .font(bitwardenFont(metrics, size: 10, weight: .medium, design: .monospaced))
+                        .foregroundStyle(BitwardenPalette.textSecondary)
+                }
+            }
+            Text(String(localized: "Passkey sign-in requires a browser or OS passkey provider."))
+                .font(bitwardenFont(metrics, size: 10.5))
+                .foregroundStyle(BitwardenPalette.textSecondary)
+            ForEach(item.passkeys) { passkey in
+                VStack(alignment: .leading, spacing: metrics.spacing.xxs) {
+                    let party = passkey.rpName.isEmpty ? passkey.rpId : passkey.rpName
+                    if !party.isEmpty {
+                        Text(party)
+                            .font(bitwardenFont(metrics, size: 11.5, weight: .medium))
+                    }
+                    if !passkey.rpId.isEmpty && passkey.rpId != party {
+                        Text(passkey.rpId)
+                            .font(bitwardenFont(metrics, size: 10.5, design: .monospaced))
+                            .foregroundStyle(BitwardenPalette.textSecondary)
+                    }
+                    let account = passkey.userDisplayName.isEmpty ? passkey.userName : passkey.userDisplayName
+                    if !account.isEmpty {
+                        Text(account)
+                            .font(bitwardenFont(metrics, size: 10.5))
+                            .foregroundStyle(BitwardenPalette.textSecondary)
+                    }
+                    if !passkey.credentialId.isEmpty {
+                        Text(passkey.credentialId)
+                            .font(bitwardenFont(metrics, size: 10, design: .monospaced))
+                            .foregroundStyle(BitwardenPalette.textMuted)
+                            .lineLimit(1)
+                            .truncationMode(.middle)
+                    }
+                    HStack(spacing: metrics.spacing.sm) {
+                        if let created = passkey.creationDate {
+                            Text(created.formatted(date: .abbreviated, time: .shortened))
+                        }
+                        if let discoverable = passkey.discoverable {
+                            Text(discoverable
+                                ? String(localized: "Discoverable")
+                                : String(localized: "Non-discoverable"))
+                        }
+                    }
+                    .font(bitwardenFont(metrics, size: 10))
+                    .foregroundStyle(BitwardenPalette.textMuted)
+                }
+                .padding(.top, metrics.spacing.xxs)
+            }
+        }
+        .padding(metrics.scaled(10))
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(
+            RoundedRectangle(cornerRadius: metrics.radius.row, style: .continuous)
+                .fill(BitwardenPalette.accentSoft)
+        )
+    }
+
+    @ViewBuilder
+    private func sshKeyFields(revealed: Bool) -> some View {
+        if let sshKey = item.sshKey {
+            VStack(alignment: .leading, spacing: metrics.spacing.sm) {
+                if !sshKey.keyFingerprint.isEmpty {
+                    fieldCard(
+                        label: String(localized: "Fingerprint"),
+                        value: sshKey.keyFingerprint,
+                        isMonospaced: true
+                    ) {
+                        service.copySSHFingerprint(for: item)
+                    }
+                }
+                if !sshKey.publicKey.isEmpty {
+                    fieldCard(
+                        label: String(localized: "Public Key"),
+                        value: sshKey.publicKey,
+                        isMonospaced: true
+                    ) {
+                        service.copySSHPublicKey(for: item)
+                    }
+                }
+                if !sshKey.privateKey.isEmpty {
+                    fieldCard(
+                        label: String(localized: "Private Key"),
+                        value: revealed ? sshKey.privateKey : "••••••••••••••••",
+                        isMonospaced: true,
+                        isSensitive: true,
+                        isMasked: !revealed
+                    ) {
+                        service.copySSHPrivateKey(for: item)
+                    }
+                }
+            }
+        }
+    }
+
+    private var attachmentsSection: some View {
+        VStack(alignment: .leading, spacing: metrics.scaled(6)) {
+            Text(String(localized: "Attachments"))
+                .font(bitwardenFont(metrics, size: 10.5, weight: .semibold))
+                .foregroundStyle(BitwardenPalette.textSecondary)
+            ForEach(item.attachments) { attachment in
+                let displayName = BitwardenAttachmentPolicy.sanitizedFileName(attachment.fileName)
+                    ?? String(localized: "Unsafe filename")
+                let sizeLabel = BitwardenAttachmentPolicy.displaySize(
+                    size: attachment.size, sizeName: attachment.sizeName)
+                let canDownload = !service.isOfflineSession && !service.isSyncing && !service.isSaving
+                    && attachment.key != nil
+                    && BitwardenAttachmentPolicy.sanitizedFileName(attachment.fileName) != nil
+                HStack(spacing: metrics.spacing.sm) {
+                    VStack(alignment: .leading, spacing: metrics.spacing.xxs) {
+                        Text(verbatim: displayName)
+                            .font(bitwardenFont(metrics, size: 12, weight: .medium))
+                            .lineLimit(1)
+                            .truncationMode(.middle)
+                        HStack(spacing: metrics.spacing.xs) {
+                            Text(verbatim: sizeLabel)
+                            if attachment.key == nil {
+                                Text(String(localized: "Unsupported legacy attachment"))
+                            }
+                        }
+                        .font(bitwardenFont(metrics, size: 10))
+                        .foregroundStyle(BitwardenPalette.textMuted)
+                    }
+                    Spacer(minLength: metrics.spacing.sm)
+                    Button(String(localized: "Save…")) {
+                        Task { await service.saveAttachment(attachment, for: item) }
+                    }
+                    .buttonStyle(BitwardenPillButtonStyle(kind: .subtle))
+                    .disabled(!canDownload)
+                }
+                .padding(metrics.scaled(10))
+                .background(RoundedRectangle(cornerRadius: metrics.radius.row).fill(BitwardenPalette.surfaceElevated))
+                .overlay(
+                    RoundedRectangle(cornerRadius: metrics.radius.row)
+                        .strokeBorder(BitwardenPalette.borderSubtle, lineWidth: 1))
             }
         }
     }
@@ -1529,6 +1710,26 @@ private struct BitwardenResumedCard: View {
                         service.copyNotes(for: item)
                     }
                     .buttonStyle(BitwardenPillButtonStyle(kind: .primary))
+                }
+                if item.type == .sshKey, let sshKey = item.sshKey {
+                    if !sshKey.publicKey.isEmpty {
+                        Button(String(localized: "Copy Public Key")) {
+                            service.copySSHPublicKey(for: item)
+                        }
+                        .buttonStyle(BitwardenPillButtonStyle(kind: .primary))
+                    }
+                    if !sshKey.keyFingerprint.isEmpty {
+                        Button(String(localized: "Copy Fingerprint")) {
+                            service.copySSHFingerprint(for: item)
+                        }
+                        .buttonStyle(BitwardenPillButtonStyle(kind: .secondary))
+                    }
+                    if !sshKey.privateKey.isEmpty {
+                        Button(String(localized: "Copy Private Key")) {
+                            service.copySSHPrivateKey(for: item)
+                        }
+                        .buttonStyle(BitwardenPillButtonStyle(kind: .secondary))
+                    }
                 }
                 if !item.uris.isEmpty {
                     Button(String(localized: "Open URL (⌘U)")) {
