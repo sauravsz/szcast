@@ -90,7 +90,12 @@ enum CalcTokenizer {
                 } else if isShorthand {
                     tokens.append(.compactNumber(value))
                 } else {
+                    let isCurrencyPrefixed = isCurrencyToken(tokens.last)
                     tokens.append(.number(value))
+                    if !isCurrencyPrefixed, let compact = compactCompoundDuration(chars, from: i) {
+                        tokens.append(contentsOf: compact.tokens)
+                        i = compact.end
+                    }
                 }
                 continue
             }
@@ -221,7 +226,187 @@ enum CalcTokenizer {
             }
             i += 1
         }
-        return tokens
+        return normalizeCompoundDurations(tokens)
+    }
+
+    private struct DurationUnitInfo {
+        let canonical: String
+        let ambiguous: Bool
+        let rank: Int
+    }
+
+    /// Maps duration tokens (including ambiguous `m` minutes / `w` weeks) to canonical `CalcUnits` names.
+    private static func durationUnitInfo(_ name: String) -> DurationUnitInfo? {
+        switch name {
+        case "yr", "year", "years": return DurationUnitInfo(canonical: "yr", ambiguous: false, rank: 7)
+        case "mo", "month", "months": return DurationUnitInfo(canonical: "mo", ambiguous: false, rank: 6)
+        case "w": return DurationUnitInfo(canonical: "wk", ambiguous: true, rank: 5)
+        case "wk", "wks", "week", "weeks":
+            return DurationUnitInfo(canonical: "wk", ambiguous: false, rank: 5)
+        case "d", "day", "days": return DurationUnitInfo(canonical: "d", ambiguous: false, rank: 4)
+        case "h", "hr", "hrs", "hour", "hours":
+            return DurationUnitInfo(canonical: "h", ambiguous: false, rank: 3)
+        case "m": return DurationUnitInfo(canonical: "min", ambiguous: true, rank: 2)
+        case "min", "mins", "minute", "minutes":
+            return DurationUnitInfo(canonical: "min", ambiguous: false, rank: 2)
+        case "s", "sec", "secs", "second", "seconds":
+            return DurationUnitInfo(canonical: "s", ambiguous: false, rank: 1)
+        case "ms", "millisecond", "milliseconds":
+            return DurationUnitInfo(canonical: "ms", ambiguous: false, rank: 0)
+        default: return nil
+        }
+    }
+
+    private static func isCurrencyToken(_ token: CalcToken?) -> Bool {
+        guard case .ident(let name)? = token else { return false }
+        return CalcUnits.byName[name] == nil && CalcCurrency.byName[name] != nil
+    }
+
+    private static func isListLead(_ token: CalcToken?) -> Bool {
+        guard case .ident(let name)? = token else { return false }
+        return name == "of" || name == "between"
+    }
+
+    /// Splits a compact compound duration (`5d20h32m`, `1w2d3h4m5s`) into alternating unit/number tokens.
+    private static func compactCompoundDuration(
+        _ chars: [Unicode.Scalar], from start: Int
+    ) -> (tokens: [CalcToken], end: Int)? {
+        guard start < chars.count, chars[start].isLetter else { return nil }
+        var cursor = start
+        var emitted: [CalcToken] = []
+        var segmentCount = 0
+        var hasUnambiguous = false
+        var distinctCanonical: Set<String> = []
+
+        while cursor < chars.count {
+            let unitStart = cursor
+            while cursor < chars.count, chars[cursor].isLetter { cursor += 1 }
+            guard cursor > unitStart else { return nil }
+            let rawUnit = String(String.UnicodeScalarView(chars[unitStart..<cursor])).lowercased()
+            guard let info = durationUnitInfo(rawUnit) else { return nil }
+            segmentCount += 1
+            if !info.ambiguous { hasUnambiguous = true }
+            distinctCanonical.insert(info.canonical)
+            emitted.append(.ident(info.canonical))
+
+            guard cursor < chars.count, (48...57).contains(chars[cursor].value) else { break }
+            let numStart = cursor
+            var seenDot = false
+            while cursor < chars.count {
+                let c = chars[cursor]
+                if (48...57).contains(c.value) {
+                    cursor += 1
+                } else if c == ".", !seenDot, cursor + 1 < chars.count,
+                    (48...57).contains(chars[cursor + 1].value)
+                {
+                    seenDot = true
+                    cursor += 1
+                } else {
+                    break
+                }
+            }
+            guard let amount = Double(String(String.UnicodeScalarView(chars[numStart..<cursor]))),
+                amount.isFinite
+            else { return nil }
+            emitted.append(.number(amount))
+            guard cursor < chars.count, chars[cursor].isLetter else { return nil }
+        }
+
+        guard segmentCount >= 2, hasUnambiguous || distinctCanonical.count >= 2 else { return nil }
+        if cursor < chars.count {
+            let boundary = chars[cursor]
+            if boundary.isLetter || boundary.isNumber || boundary.isCombiningMark { return nil }
+        }
+        return (emitted, cursor)
+    }
+
+    /// Rewrites `m`/`w`/`wks` inside ≥2-term compound durations so standalone `m` (meters) and `w` (watts) stay intact.
+    private static func normalizeCompoundDurations(_ tokens: [CalcToken]) -> [CalcToken] {
+        guard tokens.count >= 4 else { return tokens }
+        var output: [CalcToken] = []
+        output.reserveCapacity(tokens.count)
+        var i = 0
+        var depth = 0
+        var functionDepth: Int?
+
+        while i < tokens.count {
+            if tokens[i] == .op(.open) {
+                if functionDepth == nil, i > 0, case .ident(let name) = tokens[i - 1],
+                    CalcMath.isFunction(name)
+                {
+                    functionDepth = depth
+                }
+                depth += 1
+            } else if tokens[i] == .op(.close) {
+                depth -= 1
+                if functionDepth == depth { functionDepth = nil }
+            }
+
+            let allowSeparators = functionDepth == nil && !isListLead(output.last)
+            if !isCurrencyToken(output.last),
+                let run = scanCompoundDuration(tokens, from: i, allowSeparators: allowSeparators)
+            {
+                output.append(contentsOf: run.tokens)
+                i = run.end
+                continue
+            }
+
+            output.append(tokens[i])
+            i += 1
+        }
+        return output
+    }
+
+    private static func scanCompoundDuration(
+        _ tokens: [CalcToken], from start: Int, allowSeparators: Bool
+    ) -> (tokens: [CalcToken], end: Int)? {
+        guard let first = durationSegment(tokens, at: start) else { return nil }
+        var emitted: [CalcToken] = [first.number, first.unitToken]
+        var cursor = start + 2
+        var segmentCount = 1
+        var hasUnambiguous = !first.info.ambiguous
+        var distinctCanonical: Set<String> = [first.info.canonical]
+        var lastRank = first.info.rank
+
+        while cursor < tokens.count {
+            var nextCursor = cursor
+            var sawSeparator = false
+            if allowSeparators {
+                if tokens[nextCursor] == .comma {
+                    sawSeparator = true
+                    nextCursor += 1
+                    if nextCursor < tokens.count, tokens[nextCursor] == .ident("and") {
+                        nextCursor += 1
+                    }
+                } else if tokens[nextCursor] == .ident("and") {
+                    sawSeparator = true
+                    nextCursor += 1
+                }
+            }
+            guard let next = durationSegment(tokens, at: nextCursor) else { break }
+            if sawSeparator, next.info.rank >= lastRank { break }
+            emitted.append(next.number)
+            emitted.append(next.unitToken)
+            cursor = nextCursor + 2
+            segmentCount += 1
+            if !next.info.ambiguous { hasUnambiguous = true }
+            distinctCanonical.insert(next.info.canonical)
+            lastRank = next.info.rank
+        }
+
+        guard segmentCount >= 2, hasUnambiguous || distinctCanonical.count >= 2 else { return nil }
+        return (emitted, cursor)
+    }
+
+    private static func durationSegment(
+        _ tokens: [CalcToken], at index: Int
+    ) -> (number: CalcToken, unitToken: CalcToken, info: DurationUnitInfo)? {
+        guard index + 1 < tokens.count, case .number = tokens[index],
+            case .ident(let raw) = tokens[index + 1],
+            let info = durationUnitInfo(raw.lowercased())
+        else { return nil }
+        let resolved = !info.ambiguous && CalcUnits.byName[raw] != nil ? raw : info.canonical
+        return (tokens[index], .ident(resolved), info)
     }
 
     private static func literalBase(_ prefix: Unicode.Scalar) -> CalcNumberBase? {
