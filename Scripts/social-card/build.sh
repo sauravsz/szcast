@@ -8,6 +8,7 @@ set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")/../.." && pwd)"
 OUT="$ROOT/site/assets/og-card.jpg"
+DOCS_OUT="$ROOT/docs-site/public/og-card.jpg"
 TMP="$(mktemp -d)"
 PORT="${PORT:-8971}"
 
@@ -47,3 +48,5 @@ if im.size != (1200, 630):
 im.save(dst, "JPEG", quality=94, optimize=True, progressive=True, subsampling=0)
 print(f"wrote {dst} ({im.size[0]}x{im.size[1]})")
 PY
+cp "$OUT" "$DOCS_OUT"
+echo "synced $DOCS_OUT"
