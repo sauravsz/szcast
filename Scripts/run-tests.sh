@@ -851,6 +851,10 @@ run dictation-field-test   Szcast/Features/Dictation/Model/DictationModel.swift 
                            Szcast/Features/Dictation/Service/DictationLivePreviewRecognizer.swift \
                            Szcast/Features/Dictation/Service/DictationWire.swift \
                            Szcast/Features/Dictation/Service/DictationCoordinator.swift \
+                           Szcast/Features/Dictation/Service/DictationCoordinator+Session.swift \
+                           Szcast/Features/Dictation/Service/DictationCoordinator+Accept.swift \
+                           Szcast/Features/Dictation/Service/DictationCoordinator+Context.swift \
+                           Szcast/Features/Dictation/Service/DictationCoordinator+Actions.swift \
                            Szcast/Features/Dictation/Service/DictationCoordinator+PostPaste.swift \
                            Szcast/Features/Dictation/Service/DictationCoordinator+Processing.swift \
                            Szcast/Features/Dictation/Service/DictationCoordinator+Transcription.swift \
@@ -1357,6 +1361,18 @@ run settings-file-test     Szcast/Features/Settings/Model/*.swift \
                            Szcast/Features/Settings/Service/SettingsFileRepository.swift \
                            Szcast/Platform/AppPaths.swift
 run encrypted-backup-test Szcast/Features/Backup/Model/EncryptedBackup.swift
+run backup-scheduler-test  Szcast/Platform/AppPaths.swift \
+                           Szcast/Features/Backup/Model/BackupCategory.swift \
+                           Szcast/Features/Backup/Model/BackupManifest.swift \
+                           Szcast/Features/Backup/Model/BackupClipboardItem.swift \
+                           Szcast/Features/Backup/Model/BackupBundle.swift \
+                           Szcast/Features/Backup/Model/EncryptedBackup.swift \
+                           Szcast/Features/Backup/Service/BackupStaging.swift \
+                           Szcast/Features/Backup/Service/BackupScheduler.swift \
+                           Szcast/Features/Snippets/Model/Snippet.swift \
+                           Szcast/Features/Snippets/Model/SnippetFolder.swift \
+                           Szcast/Features/Snippets/Model/SnippetMarkdownSerializer.swift \
+                           Szcast/Features/Snippets/Model/SnippetRepository.swift
 run auto-type-test        Szcast/Features/TextInjection/Model/AutoTypePolicy.swift
 run backup-archive-test   Szcast/Platform/AppPaths.swift \
                            Szcast/Features/Backup/Model/BackupArchive.swift \
