@@ -16,6 +16,7 @@ final class CompletionCoordinator {
     private(set) var isVisible = false
     private(set) var isSecureInputPaused = false
     private(set) var statusBanner: String?
+    private(set) var emptyListHint: String?
     private(set) var activeTrigger = CompletionTriggerDetector.defaultTrigger
     private(set) var rawQuery = ""
     private(set) var parsedQuery = CompletionQuery.parse("")
@@ -67,6 +68,7 @@ final class CompletionCoordinator {
         let maxBranchAgeDays: Int?
         let fileInsertionMode: CompletionFileInsertionMode?
         let includePaths: [String]?
+        let customProviders: [CompletionRawProviderConfig]
     }
 
     @ObservationIgnored private let triggerListener: CompletionTriggerListener
@@ -75,19 +77,29 @@ final class CompletionCoordinator {
     @ObservationIgnored private let terminalContextResolver: any TerminalContextResolving
     @ObservationIgnored private let projectScanner: CompletionProjectScanner
     @ObservationIgnored private let pathService: CompletionPathService
+    @ObservationIgnored private let customRunner: CompletionCustomRunner
     @ObservationIgnored private let secureInputMonitor = SecureInputMonitor()
     @ObservationIgnored private var popupController: CompletionPopupController?
     @ObservationIgnored private var observers: [NotificationToken] = []
 
     @ObservationIgnored private var catalogItems: [CompletionItem] = []
     @ObservationIgnored private var projectItems: [CompletionItem] = []
+    @ObservationIgnored private var customScanItems: [CompletionItem] = []
+    @ObservationIgnored private var customProviders: [CompletionProviderSpec] = []
+    @ObservationIgnored private var customProvidersByID: [String: CompletionProviderSpec] = [:]
+    @ObservationIgnored private var customScopes: [String: CompletionSourceID] = [:]
+    @ObservationIgnored private var customScopeIDs: [CompletionSourceID] = []
+    @ObservationIgnored private var scanStatusBanner: String?
+    @ObservationIgnored private var liveStatusBanner: String?
     @ObservationIgnored private var activeRepoFiles: [String] = []
     @ObservationIgnored private var activeTerminalCWD: URL?
     @ObservationIgnored private var activeProjectRoot: URL?
     @ObservationIgnored private var contextScanTask: Task<Void, Never>?
     @ObservationIgnored private var pathLookupTask: Task<Void, Never>?
+    @ObservationIgnored private var liveProviderTask: Task<Void, Never>?
     @ObservationIgnored private var contextScanGeneration: UInt64 = 0
     @ObservationIgnored private var pathLookupGeneration: UInt64 = 0
+    @ObservationIgnored private var liveProviderGeneration: UInt64 = 0
     @ObservationIgnored private var lastScanSignature: ScanSignature?
     @ObservationIgnored private var snippetRecordsByKey: [String: CompletionSnippetRecord] = [:]
     @ObservationIgnored private var snippetRecordsByID: [String: CompletionSnippetRecord] = [:]
@@ -111,7 +123,8 @@ final class CompletionCoordinator {
         configLoader: CompletionConfigLoader = CompletionConfigLoader(),
         terminalContextResolver: any TerminalContextResolving = TerminalContextResolver(),
         projectScanner: CompletionProjectScanner = CompletionProjectScanner(),
-        pathService: CompletionPathService = CompletionPathService()
+        pathService: CompletionPathService = CompletionPathService(),
+        customRunner: CompletionCustomRunner = CompletionCustomRunner()
     ) {
         self.settings = settings
         self.injector = injector
@@ -127,6 +140,7 @@ final class CompletionCoordinator {
         self.terminalContextResolver = terminalContextResolver
         self.projectScanner = projectScanner
         self.pathService = pathService
+        self.customRunner = customRunner
 
         let listener = CompletionTriggerListener(
             trigger: settings.contextualCompletionTrigger,
@@ -189,6 +203,7 @@ final class CompletionCoordinator {
 
     func stop() {
         cancelAsyncTasks()
+        customRunner.cancelActiveProcesses()
         dismiss()
         activeTap.disable()
         triggerListener.stop()
@@ -199,6 +214,9 @@ final class CompletionCoordinator {
         observers.removeAll()
         secureInputMonitor.onChange = nil
         isSecureInputPaused = false
+        scanStatusBanner = nil
+        liveStatusBanner = nil
+        emptyListHint = nil
         statusBanner = nil
     }
 
@@ -260,6 +278,9 @@ final class CompletionCoordinator {
         activeTarget = nil
         activeCaretRect = nil
         activeTerminalCWD = nil
+        liveStatusBanner = nil
+        emptyListHint = nil
+        syncStatusBanner()
     }
 
     private func handleTrigger(_ trigger: String) {
@@ -339,7 +360,15 @@ final class CompletionCoordinator {
 
     private func setSecureInputPaused(_ paused: Bool) {
         isSecureInputPaused = paused
-        statusBanner = paused ? Self.secureInputPausedMessage : nil
+        syncStatusBanner()
+    }
+
+    private func syncStatusBanner() {
+        if isSecureInputPaused {
+            statusBanner = Self.secureInputPausedMessage
+        } else {
+            statusBanner = liveStatusBanner ?? scanStatusBanner
+        }
     }
 
     private func handleKeyAction(_ action: CompletionKeyAction) {
@@ -415,7 +444,7 @@ final class CompletionCoordinator {
     }
 
     private func queryDidChange() {
-        parsedQuery = CompletionQuery.parse(rawQuery)
+        parsedQuery = CompletionQuery.parse(rawQuery, customScopes: customScopes)
         selectedIndex = 0
         activePane = .list
         detailFocused = false
@@ -430,6 +459,24 @@ final class CompletionCoordinator {
 
         if !parsedQuery.isTypingPath {
             cancelPathLookup()
+        }
+
+        let isLiveCustomScope: Bool
+        if case .scoped(let source, _, _) = parsedQuery.mode,
+            case .custom(let id) = source,
+            customProvidersByID[id]?.mode == .live
+        {
+            isLiveCustomScope = true
+        } else {
+            isLiveCustomScope = false
+        }
+        if !isLiveCustomScope {
+            cancelLiveProvider()
+            if liveStatusBanner != nil || emptyListHint != nil {
+                liveStatusBanner = nil
+                emptyListHint = nil
+                syncStatusBanner()
+            }
         }
 
         switch parsedQuery.mode {
@@ -471,10 +518,20 @@ final class CompletionCoordinator {
                 CompletionMatch(item: $0, score: 0, labelHighlights: [], matchedField: .none)
             }
         case .scopePicker(let filter):
-            displayedMatches = CompletionItem.scopePickerItems(filter: filter).map {
+            displayedMatches = CompletionItem.scopePickerItems(
+                filter: filter,
+                customScopes: customScopeIDs
+            ).map {
                 CompletionMatch(item: $0, score: 0, labelHighlights: [], matchedField: .none)
             }
         case .scoped(let source, let scopedQuery, _):
+            if case .custom(let id) = source,
+                let provider = customProvidersByID[id],
+                provider.mode == .live
+            {
+                refreshLiveProviderMatches(provider: provider, query: scopedQuery)
+                return
+            }
             let scopedItems: [CompletionItem]
             if source == .git {
                 scopedItems = isSourceAllowed(.git)
@@ -692,9 +749,16 @@ final class CompletionCoordinator {
     private func rescan() {
         reloadConfig()
         if let app = activeTarget?.externalApp {
-            scheduleContextRefresh(for: app)
+            scheduleContextRefresh(for: app, forceRescan: true)
         } else {
-            scheduleProjectScan(projectRoot: activeProjectRoot, bundleID: nil)
+            scheduleProjectScan(projectRoot: activeProjectRoot, bundleID: nil, forceRescan: true)
+        }
+        if case .scoped(let source, _, _) = parsedQuery.mode,
+            case .custom(let id) = source,
+            customProvidersByID[id]?.mode == .live,
+            isVisible
+        {
+            refreshMatches()
         }
         if configWarnings.isEmpty {
             showMessage("Reloaded completion configuration.", .success)
@@ -705,8 +769,35 @@ final class CompletionCoordinator {
 
     private func applyConfigResult(_ result: CompletionConfigLoadResult) {
         effectiveConfig = result.config
-        configWarnings = result.warnings.map(\.formatted)
-        allowedSources = effectiveConfig.allowedSourceIDs()
+        let validation = CompletionProviderSpec.validateMerged(effectiveConfig.customProviders)
+        customProviders = validation.providers
+        customProvidersByID = Dictionary(uniqueKeysWithValues: validation.providers.map { ($0.id, $0) })
+        var scopes: [String: CompletionSourceID] = [:]
+        var scopeIDs: [CompletionSourceID] = []
+        scopeIDs.reserveCapacity(validation.providers.count)
+        for spec in validation.providers {
+            scopes[spec.id] = spec.sourceID
+            scopes[spec.scope] = spec.sourceID
+            scopeIDs.append(spec.sourceID)
+        }
+        customScopes = scopes
+        customScopeIDs = scopeIDs
+
+        configWarnings = result.warnings.map(\.formatted) + validation.warnings
+        allowedSources = effectiveConfig.allowedSourceIDs(customScopes: customScopes)
+        let allowedCustomIDs = Set(validation.providers.filter { isSourceAllowed($0.sourceID) }.map(\.id))
+        customScanItems = customScanItems.filter { item in
+            if case .custom(let id) = item.source {
+                return allowedCustomIDs.contains(id) && customProvidersByID[id]?.mode == .scan
+            }
+            return false
+        }
+        let runner = customRunner
+        let allowedSnapshot = allowedSources
+        Task {
+            await runner.pruneCache(allowedSources: allowedSnapshot)
+        }
+
         appearance = effectiveConfig.appearance
         popupPosition = effectiveConfig.popupPosition(
             forBundleID: activeTarget?.externalApp?.bundleIdentifier)
@@ -718,6 +809,7 @@ final class CompletionCoordinator {
         }
 
         if isVisible {
+            parsedQuery = CompletionQuery.parse(rawQuery, customScopes: customScopes)
             rebuildCatalog(forBundleID: activeTarget?.externalApp?.bundleIdentifier)
             refreshMatches()
             updatePopupFrameIfVisible()
@@ -760,6 +852,9 @@ final class CompletionCoordinator {
         for item in projectItems where seenIDs.insert(item.id).inserted {
             merged.append(item)
         }
+        for item in customScanItems where seenIDs.insert(item.id).inserted {
+            merged.append(item)
+        }
         catalogItems = merged
     }
 
@@ -769,7 +864,8 @@ final class CompletionCoordinator {
             providers: effectiveConfig.providers,
             maxBranchAgeDays: effectiveConfig.maxBranchAgeDays,
             fileInsertionMode: effectiveConfig.fileInsertionMode,
-            includePaths: effectiveConfig.includePaths)
+            includePaths: effectiveConfig.includePaths,
+            customProviders: effectiveConfig.customProviders)
     }
 
     private func cancelAsyncTasks() {
@@ -777,6 +873,7 @@ final class CompletionCoordinator {
         contextScanTask = nil
         contextScanGeneration &+= 1
         cancelPathLookup()
+        cancelLiveProvider()
     }
 
     private func cancelPathLookup() {
@@ -785,7 +882,13 @@ final class CompletionCoordinator {
         pathLookupGeneration &+= 1
     }
 
-    private func scheduleContextRefresh(for app: NSRunningApplication?) {
+    private func cancelLiveProvider() {
+        liveProviderTask?.cancel()
+        liveProviderTask = nil
+        liveProviderGeneration &+= 1
+    }
+
+    private func scheduleContextRefresh(for app: NSRunningApplication?, forceRescan: Bool = false) {
         contextScanTask?.cancel()
         contextScanGeneration &+= 1
         let generation = contextScanGeneration
@@ -808,11 +911,12 @@ final class CompletionCoordinator {
             await self.runProjectScan(
                 generation: generation,
                 projectRoot: self.activeProjectRoot,
-                bundleID: bundleID)
+                bundleID: bundleID,
+                forceRescan: forceRescan)
         }
     }
 
-    private func scheduleProjectScan(projectRoot: URL?, bundleID: String?) {
+    private func scheduleProjectScan(projectRoot: URL?, bundleID: String?, forceRescan: Bool = false) {
         contextScanTask?.cancel()
         contextScanGeneration &+= 1
         let generation = contextScanGeneration
@@ -821,27 +925,133 @@ final class CompletionCoordinator {
             await self.runProjectScan(
                 generation: generation,
                 projectRoot: projectRoot,
-                bundleID: bundleID)
+                bundleID: bundleID,
+                forceRescan: forceRescan)
         }
     }
 
-    private func runProjectScan(generation: UInt64, projectRoot: URL?, bundleID: String?) async {
+    private func runProjectScan(
+        generation: UInt64,
+        projectRoot: URL?,
+        bundleID: String?,
+        forceRescan: Bool = false
+    ) async {
+        let scanner = projectScanner
         let configSnapshot = effectiveConfig
         let allowedSnapshot = allowedSources
+        let providersSnapshot = customProviders
         let signature = currentScanSignature(projectRoot: projectRoot)
-        let result = await projectScanner.scan(
+
+        async let builtInScan = scanner.scan(
             projectRoot: projectRoot,
             config: configSnapshot,
             allowedSources: allowedSnapshot)
+
+        let customResults: [CompletionProviderRunResult]
+        if let projectRoot {
+            customResults = await customRunner.runScans(
+                providers: providersSnapshot,
+                projectRoot: projectRoot,
+                allowedSources: allowedSnapshot,
+                forceRescan: forceRescan)
+        } else {
+            await customRunner.pruneCache(allowedSources: allowedSnapshot)
+            customResults = []
+        }
+
+        let result = await builtInScan
         guard !Task.isCancelled, contextScanGeneration == generation else { return }
 
         lastScanSignature = signature
         projectItems = result.items
         activeRepoFiles = result.repoFiles
+
+        var mergedCustomItems: [CompletionItem] = []
+        var banners: [String] = []
+        for runResult in customResults {
+            if runResult.status == .succeeded {
+                mergedCustomItems.append(contentsOf: runResult.items)
+            }
+            if let banner = runResult.statusBanner, !banner.isEmpty {
+                banners.append(banner)
+            }
+        }
+        customScanItems = mergedCustomItems
+        if let firstBanner = banners.first {
+            scanStatusBanner = banners.count == 1
+                ? firstBanner
+                : "\(firstBanner) (+\(banners.count - 1) more)"
+        } else {
+            scanStatusBanner = nil
+        }
+        syncStatusBanner()
+
         rebuildCatalog(forBundleID: bundleID)
         if isVisible {
             refreshMatches()
             updatePopupFrameIfVisible()
+        }
+    }
+
+    private func refreshLiveProviderMatches(provider: CompletionProviderSpec, query: String) {
+        cancelLiveProvider()
+        guard isSourceAllowed(provider.sourceID) else {
+            displayedMatches = []
+            selectedIndex = 0
+            emptyListHint = nil
+            liveStatusBanner = nil
+            syncStatusBanner()
+            return
+        }
+
+        displayedMatches = []
+        selectedIndex = 0
+        emptyListHint = nil
+        liveStatusBanner = nil
+        syncStatusBanner()
+
+        let generation = liveProviderGeneration
+        let runner = customRunner
+        let projectRoot = activeProjectRoot
+        let app = activeTarget?.externalApp
+        let bundleID = app?.bundleIdentifier
+        let appName = app?.localizedName
+        let caseSensitive = effectiveConfig.caseSensitive ?? false
+        let allowedSnapshot = allowedSources
+
+        liveProviderTask = Task { [weak self] in
+            let result = await runner.runLive(
+                provider: provider,
+                query: query,
+                projectRoot: projectRoot,
+                appBundleID: bundleID,
+                appName: appName,
+                caseSensitive: caseSensitive,
+                allowedSources: allowedSnapshot,
+                debounce: true)
+            guard !Task.isCancelled,
+                let self,
+                self.isVisible,
+                self.liveProviderGeneration == generation,
+                case .scoped(let source, _, _) = self.parsedQuery.mode,
+                source == provider.sourceID
+            else { return }
+
+            self.liveStatusBanner = result.statusBanner
+            self.syncStatusBanner()
+            if result.status == .succeeded {
+                self.displayedMatches = result.items.map {
+                    CompletionMatch(item: $0, score: 0, labelHighlights: [], matchedField: .none)
+                }
+                self.emptyListHint = result.items.isEmpty ? provider.emptyHint : nil
+            } else {
+                self.displayedMatches = []
+                self.emptyListHint = provider.emptyHint
+            }
+            if self.selectedIndex >= self.displayedMatches.count {
+                self.selectedIndex = max(0, self.displayedMatches.count - 1)
+            }
+            self.updatePopupFrameIfVisible()
         }
     }
 

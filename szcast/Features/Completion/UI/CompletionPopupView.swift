@@ -22,6 +22,7 @@ struct CompletionPopupView: View {
                 rawQuery: coordinator.rawQuery,
                 activeScopeLabel: activeScopeLabel,
                 statusBanner: coordinator.statusBanner,
+                isSecureInputBanner: coordinator.isSecureInputPaused,
                 isLightSurface: isLightSurface,
                 fontSize: CGFloat(clamped.fontSize),
                 solidFontColor: solidFontColor)
@@ -142,7 +143,7 @@ private struct CompletionContentArea: View {
                 isLightSurface: isLightSurface,
                 solidFontColor: solidFontColor,
                 emptyTitle: "No matching completions",
-                emptySubtitle: "Try another term, @scope, or ? for help.",
+                emptySubtitle: coordinator.emptyListHint ?? "Try another term, @scope, or ? for help.",
                 onAcceptItem: { coordinator.acceptItem($0) })
         }
     }
@@ -153,6 +154,7 @@ private struct CompletionQueryBar: View {
     let rawQuery: String
     let activeScopeLabel: String?
     let statusBanner: String?
+    let isSecureInputBanner: Bool
     let isLightSurface: Bool
     let fontSize: CGFloat
     let solidFontColor: Color?
@@ -203,7 +205,7 @@ private struct CompletionQueryBar: View {
 
             if let banner = statusBanner {
                 HStack(spacing: 4) {
-                    Image(systemName: "lock.fill")
+                    Image(systemName: isSecureInputBanner ? "lock.fill" : "exclamationmark.triangle.fill")
                         .font(.system(size: 10, weight: .semibold))
                     Text(banner)
                         .font(.system(size: 11, weight: .medium))
