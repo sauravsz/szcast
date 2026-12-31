@@ -726,11 +726,10 @@ struct RootPaletteView: View {
     }
 
     /// Split from `body` for the same reason `keyHandlers` is: one chain cannot carry them all.
-    @ViewBuilder
     private func stateObservers(
         _ content: some View, snapshotInput: PaletteSnapshotInput, selection sel: Int
     ) -> some View {
-        emojiObservers(content)
+        let observed = emojiObservers(content)
             .onChange(of: snapshotInput) { _, _ in
                 let previousMenuGen = snapshotCoordinator.menuSnapshotGeneration
                 let resolution = reconcileSnapshot(screen: screen)
@@ -872,6 +871,12 @@ struct RootPaletteView: View {
                 }
                 land(restoringSelection: true)
             }
+        return lifecycleObservers(observed)
+    }
+
+    /// Split from `stateObservers` so Xcode 26.6's type-checker stays under its expression limit.
+    private func lifecycleObservers(_ content: some View) -> some View {
+        content
             // `prepare` may change nothing else, so this still lands the list as freshly opened.
             .onChange(of: vm.resetToken) {
                 if menuOpen { closeMenus() }
@@ -909,11 +914,7 @@ struct RootPaletteView: View {
             // The hosted tree is its own hierarchy, so the highlight has to be pushed into it.
             .onChange(of: menuHighlight.row) { syncMenuPanel(presenting: false) }
             .onChange(of: vm.menuQuery) { menuQueryChanged() }
-            .onDisappear {
-                emojiAISearch.cancel()
-                if menuOpen { closeMenus() } else { menuPanel.hide() }
-                (hostWindow as? PalettePanel)?.onHeaderFieldBoundaryArrow = nil
-            }
+            .onDisappear(perform: handleDisappear)
             .onChange(of: hostWindow == nil) { _, detached in
                 if detached, menuOpen || vm.menuOpen { closeMenus() }
             }
@@ -941,6 +942,14 @@ struct RootPaletteView: View {
         land()
         if let request = vm.pendingArgument { focusPendingArgument(request) }
         if vm.mode == .emoji { scheduleEmojiAISearch() }
+    }
+
+    private func handleDisappear() {
+        emojiAISearch.cancel()
+        if menuOpen { closeMenus() } else { menuPanel.hide() }
+        if let panel = hostWindow as? PalettePanel {
+            panel.onHeaderFieldBoundaryArrow = nil
+        }
     }
 
     private func handleQueryRewriteTokenChange() {
