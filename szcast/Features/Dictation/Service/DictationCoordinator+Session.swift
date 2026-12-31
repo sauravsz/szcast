@@ -111,6 +111,21 @@ extension DictationCoordinator {
         begin(target: .ownEditor(editor))
     }
 
+    /// Starts a hands-free dictation session from Apple Shortcuts or AppIntents.
+    @discardableResult
+    func startFromIntent() -> Bool {
+        guard settings.dictationEnabled, phase == .idle else { return false }
+        lastPressUptime = nil
+        releaseGraceTask?.cancel()
+        releaseGraceTask = nil
+        releaseGraceStartedAt = nil
+        rawModeSession = false
+        isHandsFreeLocked = true
+        panel.state.isLockedHandsFree = true
+        begin(target: environment.target())
+        return phase != .idle
+    }
+
     private func finish() {
         if phase == .starting {
             finishWhenStarted = true

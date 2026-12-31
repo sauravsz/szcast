@@ -5,6 +5,8 @@ enum SzcastAppIntentError: LocalizedError {
     case quicklinksUnavailable
     case windowLayoutsUnavailable
     case notetakerUnavailable
+    case dictationUnavailable
+    case dictationBusy
 
     var errorDescription: String? {
         switch self {
@@ -14,6 +16,10 @@ enum SzcastAppIntentError: LocalizedError {
             String(localized: "This window layout isn’t available. Check Window Management in szcast.")
         case .notetakerUnavailable:
             String(localized: "Notetaker is turned off. Enable it in szcast Settings.")
+        case .dictationUnavailable:
+            String(localized: "Dictation is turned off. Enable it in szcast Settings.")
+        case .dictationBusy:
+            String(localized: "Dictation couldn’t start right now. Check szcast.")
         }
     }
 }
@@ -134,5 +140,55 @@ struct ToggleNotetakerIntent: AppIntent {
         }
         core.launcherCoordinator.runCommand(.recordMeeting)
         return .result()
+    }
+}
+
+struct StartDictationIntent: AppIntent {
+    static let title: LocalizedStringResource = "Start szcast Dictation"
+    static let authenticationPolicy: IntentAuthenticationPolicy = .requiresLocalDeviceAuthentication
+
+    @MainActor
+    func perform() async throws -> some IntentResult {
+        try Task.checkCancellation()
+        let core = AppCore.shared
+        guard core.settings.dictationEnabled else {
+            throw SzcastAppIntentError.dictationUnavailable
+        }
+        guard core.dictationCoordinator.startFromIntent() else {
+            throw SzcastAppIntentError.dictationBusy
+        }
+        return .result()
+    }
+}
+
+struct SzcastAppShortcuts: AppShortcutsProvider {
+    static var appShortcuts: [AppShortcut] {
+        AppShortcut(
+            intent: StartDictationIntent(),
+            phrases: [
+                "Start dictation in \(.applicationName)",
+                "Dictate with \(.applicationName)"
+            ],
+            shortTitle: "Start Dictation",
+            systemImageName: "mic.fill"
+        )
+        AppShortcut(
+            intent: ToggleNotetakerIntent(),
+            phrases: [
+                "Toggle notetaker in \(.applicationName)",
+                "Record meeting in \(.applicationName)"
+            ],
+            shortTitle: "Toggle Notetaker",
+            systemImageName: "record.circle"
+        )
+        AppShortcut(
+            intent: RunSzcastWorkflowIntent(),
+            phrases: [
+                "Run \(\.$workflow) in \(.applicationName)",
+                "Run a workflow in \(.applicationName)"
+            ],
+            shortTitle: "Run Workflow",
+            systemImageName: "point.3.connected.trianglepath.dotted"
+        )
     }
 }
