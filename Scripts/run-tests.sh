@@ -1734,6 +1734,8 @@ run slow mcp-stdio-test    Szcast/Platform/ExecutableLocator.swift \
                            Szcast/Features/MCP/Service/*.swift
 run autofill-policy-test   szcast/Features/Autofill/Model/*.swift
 run autofill-clipboard-test szcast/Features/Autofill/Service/AutofillClipboard.swift
+run browser-link-test      szcast/Features/BrowserLink/Model/BrowserLinkProtocol.swift \
+                           szcast/Features/BrowserLink/Model/BrowserSite.swift
 run usage-day-test         szcast/Features/UsageCount/Model/*.swift
 run eye-break-test         szcast/Features/EyeBreaks/Model/*.swift
 run focus-timer-test       szcast/Features/FocusTimer/Model/*.swift \

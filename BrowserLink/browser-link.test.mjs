@@ -1280,3 +1280,76 @@ test('fillLoginForm stops mid-fill on DOM/action/type/origin mutation and reject
   assert.equal(s8.user.value, 'u');
   assert.equal(s8.pass.value, 'p');
 });
+
+test('watch.js preserves terminal inline messages when background disconnects immediately', async () => {
+  const watchSource = await readFile(new URL('./extension/watch.js', import.meta.url), 'utf8');
+  for (const terminal of [
+    { message: { type: 'provider-unavailable', hostname: 'login.example.org' }, expectedKind: 'unavailable' },
+    { message: { type: 'no-matches', hostname: 'login.example.org' }, expectedKind: 'no-matches' },
+    { message: { type: 'done', outcome: 'reprompt-cancelled', hostname: 'login.example.org' }, expectedKind: 'error' }
+  ]) {
+    const shown = [];
+    let hiddenCount = 0;
+    let badgeClick = null;
+    let portListeners = { message: [], disconnect: [] };
+    const docListeners = new Map();
+    const user = { tagName: 'INPUT', type: 'text', isConnected: true, readOnly: false, matches: () => true };
+    const pass = { tagName: 'INPUT', type: 'password', isConnected: true, readOnly: false, matches: () => true };
+    const ctx = {
+      Date,
+      isSecureContext: true,
+      location: { protocol: 'https:', port: '', username: '', password: '', hostname: 'login.example.org', origin: 'https://login.example.org' },
+      document: {
+        hidden: false,
+        activeElement: user,
+        documentElement: {},
+        addEventListener: (t, fn) => { docListeners.set(t, fn); }
+      },
+      MutationObserver: class { observe() {} disconnect() {} },
+      setTimeout: fn => { fn(); return 1; },
+      clearTimeout: () => {},
+      requestAnimationFrame: fn => { fn(); return 1; },
+      locateLoginForm: () => ({ status: 'eligible', username: user, password: pass }),
+      createInlineAutofill: handlers => {
+        badgeClick = handlers.onBadgeClick;
+        return {
+          setAnchor() {},
+          reposition() {},
+          containsTarget: () => false,
+          isOpen: () => shown.length > 0 && hiddenCount === 0,
+          show: state => { shown.push(state); },
+          hide: () => { hiddenCount += 1; },
+          hideAll: () => { hiddenCount += 1; }
+        };
+      },
+      chrome: {
+        extension: { inIncognitoContext: false },
+        runtime: {
+          connect: () => {
+            portListeners = { message: [], disconnect: [] };
+            return {
+              onMessage: { addListener: fn => portListeners.message.push(fn) },
+              onDisconnect: { addListener: fn => portListeners.disconnect.push(fn) },
+              postMessage: msg => {
+                if (msg.type === 'open') {
+                  for (const fn of portListeners.message) fn(terminal.message);
+                  for (const fn of portListeners.disconnect) fn();
+                }
+              },
+              disconnect: () => {
+                for (const fn of portListeners.disconnect) fn();
+              }
+            };
+          }
+        }
+      }
+    };
+    ctx.window = ctx;
+    ctx.window.top = ctx;
+    ctx.window.addEventListener = () => {};
+    vm.runInNewContext(watchSource, ctx);
+    badgeClick();
+    assert.equal(shown.at(-1)?.kind, terminal.expectedKind);
+    assert.equal(hiddenCount, 0, terminal.expectedKind + ' must stay visible after port disconnect');
+  }
+});

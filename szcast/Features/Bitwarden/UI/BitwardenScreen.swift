@@ -391,12 +391,7 @@ private struct BitwardenPaletteContainerView: View {
             BitwardenItemEditorView(service: service)
         case .none:
             if let picker = service.autofillPicker, service.isPickingLogin {
-                BitwardenSuggestionList(service: service, picker: picker, vm: vm) {
-                    core.autofillCoordinator.closePicker()
-                    service.setFilter(.logins)
-                    vm.query = ""
-                    vm.selection = 0
-                }
+                BitwardenSuggestionList(service: service, picker: picker, vm: vm)
             } else if let resumed = service.resumedItem {
                 BitwardenResumedCard(
                     item: resumed,
@@ -755,7 +750,6 @@ private struct BitwardenSuggestionList: View {
     let service: BitwardenService
     let picker: AutofillPicker
     let vm: PaletteState
-    let showAll: () -> Void
 
     private struct Cursor: Equatable {
         let query: String
@@ -785,14 +779,6 @@ private struct BitwardenSuggestionList: View {
                 if searching {
                     Text("All Logins")
                         .foregroundStyle(Theme.Colors.textSecondary)
-                        .lineLimit(1)
-                        .fixedSize(horizontal: true, vertical: false)
-                        .layoutPriority(1)
-                } else {
-                    Button("Show All Logins", action: showAll)
-                        .buttonStyle(.plain)
-                        .foregroundStyle(Theme.Colors.accent)
-                        .focusable(false)
                         .lineLimit(1)
                         .fixedSize(horizontal: true, vertical: false)
                         .layoutPriority(1)
@@ -847,6 +833,7 @@ private struct BitwardenSuggestionList: View {
         }
         .multilineTextAlignment(.center)
         .padding(.horizontal, metrics.spacing.xl)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
     private func matches(searching: Bool) -> some View {

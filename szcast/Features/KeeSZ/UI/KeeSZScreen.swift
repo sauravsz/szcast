@@ -468,12 +468,7 @@ struct KeeSZScreen: PaletteScreen {
                 } else if let draft = service.editorDraft {
                     VaultEntryEditorView(draft: draft, service: service)
                 } else if let picker = service.autofillPicker, service.isPickingLogin {
-                    KeeSZSuggestionList(service: service, picker: picker, entries: filteredItems, vm: vm) {
-                        core.autofillCoordinator.closePicker()
-                        service.activeFilter = .all
-                        vm.query = ""
-                        vm.selection = 0
-                    }
+                    KeeSZSuggestionList(service: service, picker: picker, entries: filteredItems, vm: vm)
                 } else if let resumed = service.resumedEntry {
                     KeeSZEntryDetailView(entry: resumed, service: service)
                 } else {
@@ -502,7 +497,6 @@ private struct KeeSZSuggestionList: View {
     let picker: AutofillPicker
     let entries: [KeeSZEntry]
     @Bindable var vm: PaletteState
-    let showAll: () -> Void
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -525,9 +519,6 @@ private struct KeeSZSuggestionList: View {
                 Spacer()
                 if AutofillPicker.isSearching(vm.query) {
                     Text("All Logins").font(.subheadline).foregroundStyle(VaultPalette.silver)
-                } else {
-                    Button("Show All Logins", action: showAll)
-                        .buttonStyle(VaultPillButtonStyle(variant: .secondary))
                 }
             }
             Rectangle().fill(VaultPalette.hairline).frame(height: 1)
@@ -544,6 +535,7 @@ private struct KeeSZSuggestionList: View {
                     Text("Open an HTTPS login page and allow Accessibility access for szcast.")
                 }
                 .foregroundStyle(VaultPalette.silver)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
             default:
                 if entries.isEmpty {
                     ContentUnavailableView {
@@ -556,6 +548,7 @@ private struct KeeSZSuggestionList: View {
                         }
                     }
                     .foregroundStyle(VaultPalette.silver)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
                 } else {
                     matches
                 }

@@ -918,20 +918,7 @@ struct RootPaletteView: View {
                 if detached, menuOpen || vm.menuOpen { closeMenus() }
             }
             // The first show builds this view after `prepare`, so no handler saw that reset.
-            .onAppear {
-                let coord = snapshotCoordinator
-                let resolve: (PaletteMode, String, Int) -> String? = { [weak coord] mode, query, index in
-                    guard let snapshot = coord?.tracker.current,
-                        snapshot.mode == mode.rawValue, snapshot.query == query
-                    else { return nil }
-                    return snapshot.rowID(at: index)
-                }
-                vm.navigationRowID = resolve
-                searchFocused = !screen.hidesSearchField
-                land()
-                if let request = vm.pendingArgument { focusPendingArgument(request) }
-                if vm.mode == .emoji { scheduleEmojiAISearch() }
-            }
+            .onAppear(perform: handleFirstAppear)
             .modifier(SearchFieldHiding(hidden: hidesSearchField, apply: applySearchFieldHiding))
             .onChange(of: presentation) { handlePresentationChange() }
             .onChange(of: core.autofillCoordinator.compactProvider) {
@@ -939,6 +926,21 @@ struct RootPaletteView: View {
                 vm.disarmHoverHighlight(pointerAt: NSEvent.mouseLocation)
                 core.paletteCoordinator.syncPaletteSize()
             }
+    }
+
+    private func handleFirstAppear() {
+        let coord = snapshotCoordinator
+        let resolve: (PaletteMode, String, Int) -> String? = { [weak coord] mode, query, index in
+            guard let snapshot = coord?.tracker.current,
+                snapshot.mode == mode.rawValue, snapshot.query == query
+            else { return nil }
+            return snapshot.rowID(at: index)
+        }
+        vm.navigationRowID = resolve
+        searchFocused = !screen.hidesSearchField
+        land()
+        if let request = vm.pendingArgument { focusPendingArgument(request) }
+        if vm.mode == .emoji { scheduleEmojiAISearch() }
     }
 
     private func handleQueryRewriteTokenChange() {

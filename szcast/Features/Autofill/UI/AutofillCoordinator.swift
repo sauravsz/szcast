@@ -251,6 +251,9 @@ final class AutofillCoordinator {
                   core.paletteCoordinator.isShowing(mode(for: provider)),
                   core.palette.focusToken == session, core.paletteCoordinator.targetApp == app else { return }
             core.paletteCoordinator.hidePalette()
+            // `hidePalette()` calls `popToRoot()` synchronously when Pop to Root is Immediately,
+            // which legitimately bumps `focusToken`; track post-hide transitions instead.
+            let postHideSession = core.palette.focusToken
             for _ in 0..<20 {
                 guard !Task.isCancelled, self.operationID == opID,
                       !core.paletteCoordinator.isVisible else { return }
@@ -260,7 +263,7 @@ final class AutofillCoordinator {
             }
             guard !Task.isCancelled, self.operationID == opID,
                   !core.paletteCoordinator.isVisible,
-                  core.palette.focusToken == session else { return }
+                  core.palette.focusToken == postHideSession else { return }
             guard ContinuousClock.now < deadline, NSWorkspace.shared.frontmostApplication == app,
                   core.isAutofillProviderEnabled(provider),
                   let item = authorize(),

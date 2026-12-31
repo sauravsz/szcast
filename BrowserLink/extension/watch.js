@@ -154,7 +154,9 @@
       void api.runtime.lastError;
       if (connection === port) {
         connection = null;
-        if (menuState !== 'closed' && menuState !== 'filling') {
+        // Keep terminal feedback (unavailable, no-matches, error) visible after the host closes the port.
+        if (menuState !== 'closed' && menuState !== 'filling' &&
+            menuState !== 'no-matches' && menuState !== 'unavailable' && menuState !== 'error') {
           menuState = 'closed';
           currentReprompt = [];
           ui.hide();

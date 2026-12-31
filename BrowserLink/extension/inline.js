@@ -416,7 +416,7 @@ function createInlineAutofill({ onBadgeClick, onUnlock, onChoose, onDismiss }) {
       addNote('No saved logins', 'No matching entry found for this exact domain.');
       foot.textContent = 'Esc to close';
     } else if (state.kind === 'unavailable') {
-      addNote('szcast unavailable', 'Open szcast and configure KeeSZ or Bitwarden.');
+      addNote('szcast unavailable', 'Open szcast, register Browser Link, and configure KeeSZ or Bitwarden.');
       foot.textContent = 'Esc to close';
     } else if (state.kind === 'error') {
       addNote(state.title ?? 'Could not fill', state.message ?? 'The form changed. Try again.');
