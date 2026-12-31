@@ -526,6 +526,7 @@ enum TranscriptAIService {
             let messages: [Msg]
             let temperature: Double
             let stream: Bool
+            let reasoning_effort: String?
         }
         struct Resp: Decodable {
             struct Choice: Decodable {
@@ -542,7 +543,8 @@ enum TranscriptAIService {
                 Msg(role: "user", content: userMessage)
             ],
             temperature: 0.0,
-            stream: false
+            stream: false,
+            reasoning_effort: AIConnection.ollamaCleanupReasoningEffort(for: trimmedModel)
         )
         var request = URLRequest(url: endpoint)
         request.httpMethod = "POST"

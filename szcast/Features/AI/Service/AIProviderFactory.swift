@@ -108,6 +108,7 @@ enum AIProviderFactory {
                     provider: connection.provider, baseURL: baseURL, model: model, effort: effort,
                     disablesThinking: effort == AIConnection.ReasoningOptions.noEffort
                         && connection.takesThinkingField,
+                    knownReasoningEfforts: connection.reasoningOptions?[model]?.efforts,
                     maxOutputTokens: connection.outputLimits?[model], headers: headers),
                 apiKey: key)
         }

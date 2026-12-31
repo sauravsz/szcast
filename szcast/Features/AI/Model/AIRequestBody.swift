@@ -22,7 +22,18 @@ enum AIRequestBody {
             "store": false
         ]
         if let instructions = input.instructions?.nonEmpty { body["instructions"] = instructions }
-        if let effort = configuration.requestedEffort { body["reasoning"] = ["effort": effort] }
+        if input.prefersLowLatencyReasoning {
+            if let effort = AIConnection.cleanupReasoningEffort(
+                provider: configuration.provider,
+                baseURL: configuration.baseURL,
+                model: configuration.model,
+                knownEfforts: configuration.knownReasoningEfforts
+            ) {
+                body["reasoning"] = ["effort": effort]
+            }
+        } else if let effort = configuration.requestedEffort {
+            body["reasoning"] = ["effort": effort]
+        }
         if !input.tools.isEmpty {
             body["tools"] = input.tools.map {
                 [
@@ -81,18 +92,27 @@ enum AIRequestBody {
         if let maxTokens = input.explicitMaxOutputTokens {
             body["max_tokens"] = maxTokens
         }
-        if let effort = configuration.requestedEffort {
+        if input.prefersLowLatencyReasoning {
+            if !configuration.disablesThinking,
+                let effort = AIConnection.cleanupReasoningEffort(
+                    provider: configuration.provider,
+                    baseURL: configuration.baseURL,
+                    model: configuration.model,
+                    knownEfforts: configuration.knownReasoningEfforts
+                )
+            {
+                if configuration.provider == .openRouter {
+                    body["reasoning"] = ["effort": effort]
+                } else {
+                    body["reasoning_effort"] = effort
+                }
+            }
+        } else if let effort = configuration.requestedEffort {
             if configuration.provider == .openRouter {
                 body["reasoning"] = ["effort": effort]
             } else if !configuration.disablesThinking {
                 body["reasoning_effort"] = effort
             }
-        } else if input.prefersLowLatencyReasoning,
-            configuration.isGroqEndpoint,
-            !configuration.disablesThinking,
-            let effort = AIConnection.groqCleanupReasoningEffort(for: configuration.model)
-        {
-            body["reasoning_effort"] = effort
         }
         if configuration.disablesThinking, !configuration.isGroqEndpoint {
             body["thinking"] = ["type": "disabled"]
@@ -125,7 +145,9 @@ enum AIRequestBody {
             "stream": true
         ]
         if !systemParts.isEmpty { body["system"] = systemParts.joined(separator: "\n\n") }
-        if let effort = configuration.requestedEffort { body["output_config"] = ["effort": effort] }
+        if !input.prefersLowLatencyReasoning, let effort = configuration.requestedEffort {
+            body["output_config"] = ["effort": effort]
+        }
         if !input.tools.isEmpty {
             body["tools"] = input.tools.map {
                 [

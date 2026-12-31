@@ -979,8 +979,17 @@ struct AIProviderTests {
                 provider: .openAICompatible, baseURL: groqURL,
                 model: "qwen/qwen3.8-27b", effort: "high"))
         expect(
-            explicitEffortCleanup["reasoning_effort"] as? String == "high",
-            "low-latency cleanup respects an explicit user-selected reasoning effort")
+            explicitEffortCleanup["reasoning_effort"] as? String == "none",
+            "cleanup forces none for qwen3 on Groq even when chat effort was high")
+
+        let gptOssHighCleanup = AIRequestBody.make(
+            cleanupTurn,
+            configuration: AIHTTPConfiguration(
+                provider: .openAICompatible, baseURL: groqURL,
+                model: "openai/gpt-oss-120b", effort: "high"))
+        expect(
+            gptOssHighCleanup["reasoning_effort"] as? String == "low",
+            "cleanup clamps gpt-oss on Groq to low (none returns HTTP 400) even when chat effort was high")
 
         let disabledThinkingCleanup = AIRequestBody.make(
             cleanupTurn,
@@ -991,17 +1000,156 @@ struct AIProviderTests {
             disabledThinkingCleanup["reasoning_effort"] == nil,
             "low-latency cleanup does not emit reasoning_effort when disablesThinking is true")
 
-        let nonGroqCleanup = AIRequestBody.make(
+        let nonGroqQwenCleanup = AIRequestBody.make(
             cleanupTurn,
             configuration: AIHTTPConfiguration(
                 provider: .openAICompatible,
                 baseURL: URL(string: "https://gateway.example/v1")!,
-                model: "qwen/qwen3.8-27b", effort: "default"))
+                model: "qwen/qwen3.8-27b", effort: "high"))
         expect(
-            nonGroqCleanup["reasoning_effort"] == nil
-                && nonGroqCleanup["temperature"] as? Double == 0
-                && nonGroqCleanup["max_tokens"] as? Int == 1_024,
-            "low-latency cleanup does not inject Groq reasoning_effort on non-Groq endpoints")
+            nonGroqQwenCleanup["reasoning_effort"] as? String == "none"
+                && nonGroqQwenCleanup["temperature"] as? Double == 0
+                && nonGroqQwenCleanup["max_tokens"] as? Int == 1_024
+                && nonGroqQwenCleanup["thinking"] == nil,
+            "low-latency cleanup sends none for qwen3 on OpenAI-compatible gateways")
+
+        let nonGroqGpt4oCleanup = AIRequestBody.make(
+            cleanupTurn,
+            configuration: AIHTTPConfiguration(
+                provider: .openAICompatible,
+                baseURL: URL(string: "https://gateway.example/v1")!,
+                model: "gpt-4o-mini", effort: "default"))
+        expect(
+            nonGroqGpt4oCleanup["reasoning_effort"] == nil,
+            "low-latency cleanup omits reasoning_effort for non-reasoning gpt-4o-mini on gateways")
+
+        let declaredNoneGateway = AIRequestBody.make(
+            cleanupTurn,
+            configuration: AIHTTPConfiguration(
+                provider: .openAICompatible,
+                baseURL: URL(string: "https://gateway.example/v1")!,
+                model: "custom-model", effort: "high",
+                knownReasoningEfforts: ["default", "low", "none"]))
+        expect(
+            declaredNoneGateway["reasoning_effort"] as? String == "none",
+            "low-latency cleanup sends none when gateway model declares none")
+
+        let declaredNoNoneGateway = AIRequestBody.make(
+            cleanupTurn,
+            configuration: AIHTTPConfiguration(
+                provider: .openAICompatible,
+                baseURL: URL(string: "https://gateway.example/v1")!,
+                model: "qwen/qwen3-32b", effort: "high",
+                knownReasoningEfforts: ["default", "low"]))
+        expect(
+            declaredNoNoneGateway["reasoning_effort"] == nil,
+            "low-latency cleanup omits reasoning_effort when declared efforts exclude none")
+
+        let gatewayDisabledThinkingCleanup = AIRequestBody.make(
+            cleanupTurn,
+            configuration: AIHTTPConfiguration(
+                provider: .openAICompatible,
+                baseURL: URL(string: "https://gateway.example/v1")!,
+                model: "qwen/qwen3.8-27b", effort: "none", disablesThinking: true))
+        expect(
+            gatewayDisabledThinkingCleanup["reasoning_effort"] == nil
+                && (gatewayDisabledThinkingCleanup["thinking"] as? [String: String])?["type"] == "disabled",
+            "gateway cleanup keeps thinking disabled without duplicating reasoning_effort")
+
+        let openAIURL = URL(string: AIProviderKind.openAI.defaultBaseURL)!
+        for model in ["gpt-5.1", "gpt-5.2-2025-12-11", "gpt-5.4"] {
+            let body = AIRequestBody.make(
+                cleanupTurn,
+                configuration: AIHTTPConfiguration(
+                    provider: .openAI, baseURL: openAIURL, model: model, effort: "high"))
+            expect(
+                (body["reasoning"] as? [String: String])?["effort"] == "none",
+                "OpenAI Responses cleanup forces reasoning.effort=none for \(model)")
+        }
+        for model in ["gpt-5", "gpt-5-mini", "gpt-5.2-pro", "gpt-5.1-codex", "gpt-4o-mini", "o3-mini", "o4-mini"] {
+            let body = AIRequestBody.make(
+                cleanupTurn,
+                configuration: AIHTTPConfiguration(
+                    provider: .openAI, baseURL: openAIURL, model: model, effort: "high"))
+            expect(
+                body["reasoning"] == nil,
+                "OpenAI Responses cleanup omits reasoning for \(model) to avoid HTTP 400")
+        }
+
+        let openRouterURL = URL(string: AIProviderKind.openRouter.defaultBaseURL)!
+        let orSupported = AIRequestBody.make(
+            cleanupTurn,
+            configuration: AIHTTPConfiguration(
+                provider: .openRouter, baseURL: openRouterURL,
+                model: "anthropic/claude-sonnet-4", effort: "high",
+                knownReasoningEfforts: ["low", "medium", "high", "none"]))
+        expect(
+            (orSupported["reasoning"] as? [String: String])?["effort"] == "none",
+            "OpenRouter cleanup forces reasoning.effort=none when catalog supports none")
+
+        let orMandatory = AIRequestBody.make(
+            cleanupTurn,
+            configuration: AIHTTPConfiguration(
+                provider: .openRouter, baseURL: openRouterURL,
+                model: "openai/gpt-oss-120b", effort: "high",
+                knownReasoningEfforts: ["low", "medium", "high"]))
+        expect(
+            orMandatory["reasoning"] == nil,
+            "OpenRouter cleanup omits reasoning on mandatory-reasoning catalog models")
+
+        let orUnlistedQwen = AIRequestBody.make(
+            cleanupTurn,
+            configuration: AIHTTPConfiguration(
+                provider: .openRouter, baseURL: openRouterURL,
+                model: "qwen/qwen3-32b", effort: "high"))
+        let orUnlistedGptOss = AIRequestBody.make(
+            cleanupTurn,
+            configuration: AIHTTPConfiguration(
+                provider: .openRouter, baseURL: openRouterURL,
+                model: "openai/gpt-oss-120b", effort: "high"))
+        expect(
+            (orUnlistedQwen["reasoning"] as? [String: String])?["effort"] == "none"
+                && orUnlistedGptOss["reasoning"] == nil,
+            "OpenRouter cleanup without catalog sends none only for known-safe models")
+
+        let ollamaURL = URL(string: AIProviderKind.ollama.defaultBaseURL)!
+        let ollamaQwen = AIRequestBody.make(
+            cleanupTurn,
+            configuration: AIHTTPConfiguration(
+                provider: .ollama, baseURL: ollamaURL, model: "qwen3:8b", effort: "high"))
+        let ollamaLlama = AIRequestBody.make(
+            cleanupTurn,
+            configuration: AIHTTPConfiguration(
+                provider: .ollama, baseURL: ollamaURL, model: "llama3.2", effort: nil))
+        expect(
+            ollamaQwen["reasoning_effort"] as? String == "none"
+                && ollamaLlama["reasoning_effort"] == nil
+                && AIConnection.ollamaCleanupReasoningEffort(for: "deepseek-r1:14b") == "none"
+                && AIConnection.ollamaCleanupReasoningEffort(for: "qwq:32b") == "none"
+                && AIConnection.ollamaCleanupReasoningEffort(for: "llama3.2") == nil,
+            "Ollama cleanup sends none for thinking-capable families and omits for non-thinking models")
+
+        let geminiURL = URL(string: AIProviderKind.gemini.defaultBaseURL)!
+        for model in ["gemini-2.5-flash", "gemini-2.5-pro", "gemini-3-flash"] {
+            let body = AIRequestBody.make(
+                cleanupTurn,
+                configuration: AIHTTPConfiguration(
+                    provider: .gemini, baseURL: geminiURL, model: model, effort: "high",
+                    knownReasoningEfforts: ["default", "low", "high", "none"]))
+            expect(
+                body["reasoning_effort"] == nil && body["thinking"] == nil,
+                "Gemini cleanup stays clean with no reasoning/thinking fields for \(model)")
+        }
+
+        let anthropicURL = URL(string: AIProviderKind.anthropic.defaultBaseURL)!
+        let anthropicCleanup = AIRequestBody.make(
+            cleanupTurn,
+            configuration: AIHTTPConfiguration(
+                provider: .anthropic, baseURL: anthropicURL,
+                model: "claude-sonnet-4-6", effort: "high"))
+        expect(
+            anthropicCleanup["output_config"] == nil && anthropicCleanup["thinking"] == nil,
+            "Anthropic cleanup stays clean with no output_config or thinking fields")
 
         let defaultChatBody = AIRequestBody.make(
             turn,

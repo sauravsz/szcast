@@ -111,11 +111,97 @@ struct AIConnection: Codable, Equatable, Identifiable, Sendable {
     }
 
     /// Low-latency reasoning effort for single-turn cleanup/polish requests on Groq.
+    /// Verified against Groq docs: `openai/gpt-oss*` accepts only `low`, `medium`, or `high`
+    /// (`"none"` returns HTTP 400), `qwen/qwen3*` accepts `"none"` to disable thinking, and
+    /// other/non-reasoning models omit `reasoning_effort`.
     static func groqCleanupReasoningEffort(for model: String) -> String? {
         let lower = model.lowercased()
         if lower.hasPrefix("openai/gpt-oss") { return "low" }
-        if lower.hasPrefix("qwen/qwen3") { return "none" }
+        if lower.hasPrefix("qwen/qwen3") { return ReasoningOptions.noEffort }
         return nil
+    }
+
+    /// Low-latency reasoning effort for Ollama's `/v1/chat/completions` endpoint.
+    /// Only known thinking-capable families receive `"none"` (mapped to `think = false`) so
+    /// non-thinking models never hit HTTP 400 ("does not support thinking").
+    static func ollamaCleanupReasoningEffort(for model: String) -> String? {
+        let lower = model.lowercased()
+        let bare = lower.split(separator: "/").last.map(String.init) ?? lower
+        if bare.hasPrefix("qwen3") || bare.hasPrefix("deepseek-r1") || bare.hasPrefix("qwq") {
+            return ReasoningOptions.noEffort
+        }
+        return nil
+    }
+
+    /// Verified low-latency reasoning effort for dictation cleanup/polish across API routes.
+    /// Returns `"none"` wherever the provider/model supports disabling reasoning cleanly,
+    /// `"low"` for Groq `gpt-oss` (which rejects `"none"` with HTTP 400), and `nil` otherwise
+    /// (keeping Anthropic, Gemini, non-reasoning models, and mandatory-reasoning models safe).
+    static func cleanupReasoningEffort(
+        provider: AIProviderKind,
+        baseURL: URL,
+        model: String,
+        knownEfforts: [String]? = nil
+    ) -> String? {
+        if provider == .groq || isGroqURL(baseURL) {
+            return groqCleanupReasoningEffort(for: model)
+        }
+        if provider.apiShape(for: baseURL) == .anthropic {
+            return nil
+        }
+        if provider == .gemini || baseURL.host()?.lowercased() == "generativelanguage.googleapis.com" {
+            return nil
+        }
+        if provider == .openRouter {
+            if let knownEfforts {
+                return knownEfforts.contains(ReasoningOptions.noEffort)
+                    ? ReasoningOptions.noEffort : nil
+            }
+            return isOpenAIReasoningNoneModel(model) || isQwen3Model(model)
+                ? ReasoningOptions.noEffort : nil
+        }
+        if provider.apiShape(for: baseURL) == .openAIResponses {
+            if isOpenAIReasoningNoneModel(model)
+                || knownEfforts?.contains(ReasoningOptions.noEffort) == true
+            {
+                return ReasoningOptions.noEffort
+            }
+            return nil
+        }
+        let isOllama = provider == .ollama
+            || (baseURL.port == 11434 && AIEndpointPolicy.isLoopback(baseURL.absoluteString))
+        if isOllama {
+            if let knownEfforts {
+                return knownEfforts.contains(ReasoningOptions.noEffort)
+                    ? ReasoningOptions.noEffort : nil
+            }
+            return ollamaCleanupReasoningEffort(for: model)
+        }
+        if let knownEfforts {
+            return knownEfforts.contains(ReasoningOptions.noEffort)
+                ? ReasoningOptions.noEffort : nil
+        }
+        if isOpenAIReasoningNoneModel(model) || isQwen3Model(model) {
+            return ReasoningOptions.noEffort
+        }
+        return nil
+    }
+
+    private static func isOpenAIReasoningNoneModel(_ model: String) -> Bool {
+        let lower = model.lowercased()
+        let bare = lower.split(separator: "/").last.map(String.init) ?? lower
+        if bare.contains("-pro") || bare.contains("-codex") { return false }
+        // OpenAI added `reasoning_effort: "none"` starting with gpt-5.1; gpt-4o/4.1, o1/o3/o4,
+        // early gpt-5/gpt-5-mini/gpt-5-nano, and gpt-6* reject `"none"` with HTTP 400.
+        return ["gpt-5.1", "gpt-5.2", "gpt-5.3", "gpt-5.4"].contains { prefix in
+            bare == prefix || bare.hasPrefix(prefix + "-")
+        }
+    }
+
+    private static func isQwen3Model(_ model: String) -> Bool {
+        let lower = model.lowercased()
+        let bare = lower.split(separator: "/").last.map(String.init) ?? lower
+        return bare.hasPrefix("qwen3")
     }
 
     var isGroqEndpoint: Bool {
@@ -455,18 +541,22 @@ struct AIHTTPConfiguration: Equatable, Sendable {
     let model: String
     let effort: String?
     let disablesThinking: Bool
+    /// Catalog-published or explicitly user-declared efforts (excluding synthesized gateway defaults).
+    let knownReasoningEfforts: [String]?
     let maxOutputTokens: Int?
     let headers: [String: String]
 
     init(
         provider: AIProviderKind, baseURL: URL, model: String, effort: String? = nil,
-        disablesThinking: Bool = false, maxOutputTokens: Int? = nil, headers: [String: String] = [:]
+        disablesThinking: Bool = false, knownReasoningEfforts: [String]? = nil,
+        maxOutputTokens: Int? = nil, headers: [String: String] = [:]
     ) {
         self.provider = provider
         self.baseURL = baseURL
         self.model = model
         self.effort = effort
         self.disablesThinking = disablesThinking
+        self.knownReasoningEfforts = knownReasoningEfforts
         self.maxOutputTokens = maxOutputTokens
         self.headers = headers
     }

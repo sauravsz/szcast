@@ -286,10 +286,12 @@ struct DictationVADDiarizationTest {
         }
         let capturedTimeout = Mutex<TimeInterval?>(nil)
         let capturedEffort = Mutex<String?>(nil)
+        let capturedHasEffortKey = Mutex<Bool>(false)
         let groqMock = GroqPolishService(transport: { req in
             capturedTimeout.withLock { $0 = req.timeoutInterval }
             if let body = req.httpBody,
                let json = try? JSONSerialization.jsonObject(with: body) as? [String: Any] {
+                capturedHasEffortKey.withLock { $0 = json.keys.contains("reasoning_effort") }
                 capturedEffort.withLock { $0 = json["reasoning_effort"] as? String }
             }
             let reply = try JSONSerialization.data(withJSONObject: [
@@ -312,7 +314,77 @@ struct DictationVADDiarizationTest {
               capturedTimeout.withLock({ $0 }) == 15.0,
               capturedEffort.withLock({ $0 }) == "none"
         else {
-            fatalError("GroqPolishService timeout or reasoning_effort mismatch")
+            fatalError("GroqPolishService timeout or reasoning_effort mismatch for qwen3")
+        }
+
+        _ = try? await groqMock.polish(
+            "hello world",
+            apiKey: "test-key",
+            settings: .default,
+            model: "openai/gpt-oss-120b"
+        )
+        guard capturedEffort.withLock({ $0 }) == "low" else {
+            fatalError("GroqPolishService must send low (lowest supported) for gpt-oss-120b")
+        }
+
+        _ = try? await groqMock.polish(
+            "hello world",
+            apiKey: "test-key",
+            settings: .default,
+            model: "llama-3.3-70b-versatile"
+        )
+        guard !capturedHasEffortKey.withLock({ $0 }) else {
+            fatalError("GroqPolishService must omit reasoning_effort for non-reasoning llama models")
+        }
+
+        // 6. Validate TranscriptAIService Ollama cleanup sends reasoning_effort=none only for thinking families.
+        let ollamaHasEffort = Mutex<Bool>(false)
+        let ollamaEffort = Mutex<String?>(nil)
+        let ollamaTransport: TranscriptAIService.HTTPTransport = { req in
+            if let body = req.httpBody,
+               let json = try? JSONSerialization.jsonObject(with: body) as? [String: Any] {
+                ollamaHasEffort.withLock { $0 = json.keys.contains("reasoning_effort") }
+                ollamaEffort.withLock { $0 = json["reasoning_effort"] as? String }
+            }
+            let reply = try JSONSerialization.data(withJSONObject: [
+                "choices": [["message": ["content": "Hello world."]]]
+            ])
+            guard let url = req.url,
+                  let resp = HTTPURLResponse(url: url, statusCode: 200, httpVersion: nil, headerFields: nil)
+            else {
+                throw URLError(.badURL)
+            }
+            return (reply, resp)
+        }
+        let polisher = DictationS1Polisher()
+        _ = await TranscriptAIService.polishLongTranscript(
+            "hello world",
+            provider: .ollama,
+            s1Settings: .default,
+            groqAPIKey: "",
+            groqModel: "",
+            ollamaModel: "qwen3:8b",
+            polisher: polisher,
+            groq: groqMock,
+            ollamaTransport: ollamaTransport
+        )
+        guard ollamaHasEffort.withLock({ $0 }), ollamaEffort.withLock({ $0 }) == "none" else {
+            fatalError("Ollama cleanup must send reasoning_effort=none for qwen3:8b")
+        }
+
+        _ = await TranscriptAIService.polishLongTranscript(
+            "hello world",
+            provider: .ollama,
+            s1Settings: .default,
+            groqAPIKey: "",
+            groqModel: "",
+            ollamaModel: "llama3.2",
+            polisher: polisher,
+            groq: groqMock,
+            ollamaTransport: ollamaTransport
+        )
+        guard !ollamaHasEffort.withLock({ $0 }) else {
+            fatalError("Ollama cleanup must omit reasoning_effort for non-thinking llama3.2")
         }
 
         print("VAD, Diarization Clustering & Sectioned Notes tests passed")
