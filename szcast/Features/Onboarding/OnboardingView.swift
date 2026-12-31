@@ -1,3 +1,4 @@
+import AVFoundation
 import AppKit
 import Combine
 import SwiftUI
@@ -11,9 +12,18 @@ struct OnboardingView: View {
     @Environment(HotKeyManager.self) private var hotKeys
 
     @State private var accessibilityTrusted = Permissions.isAccessibilityTrusted()
+    @State private var microphoneAccess = Permissions.microphoneAccess()
+    @State private var fullDiskAccess = Permissions.hasFullDiskAccess()
+    @State private var isRefreshingPermissions = false
     private let refreshTimer = Timer.publish(every: 1, tolerance: 0.25, on: .main, in: .common).autoconnect()
 
-    private static let lastStep = 3
+    private static let lastStep = 4
+    private static let permissionsStep = 1
+    private static let dictationStep = 2
+    private static let raycastStepIndex = 3
+    private static let modelChoices = DictationModel.allCases.sorted {
+        $0.approximateInstalledMegabytes < $1.approximateInstalledMegabytes
+    }
     static let width: CGFloat = 520
     /// Only until the first layout measures the real one, which is what the window then takes.
     static let initialSize = CGSize(width: width, height: 352)
@@ -47,10 +57,13 @@ struct OnboardingView: View {
         .shortcutRecorderPopoverHost()
         .tint(Theme.Colors.settingsAccent)
         .animation(.easeInOut(duration: 0.2), value: step)
-        .onAppear { accessibilityTrusted = Permissions.isAccessibilityTrusted() }
+        .onAppear { refreshPermissions() }
+        .onChange(of: step) { _, newStep in
+            if newStep == Self.permissionsStep { refreshPermissions() }
+        }
         .onReceive(refreshTimer) { _ in
-            let trusted = Permissions.isAccessibilityTrusted()
-            if trusted != accessibilityTrusted { accessibilityTrusted = trusted }
+            guard step == Self.permissionsStep else { return }
+            refreshPermissions()
         }
     }
 
@@ -77,20 +90,23 @@ struct OnboardingView: View {
             Image(nsImage: Self.appIcon)
                 .resizable()
                 .frame(width: 60, height: 60)
+                .accessibilityHidden(true)
         } else {
             Image(systemName: heroSymbol)
                 .font(.system(size: 30, weight: .semibold))
                 .foregroundStyle(heroTint)
                 .frame(width: 60, height: 60)
                 .background(Circle().fill(heroTint.opacity(0.14)))
+                .accessibilityHidden(true)
         }
     }
 
     private var title: String {
         switch step {
         case 0: String(localized: "Welcome to szcast")
-        case 1: String(localized: "Enable Pasting")
-        case 2: String(localized: "Import from Raycast")
+        case Self.permissionsStep: String(localized: "Permissions")
+        case Self.dictationStep: String(localized: "Choose a dictation model")
+        case Self.raycastStepIndex: String(localized: "Import from Raycast")
         default: String(localized: "You're all set")
         }
     }
@@ -98,24 +114,30 @@ struct OnboardingView: View {
     private var subtitle: Text {
         switch step {
         case 0: Text("Set a shortcut to summon the launcher from anywhere.")
-        case 1: Text("Let szcast paste items back into the app you were using.")
-        case 2: Text("Bring your shortcuts, favorites, and clipboard history along.")
+        case Self.permissionsStep:
+            Text("Grant only what you need — macOS asks for these so szcast can paste, listen, or search.")
+        case Self.dictationStep:
+            Text("Pick the local speech model that fits your Mac. Nothing downloads during setup.")
+        case Self.raycastStepIndex:
+            Text("Bring your shortcuts, favorites, and clipboard history along.")
         default: readyMessage
         }
     }
 
     private var heroSymbol: String {
         switch step {
-        case 1: "accessibility"
-        case 2: "wand.and.stars"
+        case Self.permissionsStep: "lock.shield"
+        case Self.dictationStep: "waveform"
+        case Self.raycastStepIndex: "wand.and.stars"
         default: "checkmark"
         }
     }
 
     private var heroTint: Color {
         switch step {
-        case 1: .blue
-        case 2: .orange
+        case Self.permissionsStep: .blue
+        case Self.dictationStep: .pink
+        case Self.raycastStepIndex: .orange
         default: .green
         }
     }
@@ -133,8 +155,9 @@ struct OnboardingView: View {
     private var stepContent: some View {
         switch step {
         case 0: shortcutStep
-        case 1: accessibilityStep
-        case 2: raycastStep
+        case Self.permissionsStep: permissionsStep
+        case Self.dictationStep: dictationModelStep
+        case Self.raycastStepIndex: raycastStep
         default: doneStep
         }
     }
@@ -145,7 +168,7 @@ struct OnboardingView: View {
             OnboardingCard {
                 OnboardingRow(
                     title: String(localized: "onboarding-open-launcher", defaultValue: "App Launcher"),
-                    subtitle: String(localized: "Press this shortcut to open szcast."),
+                    subtitle: String(localized: "No default shortcut is set — record one to open szcast."),
                     systemImage: "magnifyingglass", tint: .blue
                 ) {
                     ShortcutRecorder(action: .togglePalette)
@@ -160,25 +183,174 @@ struct OnboardingView: View {
                         .labelsHidden().toggleStyle(.switch).controlSize(.small)
                         .accessibilityLabel(String(localized: "Launch at login"))
                 }
+                OnboardingDivider()
+                OnboardingRow(
+                    title: String(localized: "Share daily usage count"),
+                    subtitle: String(
+                        localized: """
+                            Sends a random installation ID and app version once per active day. \
+                            No vault or activity details.
+                            """
+                    ),
+                    systemImage: "chart.bar", tint: .secondary
+                ) {
+                    Toggle("", isOn: $settings.usageCountEnabled)
+                        .labelsHidden().toggleStyle(.switch).controlSize(.small)
+                        .accessibilityLabel(String(localized: "Share daily usage count"))
+                }
             }
             caption(String(localized: "You can change these anytime in Settings."))
         }
     }
 
-    private var accessibilityStep: some View {
+    private var permissionsStep: some View {
         VStack(alignment: .leading, spacing: Theme.Spacing.md) {
             OnboardingCard {
-                OnboardingRow(
-                    title: String(localized: "Accessibility"),
-                    subtitle: String(
-                        localized: "Allows pasting clipboard items and expanded snippets into active apps."),
-                    systemImage: "accessibility", tint: .blue
-                ) {
-                    statusBadge
+                accessibilityPermissionRow
+                OnboardingDivider()
+                microphonePermissionRow
+                OnboardingDivider()
+                fullDiskAccessPermissionRow
+            }
+            caption(String(localized: "Every permission is optional — you can change them anytime in Settings › Permissions."))
+        }
+    }
+
+    private var accessibilityPermissionRow: some View {
+        OnboardingRow(
+            title: PrivacySettings.current.appControl.resolved(),
+            subtitle: String(
+                localized: "Allows pasting clipboard items, expanded snippets, and dictation into active apps."
+            ),
+            systemImage: "accessibility", tint: .blue
+        ) {
+            permissionControl(
+                statusText: accessibilityTrusted ? String(localized: "Granted") : String(localized: "Not granted"),
+                style: accessibilityTrusted ? .greenSoft : .amberSoft,
+                buttonTitle: accessibilityTrusted ? String(localized: "Open…") : String(localized: "Grant Access…"),
+                action: { Permissions.openAccessibilitySettings() }
+            )
+        }
+    }
+
+    private var microphonePermissionRow: some View {
+        let isGranted = microphoneAccess == .authorized
+        let needsPrompt = microphoneAccess == .notDetermined
+        let statusText: String =
+            isGranted
+            ? String(localized: "Granted")
+            : (needsPrompt ? String(localized: "Not asked yet") : String(localized: "Not granted"))
+        let style: DashboardStatusBadge.Style = isGranted ? .greenSoft : (needsPrompt ? .neutral : .amberSoft)
+        return OnboardingRow(
+            title: String(localized: "Microphone"),
+            subtitle: String(
+                localized: """
+                    Optional — records speech locally for dictation and meetings. \
+                    Audio stays on your Mac unless you choose a cloud provider.
+                    """
+            ),
+            systemImage: "mic.fill", tint: .pink
+        ) {
+            permissionControl(
+                statusText: statusText,
+                style: style,
+                buttonTitle: needsPrompt ? String(localized: "Grant Access…") : String(localized: "Open…"),
+                action: requestOrOpenMicrophone
+            )
+        }
+    }
+
+    private var fullDiskAccessPermissionRow: some View {
+        OnboardingRow(
+            title: String(localized: "Full Disk Access"),
+            subtitle: String(
+                localized: """
+                    Optional — only needed for whole-disk File Search and protected folders in Uninstall. \
+                    Skip for now if you don't need them.
+                    """
+            ),
+            systemImage: "internaldrive.fill", tint: .secondary
+        ) {
+            permissionControl(
+                statusText: fullDiskAccess ? String(localized: "Granted") : String(localized: "Not granted"),
+                style: fullDiskAccess ? .greenSoft : .amberSoft,
+                buttonTitle: String(localized: "Open…"),
+                action: { Permissions.openFullDiskAccessSettings() }
+            )
+        }
+    }
+
+    private var dictationModelStep: some View {
+        let recommended = DictationModel.recommended(forLanguage: nil)
+        let isCloudActive = settings.dictationTranscriptionProvider == .cloud
+        return VStack(alignment: .leading, spacing: Theme.Spacing.md) {
+            if isCloudActive {
+                caption(
+                    String(
+                        localized: """
+                            Cloud transcription is active. Select a model to switch to local dictation, \
+                            or continue to keep it.
+                            """
+                    )
+                )
+            }
+            OnboardingCard {
+                ForEach(Array(Self.modelChoices.enumerated()), id: \.element.id) { index, choice in
+                    if index > 0 { OnboardingDivider() }
+                    modelChoiceRow(
+                        choice,
+                        isSelected: !isCloudActive && settings.dictationModel == choice,
+                        isRecommended: choice == recommended
+                    )
                 }
             }
-            caption(String(localized: "Optional — you can enable this later in Settings › Permissions."))
+            caption(
+                String(
+                    localized: """
+                        No download starts now. Download locally later — or switch to cloud \
+                        with your own API key — in Settings › Dictation.
+                        """
+                )
+            )
         }
+    }
+
+    private func modelChoiceRow(_ choice: DictationModel, isSelected: Bool, isRecommended: Bool) -> some View {
+        Button {
+            settings.dictationTranscriptionProvider = .local
+            settings.dictationModel = choice
+        } label: {
+            HStack(spacing: Theme.Spacing.lg) {
+                Image(systemName: isSelected ? "checkmark.circle.fill" : "circle")
+                    .font(.system(size: 14, weight: .semibold))
+                    .foregroundStyle(isSelected ? Theme.Colors.settingsAccent : Color.secondary)
+                    .frame(width: Theme.Size.settingsRowIcon)
+                    .accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: Theme.Spacing.xs / 2) {
+                    HStack(spacing: Theme.Spacing.sm) {
+                        Text(choice.title)
+                            .font(.body.weight(isSelected ? .semibold : .regular))
+                            .foregroundStyle(.primary)
+                        if isRecommended {
+                            DashboardStatusBadge(text: String(localized: "Recommended"), style: .rauschSoft)
+                        }
+                    }
+                    Text(Self.modelDetail(for: choice))
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                Spacer(minLength: 0)
+            }
+            .padding(.horizontal, Theme.Spacing.xl)
+            .padding(.vertical, Theme.Spacing.md + 2)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(isSelected ? Theme.Colors.settingsAccent.opacity(0.08) : Color.clear)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(isSelected ? .isSelected : [])
     }
 
     private var raycastStep: some View {
@@ -229,6 +401,8 @@ struct OnboardingView: View {
                         .frame(width: 7, height: 7)
                 }
             }
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(String(localized: "Step \(step + 1) of \(Self.lastStep + 1)"))
             HStack {
                 if step > 0 {
                     Button {
@@ -245,9 +419,8 @@ struct OnboardingView: View {
                         .buttonStyle(.plain)
                         .foregroundStyle(.secondary)
                 }
-                if step == 2 && model.importing {
-                    Button {
-                    } label: {
+                if step == Self.raycastStepIndex && model.importing {
+                    Button(action: primaryAction) {
                         HStack(spacing: Theme.Spacing.sm) {
                             ProgressView().controlSize(.small)
                             Text("Importing…")
@@ -256,6 +429,7 @@ struct OnboardingView: View {
                     .buttonStyle(.borderedProminent)
                     .controlSize(.large)
                     .disabled(true)
+                    .accessibilityLabel(String(localized: "Importing…"))
                 } else {
                     Button(primaryTitle, action: primaryAction)
                         .buttonStyle(.borderedProminent)
@@ -268,14 +442,12 @@ struct OnboardingView: View {
     }
 
     private var showsSkip: Bool {
-        (step == 1 && !accessibilityTrusted) || (step == 2 && !model.didImport)
+        step == Self.raycastStepIndex && !model.didImport
     }
 
     private var primaryTitle: String {
         switch step {
-        case 0: String(localized: "Continue")
-        case 1: if accessibilityTrusted { String(localized: "Continue") } else { String(localized: "Grant Access") }
-        case 2:
+        case Self.raycastStepIndex:
             if model.didImport {
                 String(localized: "Continue")
             } else if model.importing {
@@ -283,19 +455,20 @@ struct OnboardingView: View {
             } else {
                 String(localized: "Import")
             }
-        default: String(localized: "Get Started")
+        case Self.lastStep:
+            String(localized: "Get Started")
+        default:
+            String(localized: "Continue")
         }
     }
 
     private var primaryDisabled: Bool {
-        step == 2 && !model.didImport && !model.canImport
+        step == Self.raycastStepIndex && !model.didImport && !model.canImport
     }
 
     private func primaryAction() {
         switch step {
-        case 1 where !accessibilityTrusted:
-            Permissions.openAccessibilitySettings()
-        case 2 where !model.didImport:
+        case Self.raycastStepIndex where !model.didImport:
             model.run(core: core)
         case Self.lastStep:
             core.onboardingCoordinator.finishOnboarding()
@@ -308,12 +481,68 @@ struct OnboardingView: View {
         step = min(step + 1, Self.lastStep)
     }
 
+    // MARK: - Permissions helpers
+
+    private func requestOrOpenMicrophone() {
+        if microphoneAccess == .notDetermined {
+            Task {
+                _ = await Permissions.requestMicrophoneAccess()
+                microphoneAccess = Permissions.microphoneAccess()
+            }
+        } else {
+            Permissions.openMicrophoneSettings()
+        }
+    }
+
+    private func refreshPermissions() {
+        guard !isRefreshingPermissions else { return }
+        isRefreshingPermissions = true
+        Task {
+            defer { isRefreshingPermissions = false }
+            let trusted = Permissions.isAccessibilityTrusted()
+            if trusted != accessibilityTrusted { accessibilityTrusted = trusted }
+            let mic = Permissions.microphoneAccess()
+            if mic != microphoneAccess { microphoneAccess = mic }
+            let disk = await Permissions.checkFullDiskAccessAsync()
+            if disk != fullDiskAccess { fullDiskAccess = disk }
+        }
+    }
+
+    private func permissionControl(
+        statusText: String,
+        style: DashboardStatusBadge.Style,
+        buttonTitle: String,
+        action: @escaping () -> Void
+    ) -> some View {
+        VStack(alignment: .trailing, spacing: Theme.Spacing.xs) {
+            DashboardStatusBadge(text: statusText, style: style)
+            Button(buttonTitle, action: action)
+                .controlSize(.small)
+        }
+        .fixedSize(horizontal: true, vertical: false)
+    }
+
     // MARK: - Shared bits
+
+    private static func modelDetail(for choice: DictationModel) -> String {
+        let size = choice.approximateInstalledMegabytes
+        switch choice {
+        case .ctcSmall:
+            return String(localized: "English only · Fastest, smallest download (~\(size) MB).")
+        case .redux:
+            return String(localized: "25 languages · Fast and lightweight (~\(size) MB).")
+        case .ultra:
+            return String(localized: "25 languages · Higher accuracy, larger download (~\(size) MB).")
+        case .qwenSmall:
+            return String(localized: "30 languages and 22 Chinese dialects · Broadest coverage, slower (~\(size) MB).")
+        }
+    }
 
     private func caption(_ text: String) -> some View {
         Text(text)
             .font(.caption)
-            .foregroundStyle(.tertiary)
+            .foregroundStyle(.secondary)
+            .fixedSize(horizontal: false, vertical: true)
             .padding(.horizontal, Theme.Spacing.xs)
     }
 
@@ -329,27 +558,13 @@ struct OnboardingView: View {
 
     private func statusLine(_ message: String, systemImage: String, tint: Color) -> some View {
         HStack(alignment: .top, spacing: Theme.Spacing.sm) {
-            Image(systemName: systemImage).foregroundStyle(tint)
+            Image(systemName: systemImage)
+                .foregroundStyle(tint)
+                .accessibilityHidden(true)
             Text(message).font(.caption).foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
         }
         .padding(.horizontal, Theme.Spacing.xs)
-    }
-
-    private var statusBadge: some View {
-        HStack(spacing: Theme.Spacing.xs + 1) {
-            Image(
-                systemName: accessibilityTrusted
-                    ? "checkmark.circle.fill" : "exclamationmark.triangle.fill")
-            Text(accessibilityTrusted ? "Granted" : "Not granted")
-        }
-        .font(.caption.weight(.semibold))
-        .foregroundStyle(accessibilityTrusted ? DashboardPalette.liveGreen : DashboardPalette.rawAmber)
-        .padding(.horizontal, Theme.Spacing.md)
-        .padding(.vertical, Theme.Spacing.xs)
-        .background(
-            Capsule().fill(
-                (accessibilityTrusted ? DashboardPalette.liveGreen : DashboardPalette.rawAmber).opacity(0.14)))
     }
 
     // Read the bundle directly: the app icon is generic until LaunchServices registers.

@@ -43,6 +43,7 @@ struct OnboardingRow<Trailing: View>: View {
                     .font(.system(size: 13, weight: .medium))
                     .foregroundStyle(tint)
                     .frame(width: Theme.Size.settingsRowIcon)
+                    .accessibilityHidden(true)
             }
             VStack(alignment: .leading, spacing: Theme.Spacing.xs / 2) {
                 Text(title)
