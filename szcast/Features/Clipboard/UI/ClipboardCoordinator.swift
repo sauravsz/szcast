@@ -1,4 +1,7 @@
 import AppKit
+#if canImport(SzcastURLCore)
+import SzcastURLCore
+#endif
 
 @MainActor
 final class ClipboardCoordinator {

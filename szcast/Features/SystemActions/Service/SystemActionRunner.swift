@@ -2,6 +2,9 @@ import AppKit
 import CoreAudio
 import Darwin
 import Synchronization
+#if canImport(SzcastURLCore)
+import SzcastURLCore
+#endif
 
 enum SystemActionFeedback: Sendable {
     case message(String, isNoOp: Bool = false)

@@ -1,4 +1,7 @@
 import SwiftUI
+#if canImport(SzcastURLCore)
+import SzcastURLCore
+#endif
 
 struct ClipboardScreen: PaletteScreen {
     let store: ClipboardStore
