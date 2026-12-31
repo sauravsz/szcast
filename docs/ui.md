@@ -940,6 +940,116 @@ gets free: it must be gated on `PaletteState.isComposing` as well as an empty qu
 an IME's marked text. See
 [features/palette.md](features/palette.md#the-placeholder-is-szcasts-not-the-fields).
 
+## Curated theme presets & appearance policy
+
+Source: `szcast/DesignSystem/PaletteThemePreset.swift`, `szcast/DesignSystem/Theme.swift`.
+
+Six curated presets are defined in `PaletteThemePreset`:
+
+| Case | Display Title | Surface Character | `forcesDark` |
+| --- | --- | --- | --- |
+| `.szcastDark` (`szcast-dark`) | `szcast Dark` | Default balanced neutral dark chrome | `false` |
+| `.oledBlack` (`oled-black`) | `OLED Black` | Pitch-black background for OLED contrast | `false` |
+| `.nordicSlate` (`nordic-slate`) | `Nordic Slate` | Cool deep slate blue with frosty accents | `false` |
+| `.warmEspresso` (`warm-espresso`) | `Warm Espresso` | Warm earthy charcoal with amber highlights | `false` |
+| `.studioDark` (`studio-dark`) | `Studio Dark` | Slate-graphite chrome locked dark | `true` |
+| `.funUs` (`fun-us`) | `fun us` | Inspired theme with root border overlay | `false` |
+
+- `ThemeTokens` (cached per preset, injected via `@Entry var themeTokens`) carries the immutable adaptive `canvas`, `surfaceCard`, `surfaceSoft`, `surfaceStrong`, `hairline*`, `accent*`, `onAccent`, `switchTint`, `ink`, `body`, `muted*`, `selectedSegment*`, and matte-dark `labStage` tokens.
+- `DashboardPalette` projects `Theme.activePreset` onto Settings, dialogs, and cards; `rausch` retains its token name for compatibility across Settings views and resolves to the active preset accent.
+- `ThemeAppearancePolicy` resolves window appearance (`preset.forcesDark ? .darkAqua : nil`) and SwiftUI `ColorScheme?`. Any AppKit window or panel that must follow forced-dark presets conforms to `ThemeAppearancePanel` and calls `applyThemeAppearance(_:)`.
+- Custom Settings typography flows through `DashboardFonts`, `@Entry var settingsFontFamily`, `Theme.settingsFontFamily`, and `BundledFontPickerOptions` (`System Default` first, then bundled fonts from `BundledFontCatalog`).
+
+---
+
+## Component usage matrix
+
+Reuse the existing primitive before writing a custom container or button. All paths below live under `szcast/DesignSystem/`.
+
+| Need | Use | Source |
+| --- | --- | --- |
+| Settings page shell | `DashboardSettingsPage` (`DashboardLabeledContentStyle` + `.settingsScrollTarget`) | `DashboardSettingsPrimitives.swift` |
+| Page header / section card / divider | `DashboardPageHeader`, `DashboardSettingsCard`, `DashboardDivider` | `DashboardSettingsPrimitives.swift` |
+| Feature master switch + launcher toggle | `DashboardFeatureSwitchCard` | `DashboardSettingsPrimitives.swift` |
+| Pane-owned launcher command list | `FeatureCommandsCard` | `DashboardSettingsPrimitives.swift` |
+| Settings buttons (`primary`/`secondary`/`ink`/`destructive`/`tertiaryLink`) | `DashboardActionButtonStyle` (`.brandPrimary`, `.brandSecondary`, `.brandInk`, `.brandDestructive`, `.brandTertiaryLink`) | `DashboardSettingsPrimitives.swift` |
+| Interactive cards, bento stats, underline tabs, status pills | `SettingsInteractiveCard`, `DashboardBentoStatCard`, `DashboardUnderlineTab`, `DashboardStatusBadge`, `DashboardCircleIconButton` | `DashboardControls.swift` |
+| Custom trailing row control (e.g., `ShortcutRecorder`) | `SettingsRow`, `SettingsTabIcon`, `SettingsFeatureToggleLabel`, `SettingsFilterField` | `SettingsComponents.swift` |
+| Secret input with reveal eye & focus callback | `RevealableSecureField` + `.dashboardTextInput(isFocused:compact:)` | `RevealableSecureField.swift`, `DashboardSettingsPrimitives.swift` |
+| Non-shifting segmented control in panels | `SteadySegmentedPicker` | `SteadySegmentedPicker.swift` |
+| Three-column vault/list/inspector shell | `VaultColumns`, `VaultEmptyState`, `VaultFilterRow` | `VaultPresentation.swift` |
+| Modal / dialog / Settings editor action buttons | `ModalActionButtonStyle` (`.primary`, `.destructive`, `.standard`, `.cancel`) | `ModalActionButtonStyle.swift` |
+| Borderless palette/Notes bar controls | `BarButton` | `BarButton.swift` |
+| In-window action / filter menus | `PopoverMenu` + `PopoverMenuRow` | `PopoverMenu.swift` |
+| Native launcher form fields & textareas | `FormRow`, `FormFieldChrome`, `FormTextInput`, `FormTextArea` | `FormRow.swift`, `FormFieldChrome.swift`, `FormTextInput.swift`, `FormTextArea.swift` |
+| Glyphs (SF Symbol + bundled asset fallback) | `SymbolImage` (never raw `Image(systemName:)`) | `SymbolImage.swift` |
+| Shortcut chips & dual-surface hover labels | `KeyCapChip`, `.tooltip(...)` / `.adaptiveHelp(...)` | `KeyCapChip.swift`, `Tooltip.swift` |
+| Floating glass vs. panel blur | `.glassSurface(in:tint:interactive:opaqueFill:)` / `.frosted(in:)`, `GlassEffectView` | `Theme.swift`, `GlassEffectView.swift` |
+| Scroll edge treatment & custom bar | `.edgeDissolve()` (palette), `.overflowFade()` (Settings/Notes/popups), `.thinScrollbar()` | `Scrolling/EdgeDissolve.swift`, `Scrolling/OverflowFade.swift`, `Scrolling/ThinScrollbar.swift` |
+
+---
+
+## Motion and reduced-motion spec
+
+Source: `szcast/DesignSystem/Interaction/Motion.swift`, `AnimatedPanel.swift`, `PanelTransition.swift`, `Theme.swift`, `DashboardControls.swift`.
+
+- **One global gate:** `Motion.isEnabled` evaluates `animationsEnabled && !systemReduceMotion`. `motionScope()` checks `!state.animationsEnabled || state.systemReduceMotion || reduceMotion` (including SwiftUI's `@Environment(\.accessibilityReduceMotion)`).
+- When disabled, `motionScope()` applies `.symbolEffectsRemoved(true)`, clears `transaction.animation`, and sets `transaction.disablesAnimations = true` so descendant `.animation(_:value:)` modifiers cannot sneak animations back in.
+- AppKit surfaces call `followMotion()` (`AnimatedPanel`) and pass durations through `Motion.duration(_:)`, returning `0` while motion is off.
+- Key tokenized timings (`Theme.Duration`, `Theme.RoomMotion`, `Theme.CompactBarMotion`, `Theme.MenuMotion`, `DashboardCardMotion`):
+  - Borderless panel enter / exit: `enter = 0.18s`, `exit = 0.12s`
+  - Dialog enter / exit: `dialogEnter = 0.12s`, `dialogExit = 0.10s`
+  - Hover / chat footer: `hover = 0.12s`, `chatFooter = 0.12s`
+  - Tooltip delay / fade: `tooltipDelay = 0.4s`, `tooltip = 0.15s`
+  - HUD dwells: `volumeHUD = 1.6s`, `messageHUD = 2.4s`, `copyFeedback = 1.2s`
+  - Settings reveal / flash: `settingsReveal = 0.28s`, `settingsFlash = 2.0s`, `settingsFlashOut = 0.6s`
+  - Menu chevron: `0.34s` curve `(0.16, 1, 0.3, 1)` (`MenuMotion.chevronAnimation`)
+  - Room glide: `0.32s` curve `(0.2, 0, 0, 1)` (`RoomMotion.glide`)
+  - Dashboard cards: `pop` spring `(response: 0.22, dampingFraction: 0.80)`, `gentle` ease-out `0.16s`
+  - Compact bar: `revealDelay = 0.12s`, `stagger = 0.055s`, `glyphDelay = 0.24s`, `glyphFade = 0.16s`, `glyphBlur = 4`, `settle = 0.9s`
+- `PanelTransition` guards fade completions with `fadeGeneration` and supports `cancelFade()` and `OrderOutCompletion` (bounded at 1s).
+
+---
+
+## Keyboard navigation standards
+
+Source: `szcast/DesignSystem/Interaction/KeyboardFocus.swift`, `FocusRelease.swift`, `szcast/DesignSystem/Scrolling/ScrollIntent.swift`, `SelectionReveal.swift`.
+
+- **Palette shell:** `↑`/`↓` and `⌃N`/`⌃P` move selection; `ScrollIntent` (`.top`, `.center`, `.follow`) scrolls only on keyboard nav or reset and releases once the selected row sits inside the visible band. `Tab` toggles launcher/clipboard; bare `⌫` on an empty query backs out like `Escape`; `⌘esc` resets to root search (`CommandEscapeTap`); `⌘K` opens Actions (`PaletteShortcutRouter`).
+- **Compact bar:** `←`/`→` (and `⌃F`/`⌃B`) step between Search and visible shortcuts without wrapping; `↓` expands Search or opens the selected shortcut; `Return` opens only a selected shortcut; typing or pasting starts Search.
+- **Popover menus:** `↑`/`↓` walk rows while typing filters the menu's native search field without mutating the palette query; `Return` activates; `Escape` clears a non-empty filter before closing the menu.
+- **Dialogs & Settings editors:** `DialogPanel.sendEvent` handles `↵` (primary; `⌘↵` when multi-line accessory accepts line breaks) and `Escape` (cancel), ignoring `↵` while an IME commits marked text. Arrow keys claim the volume slider only when `DialogAccessory.claimsArrowKeys` is true.
+- **Native launcher forms & Settings panes:** Forms save with `⌘↵` and cycle fields with `Tab`/`Shift-Tab`. Settings sidebar focuses search with `⌘F` and clears with `Escape`. Non-editable transport/preview regions conform to `KeyboardFocusRefusing`, and panes with free-floating inputs apply `.releasesFocusOnOutsideClick()`.
+
+---
+
+## Accessibility checklist
+
+Verify these on every new view, pane, or custom control:
+
+- **VoiceOver labels & traits:** Every custom button, row, icon-only control, keycap chip, and footer pill sets an explicit `.accessibilityLabel` (and traits/values where non-standard). Repeating hover-only row actions are exposed as `.accessibilityAction`s with the item name and hidden from duplicate focus traversal (as in the Notes switcher).
+- **Reduce Motion:** Hosted roots apply `.motionScope()`, `AnimatedPanel` calls `followMotion()`, and AppKit animation groups route durations through `Motion.duration(_:)`. Verify animations snap cleanly with both **Show animations** off and macOS Reduce Motion on.
+- **Reduce Transparency:** Floating surfaces use `glassSurface(...)` or `GlassEffectView`, which fall back to `Theme.Colors.panelOpaqueBackground` with a border stroke (`1.5pt` on `glassSurface`, `0.75pt` on `GlassEffectView`) when `accessibilityReduceTransparency` is enabled.
+- **Increase Contrast:** When `colorSchemeContrast == .increased`, `glassSurface(...)` adds `tokens.hairlineHover` strokes (`2.0pt` on glass, `3.0pt` with Reduce Transparency), `GlassEffectView` adds `1.0pt` (`1.5pt` with Reduce Transparency), and `dashboardSurfaceCard` / `cardElevation` thicken strokes to `1.5–2.0pt`.
+- **Keyboard-only operation:** Every primary flow, menu, confirmation, and dismissal works without a pointer, and focus moves predictably after open, close, and `Escape`.
+- **Tooltips & non-activating surfaces:** Dual-surface controls use `.adaptiveHelp(...)` so inactive panels render szcast's `.tooltip(...)` rather than silent AppKit `.help()` tooltips.
+- **No color-only meaning:** Status dots, destructive rows, and warnings pair tint with distinct glyphs or labels.
+
+---
+
+## New-feature UI acceptance criteria
+
+Before merging any new UI screen, Settings pane, or shared component:
+
+1. Uses `Theme` / `ThemeTokens` / `DashboardPalette` tokens and `@Environment(\.metrics)` on scaled surfaces — no hardcoded grays, bare `Color.white.opacity(...)`, or magic spacings.
+2. Uses `SymbolImage` for glyphs, `DashboardSettingsPage` / `DashboardSettingsCard` for Settings panes, `PopoverMenu` for in-window menus, and `DialogController` / `MessageHUDController` outside Settings (never `NSAlert`).
+3. Registers any new Settings pane/section/row in `SettingsAnchor.swift` and `SettingsSearchCatalog.swift` (verified by `node Scripts/check-settings-search.js`).
+4. Localizes user-facing literals and updates `szcast/Resources/Localizable.xcstrings` across all shipped languages (verified by `node Scripts/check-localizations.js`).
+5. Passes the keyboard navigation and accessibility checklist above in both Dark and Light appearances over a bright desktop wallpaper, plus Reduce Motion and Reduce Transparency checks.
+6. Builds cleanly in Debug (`CODE_SIGNING_ALLOWED=NO`) with zero new warnings and passes `./Scripts/lint.sh` and `./Scripts/check-quality-budgets.sh`.
+
+---
+
 ## Rules for agents working on the UI
 
 - **Restyle from rendered screenshots, not guessed values.** Compare rendered screenshots over a light desktop. There's no screen-recording from the shell here — verify AppKit rendering with a `swiftc` harness that prints layer state, and let the user do visual sign-off.

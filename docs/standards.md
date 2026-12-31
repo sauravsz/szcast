@@ -238,6 +238,8 @@ comment is written buys a second edit; these are cheap to get right on the first
 Every custom control carries a label and the traits that describe it. The palette is an entirely custom
 control surface, so nothing comes for free — a row, a keycap chip, a footer pill and a dialog button all
 need saying explicitly. Adding it as the view is written costs a line; retrofitting it costs a rewrite.
+For the full theme-preset, component-usage, motion/reduced-motion, keyboard navigation, accessibility,
+and new-feature UI acceptance checklists, see [ui.md](ui.md#curated-theme-presets--appearance-policy).
 
 ## Localization
 
@@ -281,7 +283,7 @@ names, emoji keywords — reads macOS's own list through `SystemLanguages.prefer
 
 ## What is actually checked
 
-Everything above is guidance. The mechanical bar — the harnesses, the purity grep, lint and a
-clean build — is one list, in [testing.md](testing.md#definition-of-done), so that it cannot drift by
-being written down twice. Anything not on it is a judgement call: make it, and say why in the PR if it
-is not obvious.
+Everything above is guidance. The mechanical bar — the harnesses, the purity grep, lint, quality
+budgets (`./Scripts/check-quality-budgets.sh`) and a clean build — is one list, in
+[testing.md](testing.md#definition-of-done), so that it cannot drift by being written down twice.
+Anything not on it is a judgement call: make it, and say why in the PR if it is not obvious.
