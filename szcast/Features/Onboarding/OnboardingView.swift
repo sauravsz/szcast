@@ -17,10 +17,11 @@ struct OnboardingView: View {
     @State private var isRefreshingPermissions = false
     private let refreshTimer = Timer.publish(every: 1, tolerance: 0.25, on: .main, in: .common).autoconnect()
 
-    private static let lastStep = 4
+    private static let lastStep = 5
     private static let permissionsStep = 1
     private static let dictationStep = 2
     private static let raycastStepIndex = 3
+    private static let completionStepIndex = 4
     private static let modelChoices = DictationModel.allCases.sorted {
         $0.approximateInstalledMegabytes < $1.approximateInstalledMegabytes
     }
@@ -59,10 +60,10 @@ struct OnboardingView: View {
         .animation(.easeInOut(duration: 0.2), value: step)
         .onAppear { refreshPermissions() }
         .onChange(of: step) { _, newStep in
-            if newStep == Self.permissionsStep { refreshPermissions() }
+            if newStep == Self.permissionsStep || newStep == Self.completionStepIndex { refreshPermissions() }
         }
         .onReceive(refreshTimer) { _ in
-            guard step == Self.permissionsStep else { return }
+            guard step == Self.permissionsStep || step == Self.completionStepIndex else { return }
             refreshPermissions()
         }
     }
@@ -107,6 +108,7 @@ struct OnboardingView: View {
         case Self.permissionsStep: String(localized: "Permissions")
         case Self.dictationStep: String(localized: "Choose a dictation model")
         case Self.raycastStepIndex: String(localized: "Import from Raycast")
+        case Self.completionStepIndex: String(localized: "Try quick completion")
         default: String(localized: "You're all set")
         }
     }
@@ -120,6 +122,8 @@ struct OnboardingView: View {
             Text("Pick the local speech model that fits your Mac. Nothing downloads during setup.")
         case Self.raycastStepIndex:
             Text("Bring your shortcuts, favorites, and clipboard history along.")
+        case Self.completionStepIndex:
+            Text("Type ;; in any app to search snippets, files, Git refs, or paths. It stays off until you turn it on.")
         default: readyMessage
         }
     }
@@ -129,6 +133,7 @@ struct OnboardingView: View {
         case Self.permissionsStep: "lock.shield"
         case Self.dictationStep: "waveform"
         case Self.raycastStepIndex: "wand.and.stars"
+        case Self.completionStepIndex: "text.append"
         default: "checkmark"
         }
     }
@@ -138,6 +143,7 @@ struct OnboardingView: View {
         case Self.permissionsStep: .blue
         case Self.dictationStep: .pink
         case Self.raycastStepIndex: .orange
+        case Self.completionStepIndex: .indigo
         default: .green
         }
     }
@@ -158,6 +164,11 @@ struct OnboardingView: View {
         case Self.permissionsStep: permissionsStep
         case Self.dictationStep: dictationModelStep
         case Self.raycastStepIndex: raycastStep
+        case Self.completionStepIndex:
+            CompletionOnboardingCard(
+                accessibilityTrusted: accessibilityTrusted,
+                onOpenAccessibility: { Permissions.openAccessibilitySettings() }
+            )
         default: doneStep
         }
     }
