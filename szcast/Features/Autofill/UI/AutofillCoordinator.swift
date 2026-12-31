@@ -160,8 +160,7 @@ final class AutofillCoordinator {
             core.showMessage(String(localized: "No matching login URI for \(target.destination.label)."), tone: .danger)
             return
         }
-        fill(provider: .bitwarden, target: target.target, app: target.app, expectedName: name) {
-            [weak self] in
+        fill(provider: .bitwarden, target: target.target, app: target.app, expectedName: name) { [weak self] in
             guard let self,
                   let item = core.bitwardenService.authorizedLogin(
                     id: id, revision: revision, generation: generation, destination: target.destination)
@@ -177,8 +176,7 @@ final class AutofillCoordinator {
             core.showMessage(String(localized: "No matching login URI for \(target.destination.label)."), tone: .danger)
             return
         }
-        fill(provider: .keesz, target: target.target, app: target.app, expectedName: name) {
-            [weak self] in
+        fill(provider: .keesz, target: target.target, app: target.app, expectedName: name) { [weak self] in
             guard let self,
                   let entry = core.keeSZService.authorizedEntry(
                     id: id, modified: modified, generation: generation, destination: target.destination)
@@ -399,7 +397,12 @@ struct AutofillSettingsView: View {
                     Text("Type to search all logins.")
                     Text("Return fills a matching login or opens another login for review.")
                     Text("Save the exact HTTPS site or macosapp://bundle.id on the login.")
-                    Text("If a 2FA code is available, Autofill copies it to the clipboard and clears it after 30 seconds unless you copy something else.")
+                    Text(
+                        """
+                        If a 2FA code is available, Autofill copies it to the clipboard and clears it \
+                        after 30 seconds unless you copy something else.
+                        """
+                    )
                 }
                 .dashboardFont(size: settings.settingsRowSubtitleFontSize)
                 .foregroundStyle(DashboardPalette.muted)
