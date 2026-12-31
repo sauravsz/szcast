@@ -69,12 +69,16 @@ targets:
           - Features/FileSearch/Helper
           - Resources/EmojiKeywords
           - Resources/Fonts
+          - Resources/Packs
       # A folder reference keeps the packs in their own directory, which `EmojiIndex` lists.
       - path: Szcast/Resources/EmojiKeywords
         type: folder
       # A folder reference keeps the typefaces in `Fonts/`, the path `BundledFontCatalog` and
       # ATSApplicationFontsPath both read; a plain group flattens them into Resources/.
       - path: Szcast/Resources/Fonts
+        type: folder
+      # A folder reference keeps the vocabulary packs in `Packs/`, matching `DictationDictionaryStore`.
+      - path: Szcast/Resources/Packs
         type: folder
       # The MIT mark's licence asks the notice to travel with the binary, not just the repo.
       - path: NOTICE.md
@@ -238,7 +242,6 @@ targets:
       - Szcast/Features/Dictation/Helper/DictationTokenizer.swift
       - Szcast/Features/Dictation/Helper/ParakeetRecognizer.swift
       - Szcast/Features/Dictation/Helper/QwenRecognizer.swift
-      - Szcast/Features/Dictation/Helper/NemotronRecognizer.swift
       - Szcast/Features/Dictation/Helper/SileroVADProcessor.swift
       - Szcast/Features/Dictation/Helper/SpeakerDiarizer.swift
       - Szcast/Features/Dictation/Helper/DictationInferenceRunner.swift
