@@ -6,7 +6,7 @@ D=szcast/Features/Dictation
 sources=(
     "$D"/Model/{CustomWord,CustomWordsCSV,DictationSnippet,VocabularyPack,DictationVocabularyExtractor}.swift
     "$D"/Model/{DictationTextFormatter,DictationS1Settings,DictationIdleRelease,DictationModel}.swift
-    "$D"/Service/{DictationDictionaryStore,DictationWordRepository}.swift
+    "$D"/Service/{DictationDictionaryStore,DictationDictionaryStore+Rules,DictationDictionaryStore+Phonetic,DictationDictionaryStore+Persistence,DictationWordRepository}.swift
 )
 case "${1:-}" in
     --sources) printf '%s\n' "${sources[@]}"; exit 0 ;;

@@ -78,6 +78,9 @@ SWIFT
         "$repo/szcast/Features/Dictation/Model/VocabularyPack.swift" \
         "$repo/szcast/Features/Dictation/Model/DictationVocabularyExtractor.swift" \
         "$repo/szcast/Features/Dictation/Service/DictationDictionaryStore.swift" \
+        "$repo/szcast/Features/Dictation/Service/DictationDictionaryStore+Rules.swift" \
+        "$repo/szcast/Features/Dictation/Service/DictationDictionaryStore+Phonetic.swift" \
+        "$repo/szcast/Features/Dictation/Service/DictationDictionaryStore+Persistence.swift" \
         "$repo/szcast/Features/Dictation/Service/DictationWordRepository.swift" \
         "$repo/szcast/Features/Dictation/Helper/DictationTensor.swift" \
         "$repo/szcast/Features/Dictation/Helper/DictationMel.swift" \
@@ -124,6 +127,9 @@ if [ "${1:-}" = "--e2e" ]; then
         "$repo/szcast/Features/Dictation/Model/TimedTranscript.swift" \
         "$repo/szcast/Features/Dictation/Service/DictationWire.swift" \
         "$repo/szcast/Features/Dictation/Service/DictationDictionaryStore.swift" \
+        "$repo/szcast/Features/Dictation/Service/DictationDictionaryStore+Rules.swift" \
+        "$repo/szcast/Features/Dictation/Service/DictationDictionaryStore+Phonetic.swift" \
+        "$repo/szcast/Features/Dictation/Service/DictationDictionaryStore+Persistence.swift" \
         "$repo/szcast/Features/Dictation/Service/DictationWordRepository.swift" \
         "$repo/szcast/Features/Dictation/Service/DictationS1Polisher.swift" \
         "$repo/szcast/Features/Dictation/Service/DictationS1Downloader.swift" \

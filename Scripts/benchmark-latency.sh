@@ -11,7 +11,7 @@ sources=(
     szcast/Features/Learning/Model/*.swift szcast/Features/Learning/Service/BehaviorLearningStore.swift
     szcast/Platform/AppPaths.swift
     "$D"/Model/{CustomWord,CustomWordsCSV,DictationSnippet,VocabularyPack,DictationVocabularyExtractor}.swift
-    "$D"/Service/{DictationDictionaryStore,DictationWordRepository}.swift
+    "$D"/Service/{DictationDictionaryStore,DictationDictionaryStore+Rules,DictationDictionaryStore+Phonetic,DictationDictionaryStore+Persistence,DictationWordRepository}.swift
 )
 case "${1:-}" in
     --sources) printf '%s\n' "${sources[@]}"; exit 0 ;;

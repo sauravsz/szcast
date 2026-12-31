@@ -10,7 +10,7 @@ sources=(
     "$D"/Model/{DictationTextFormatter,DictationS1Settings,DictationIdleRelease,DictationModel}.swift
     "$D"/Model/{DictationSourcePolicy,DictationContextRanking,DictationContextGate}.swift
     "$D"/Service/{DictationContextIndex,DictationContextLookup,DictationSourceScanner}.swift
-    "$D"/Service/{DictationDictionaryStore,DictationWordRepository}.swift
+    "$D"/Service/{DictationDictionaryStore,DictationDictionaryStore+Rules,DictationDictionaryStore+Phonetic,DictationDictionaryStore+Persistence,DictationWordRepository}.swift
     Tests/DictationAccuracyCases.swift
 )
 
