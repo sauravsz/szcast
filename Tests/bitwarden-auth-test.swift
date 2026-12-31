@@ -23,8 +23,8 @@ private struct Step: Sendable {
 private final class FixtureProtocol: URLProtocol, @unchecked Sendable {
     static let queue = Mutex<[Step]>([])
 
-    override class func canInit(with request: URLRequest) -> Bool { true }
-    override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+    override static func canInit(with request: URLRequest) -> Bool { true }
+    override static func canonicalRequest(for request: URLRequest) -> URLRequest { request }
     override func stopLoading() {}
 
     override func startLoading() {
@@ -56,7 +56,10 @@ private final class FixtureProtocol: URLProtocol, @unchecked Sendable {
             }
             if url.path.hasSuffix("/connect/token") {
                 var components = URLComponents()
-                components.percentEncodedQuery = String(decoding: data, as: UTF8.self)
+                guard let query = String(bytes: data, encoding: .utf8) else {
+                    fatalError("Invalid UTF-8 query body")
+                }
+                components.percentEncodedQuery = query
                 for (key, value) in step.form {
                     precondition(components.queryItems?.contains(URLQueryItem(name: key, value: value)) == true)
                 }
@@ -165,26 +168,35 @@ struct BitwardenAuthTests {
         let token = #"{"access_token":"synthetic","expires_in":3600}"#
         let fields = ["grant_type": "password", "client_id": "desktop", "deviceType": "7",
                       "username": "demo@example.invalid"]
-        for (json, expected) in [(#"{"error_description":"New device verification required"}"#, BitwardenTwoFactorMethod.newDeviceOtp),
-                                 (#"{"TwoFactorProviders2":{"0":{},"7":{}}}"#, .authenticator),
-                                 (#"{"twoFactorProviders":["1"]}"#, .email)] {
+        for (json, expected) in [
+            (#"{"error_description":"New device verification required"}"#, BitwardenTwoFactorMethod.newDeviceOtp),
+            (#"{"TwoFactorProviders2":{"0":{},"7":{}}}"#, .authenticator),
+            (#"{"twoFactorProviders":["1"]}"#, .email)
+        ] {
             expectRequests([Step(tokenURL, 400, json, form: fields)])
             do {
-                _ = try await api.loginWithPassword(email: email, masterPasswordHash: "fixture", deviceIdentifier: "fixture", endpoints: custom)
+                _ = try await api.loginWithPassword(
+                    email: email, passwordHash: "fixture", deviceIdentifier: "fixture", endpoints: custom)
                 fatalError("Challenge ignored")
             } catch BitwardenError.twoFactorRequired(let challenge) {
                 precondition(challenge.selectedProvider == expected)
             }
         }
-        expectRequests([Step(tokenURL, 200, token, form: fields),
-                        Step(host + "/api/sync?excludeDomains=true", 200, "{}"),
-                        Step(tokenURL, 200, token, form: ["grant_type": "refresh_token", "client_id": "desktop"]),
-                        Step(tokenURL, 200, token, form: ["grant_type": "client_credentials", "client_id": "fixture", "deviceType": "7"]),
-                        Step(host + "/api/sync?excludeDomains=true", 401, "{}")])
-        let auth = try await api.loginWithPassword(email: email, masterPasswordHash: "fixture", deviceIdentifier: "fixture", endpoints: custom)
+        expectRequests([
+            Step(tokenURL, 200, token, form: fields),
+            Step(host + "/api/sync?excludeDomains=true", 200, "{}"),
+            Step(tokenURL, 200, token, form: ["grant_type": "refresh_token", "client_id": "desktop"]),
+            Step(tokenURL, 200, token, form: [
+                "grant_type": "client_credentials", "client_id": "fixture", "deviceType": "7"
+            ]),
+            Step(host + "/api/sync?excludeDomains=true", 401, "{}")
+        ])
+        let auth = try await api.loginWithPassword(
+            email: email, passwordHash: "fixture", deviceIdentifier: "fixture", endpoints: custom)
         _ = try await api.fetchSync(accessToken: auth.accessToken, endpoints: custom)
         _ = try await api.refreshAccessToken(refreshToken: "fixture", endpoints: custom)
-        _ = try await api.loginWithAPIKey(clientID: "fixture", clientSecret: "fixture", deviceIdentifier: "fixture", endpoints: custom)
+        _ = try await api.loginWithAPIKey(
+            clientID: "fixture", clientSecret: "fixture", deviceIdentifier: "fixture", endpoints: custom)
         do {
             _ = try await api.fetchSync(accessToken: auth.accessToken, endpoints: custom)
             fatalError("Expired session accepted")
@@ -198,13 +210,13 @@ struct BitwardenAuthTests {
         expectRequests([Step(tokenURL, 200, #"{"access_token":"synthetic","expires_in":0}"#, form: fields)])
         do {
             _ = try await api.loginWithPassword(
-                email: email, masterPasswordHash: "fixture", deviceIdentifier: "fixture", endpoints: custom)
+                email: email, passwordHash: "fixture", deviceIdentifier: "fixture", endpoints: custom)
             fatalError("Expired response accepted")
         } catch BitwardenError.sessionExpired {}
         expectRequests([Step(tokenURL, 400, #"{"error_description":"Two-factor token is invalid."}"#, form: fields)])
         do {
             _ = try await api.loginWithPassword(
-                email: email, masterPasswordHash: "fixture", twoFactorCode: "111111",
+                email: email, passwordHash: "fixture", twoFactorCode: "111111",
                 twoFactorProvider: .authenticator, deviceIdentifier: "fixture", endpoints: custom)
             fatalError("Invalid 2FA accepted")
         } catch BitwardenError.serverError(let message) {

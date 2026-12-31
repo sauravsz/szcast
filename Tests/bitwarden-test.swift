@@ -50,6 +50,8 @@ struct BitwardenTests {
         await testFullServiceMockFlow()
         await testAPIKeyNewDeviceAndArgonSyncFlow()
         await testPhase3SessionConflictSearchAndFolders()
+        testPassphraseGenerator()
+        await testOrgAndCollectionAssignment()
         testPrivacyAndRedactionGuards()
 
         print("BitwardenTests: \(passes) passed, \(failures) failed")
@@ -78,24 +80,24 @@ struct BitwardenTests {
     static func testCryptoAndEncStrings() {
         do {
             let pbkdf2 = BitwardenKdfConfig(kdf: 0, kdfIterations: 5_000, kdfMemory: nil, kdfParallelism: nil)
-            let mk = try BitwardenCrypto.deriveMasterKey(
+            let mk = try BitwardenCrypto.deriveAccountKey(
                 password: "CorrectHorseBatteryStaple",
                 email: "Alice@Example.com ",
                 kdf: pbkdf2)
             expect(mk.count == 32, "PBKDF2 master key is 32 bytes")
-            let mkLower = try BitwardenCrypto.deriveMasterKey(
+            let mkLower = try BitwardenCrypto.deriveAccountKey(
                 password: "CorrectHorseBatteryStaple",
                 email: "alice@example.com",
                 kdf: pbkdf2)
             expect(mk == mkLower, "Email normalization matches for KDF salt")
 
-            let stretched = try BitwardenCrypto.stretchMasterKey(mk)
-            let hash = try BitwardenCrypto.deriveMasterPasswordHash(
-                masterKey: mk, password: "CorrectHorseBatteryStaple")
+            let stretched = try BitwardenCrypto.stretchAccountKey(mk)
+            let hash = try BitwardenCrypto.derivePasswordHash(
+                accountKey: mk, password: "CorrectHorseBatteryStaple")
             expect(!hash.isEmpty, "Master password hash generated")
 
             let argon = BitwardenKdfConfig(kdf: 1, kdfIterations: 2, kdfMemory: 16, kdfParallelism: 1)
-            let argonMK = try BitwardenCrypto.deriveMasterKey(
+            let argonMK = try BitwardenCrypto.deriveAccountKey(
                 password: "CorrectHorseBatteryStaple", email: "alice@example.com", kdf: argon)
             expect(argonMK.count == 32, "Argon2id master key is 32 bytes")
 
@@ -106,7 +108,7 @@ struct BitwardenTests {
                 pair.encKey.withUnsafeBytes { Data($0) } + pair.macKey.withUnsafeBytes { Data($0) },
                 keys: stretched)
             let unwrapped = try BitwardenCrypto.unwrapSymmetricKey(
-                protectedKey: encProtected, stretchedMasterKey: stretched)
+                protectedKey: encProtected, stretchedKey: stretched)
             let unwrappedEnc = unwrapped.encKey.withUnsafeBytes { Data($0) }
             let origEnc = pair.encKey.withUnsafeBytes { Data($0) }
             expect(unwrappedEnc == origEnc, "Symmetric key wrap/unwrap round-trips")
@@ -122,7 +124,7 @@ struct BitwardenTests {
             var threwTamper = false
             do {
                 _ = try BitwardenCrypto.decryptEncString(tampered, keys: pair)
-            } catch BitwardenError.invalidMasterPassword {
+            } catch BitwardenError.invalidVaultPassword {
                 threwTamper = true
             }
             expect(threwTamper, "Tampered MAC fails verification")
@@ -206,14 +208,14 @@ struct BitwardenTests {
     static func testCodecAndVaultCache() async {
         do {
             let kdf = BitwardenKdfConfig(kdf: 0, kdfIterations: 1_000, kdfMemory: nil, kdfParallelism: nil)
-            let mk = try BitwardenCrypto.deriveMasterKey(password: "pw", email: "u@example.com", kdf: kdf)
-            let stretched = try BitwardenCrypto.stretchMasterKey(mk)
+            let mk = try BitwardenCrypto.deriveAccountKey(password: "pw", email: "u@example.com", kdf: kdf)
+            let stretched = try BitwardenCrypto.stretchAccountKey(mk)
             let userKeys = BitwardenCrypto.SymmetricKeyPair(
                 encKey: SymmetricKey(size: .bits256),
                 macKey: SymmetricKey(size: .bits256))
             let syncJSON = try buildSyntheticSyncJSON(stretched: stretched, userKeys: userKeys)
 
-            let decoded = try BitwardenCipherCodec.decodeSync(data: syncJSON, stretchedMasterKey: stretched)
+            let decoded = try BitwardenCipherCodec.decodeSync(data: syncJSON, stretchedKey: stretched)
             expect(decoded.folders.count == 1 && decoded.folders[0].name == "Work", "Folder decrypted")
             expect(decoded.items.count == 4, "All 4 item types decoded")
 
@@ -295,9 +297,9 @@ struct BitwardenTests {
 
         do {
             let kdf = BitwardenKdfConfig(kdf: 0, kdfIterations: 1_000, kdfMemory: nil, kdfParallelism: nil)
-            let mk = try BitwardenCrypto.deriveMasterKey(
+            let mk = try BitwardenCrypto.deriveAccountKey(
                 password: "MasterPassword123!", email: "alice@test.local", kdf: kdf)
-            let stretched = try BitwardenCrypto.stretchMasterKey(mk)
+            let stretched = try BitwardenCrypto.stretchAccountKey(mk)
             let userKeys = BitwardenCrypto.SymmetricKeyPair(
                 encKey: SymmetricKey(size: .bits256),
                 macKey: SymmetricKey(size: .bits256))
@@ -380,7 +382,7 @@ struct BitwardenTests {
             expect((try? connResult.get().kdfIterations) == 1_000, "testConnection parses prelogin KDF")
 
             // 1. Trigger 2FA challenge first
-            let initialUnlock = await service.unlock(masterPassword: "MasterPassword123!")
+            let initialUnlock = await service.unlock(vaultPassword: "MasterPassword123!")
             expect(!initialUnlock, "Login stops for 2FA challenge")
             expect(service.pendingTwoFactor?.providers.contains(.authenticator) == true, "Authenticator 2FA offered")
             expect(service.errorMessage == nil, "2FA prompt does not show a red error")
@@ -389,14 +391,14 @@ struct BitwardenTests {
             // 2. Verify Back/cancel resets step 2 cleanly, then re-enter step 2
             service.cancelTwoFactor()
             expect(service.pendingTwoFactor == nil && service.errorMessage == nil, "cancelTwoFactor clears state")
-            let secondPrompt = await service.unlock(masterPassword: "MasterPassword123!")
+            let secondPrompt = await service.unlock(vaultPassword: "MasterPassword123!")
             expect(!secondPrompt && service.pendingTwoFactor != nil, "Second login stops for 2FA again")
             let preloginBeforeStepTwo = preloginCount
             expect(preloginBeforeStepTwo == preloginAfterStepOne + 1, "Fresh login calls prelogin once")
 
             // 3. Complete unlock with spaced 2FA code and cached password/derived key
             let twoFactorUnlock = await service.unlock(
-                masterPassword: "",
+                vaultPassword: "",
                 twoFactorCode: "654 321",
                 twoFactorProvider: .authenticator,
                 rememberTwoFactor: true)
@@ -411,8 +413,8 @@ struct BitwardenTests {
             if let repromptLogin = service.items.first(where: { $0.reprompt }) {
                 service.copyPassword(for: repromptLogin)
                 expect(service.pendingReprompt?.itemID == repromptLogin.id, "Reprompt blocks unverified password copy")
-                expect(!service.submitReprompt(masterPassword: "wrong"), "Wrong reprompt rejected")
-                expect(service.submitReprompt(masterPassword: "MasterPassword123!"), "Correct reprompt passes")
+                expect(!service.submitReprompt(vaultPassword: "wrong"), "Wrong reprompt rejected")
+                expect(service.submitReprompt(vaultPassword: "MasterPassword123!"), "Correct reprompt passes")
                 expect(service.pendingReprompt == nil, "Pending reprompt cleared")
                 expect(service.resumedItem?.id == repromptLogin.id, "Copy sets resumedItem for quick reopen")
 
@@ -484,7 +486,7 @@ struct BitwardenTests {
             expect(service.items.isEmpty, "In-memory items wiped on lock")
 
             networkOffline = true
-            let offlineUnlock = await service.unlock(masterPassword: "MasterPassword123!")
+            let offlineUnlock = await service.unlock(vaultPassword: "MasterPassword123!")
             expect(offlineUnlock && service.isUnlocked, "Offline cache fallback unlocks when network unavailable")
             expect(service.isOfflineSession, "Offline session flag set")
 
@@ -522,8 +524,8 @@ struct BitwardenTests {
         do {
             // Build Argon2id sync payload with an Org Type-4 RSA cipher
             let kdf = BitwardenKdfConfig(kdf: 1, kdfIterations: 2, kdfMemory: 16, kdfParallelism: 1)
-            let mk = try BitwardenCrypto.deriveMasterKey(password: "ArgonPass!", email: "org@argon.local", kdf: kdf)
-            let stretched = try BitwardenCrypto.stretchMasterKey(mk)
+            let mk = try BitwardenCrypto.deriveAccountKey(password: "ArgonPass!", email: "org@argon.local", kdf: kdf)
+            let stretched = try BitwardenCrypto.stretchAccountKey(mk)
             let userKeys = BitwardenCrypto.SymmetricKeyPair(
                 encKey: SymmetricKey(size: .bits256), macKey: SymmetricKey(size: .bits256))
 
@@ -608,10 +610,10 @@ struct BitwardenTests {
             }
 
             // Test New Device Email OTP prompt & submission
-            let needsOTP = await service.unlock(masterPassword: "ArgonPass!")
+            let needsOTP = await service.unlock(vaultPassword: "ArgonPass!")
             expect(!needsOTP && service.pendingTwoFactor?.isNewDeviceVerification == true, "New Device OTP detected")
             let okOTP = await service.unlock(
-                masterPassword: "ArgonPass!", twoFactorCode: "998877", twoFactorProvider: .newDeviceOtp)
+                vaultPassword: "ArgonPass!", twoFactorCode: "998877", twoFactorProvider: .newDeviceOtp)
             expect(okOTP && service.isUnlocked, "New Device OTP unlocks vault")
             expect(service.items.first?.name == "Prod AWS", "PascalCase + Org RSA Type-4 cipher decrypted")
             expect(service.items.first?.password == "org-secret-99", "Org shared cipher password matches")
@@ -620,7 +622,7 @@ struct BitwardenTests {
             // Test Personal API Key flow (client_credentials + Argon2id)
             service.authMethod = .apiKey
             let apiOK = await service.unlock(
-                masterPassword: "ArgonPass!",
+                vaultPassword: "ArgonPass!",
                 apiClientID: "user.api-123",
                 apiClientSecret: "secret_xyz")
             expect(apiOK && service.isUnlocked, "Personal API key unlocks Argon2id + Org vault")
@@ -716,8 +718,8 @@ struct BitwardenTests {
 
         do {
             let kdf = BitwardenKdfConfig(kdf: 0, kdfIterations: 1_000, kdfMemory: nil, kdfParallelism: nil)
-            let mk = try BitwardenCrypto.deriveMasterKey(password: "P3Pass!", email: "p3@test.local", kdf: kdf)
-            let stretched = try BitwardenCrypto.stretchMasterKey(mk)
+            let mk = try BitwardenCrypto.deriveAccountKey(password: "P3Pass!", email: "p3@test.local", kdf: kdf)
+            let stretched = try BitwardenCrypto.stretchAccountKey(mk)
             let userKeys = BitwardenCrypto.SymmetricKeyPair(
                 encKey: SymmetricKey(size: .bits256), macKey: SymmetricKey(size: .bits256))
             let rawUser = userKeys.encKey.withUnsafeBytes { Data($0) } + userKeys.macKey.withUnsafeBytes { Data($0) }
@@ -747,7 +749,7 @@ struct BitwardenTests {
             let syncBytes = try JSONSerialization.data(withJSONObject: syncDict)
 
             // Verify codec preserves passkey metadata, revision date, and URI match mode.
-            let decoded = try BitwardenCipherCodec.decodeSync(data: syncBytes, stretchedMasterKey: stretched)
+            let decoded = try BitwardenCipherCodec.decodeSync(data: syncBytes, stretchedKey: stretched)
             expect(decoded.items.first?.hasPasskey == true, "decodeSync detects fido2Credentials passkey")
             expect(decoded.items.first?.serverRevision == "2026-12-27T01:00:00Z", "decodeSync preserves serverRevision")
             expect(decoded.items.first?.uris.first?.match == 3, "decodeSync preserves URI match mode")
@@ -802,7 +804,7 @@ struct BitwardenTests {
                 return (okResp, Data("{}".utf8))
             }
 
-            let unlocked = await service.unlock(masterPassword: "P3Pass!")
+            let unlocked = await service.unlock(vaultPassword: "P3Pass!")
             expect(unlocked && service.canWrite, "Phase 3 service unlocked online and writable")
 
             // Sync failure enters needsRefresh read-only state; retry clears it.
@@ -842,12 +844,324 @@ struct BitwardenTests {
                 "In-flight sync cannot restore unlocked state after lock")
 
             // Offline read-only mode blocks writes.
-            let offlineOk = await service.unlockFromOfflineCache(masterPassword: "P3Pass!")
+            let offlineOk = await service.unlockFromOfflineCache(vaultPassword: "P3Pass!")
             expect(offlineOk && service.isOfflineSession && !service.canWrite, "Offline session is strictly read-only")
             service.beginCreateItem()
             expect(service.editorDraft == nil, "Offline session refuses beginCreateItem")
         } catch {
             expect(false, "Phase 3 test threw: \(error)")
+        }
+    }
+
+    // MARK: - Passphrase Generator
+
+    static func testPassphraseGenerator() {
+        let words = BitwardenPassphraseGenerator.wordList
+        expect(words.count == 1024, "Passphrase wordlist has exactly 1024 words")
+        expect(Set(words).count == words.count, "Passphrase wordlist contains no duplicates")
+        expect(
+            words.allSatisfy { word in
+                (4...8).contains(word.count) && word.allSatisfy { $0.isASCII && $0.isLowercase }
+            },
+            "Passphrase wordlist entries are lowercase ASCII 4..8 chars")
+
+        let defaultPhrase = BitwardenPassphraseGenerator.generate()
+        let defaultParts = defaultPhrase.split(separator: "-")
+        expect(defaultParts.count == 5, "Default passphrase generates 5 hyphen-separated words")
+        expect(
+            defaultParts.allSatisfy { $0.first?.isUppercase == true && !$0.contains(where: \.isNumber) },
+            "Default passphrase capitalizes each word without adding a digit")
+
+        let samples = Set((0..<12).map { _ in BitwardenPassphraseGenerator.generate() })
+        expect(samples.count == 12, "Passphrase generator produces distinct outputs")
+
+        let tooShort = BitwardenPassphraseGenerator.generate(
+            config: .init(wordCount: 1, separator: " ", capitalize: false, includeNumber: false),
+            randomIndex: { _ in 0 })
+        expect(
+            tooShort.split(separator: " ").count == BitwardenPassphraseGenerator.minWordCount,
+            "Passphrase wordCount clamps to minimum")
+
+        let tooLong = BitwardenPassphraseGenerator.generate(
+            config: .init(wordCount: 99, separator: "_", capitalize: false, includeNumber: false),
+            randomIndex: { _ in 1 })
+        expect(
+            tooLong.split(separator: "_").count == BitwardenPassphraseGenerator.maxWordCount,
+            "Passphrase wordCount clamps to maximum")
+
+        var sequence = [0, 1, 2, 1, 7]
+        let numbered = BitwardenPassphraseGenerator.generate(
+            config: .init(wordCount: 3, separator: ".", capitalize: true, includeNumber: true),
+            randomIndex: { _ in sequence.removeFirst() })
+        let expected = [
+            words[0].prefix(1).uppercased() + words[0].dropFirst(),
+            words[1].prefix(1).uppercased() + words[1].dropFirst() + "7",
+            words[2].prefix(1).uppercased() + words[2].dropFirst()
+        ].joined(separator: ".")
+        expect(numbered == expected, "Passphrase deterministic separator, capitalization, and digit placement")
+
+        let baseEntropy = BitwardenPassphraseGenerator.estimatedEntropyBits(
+            for: .init(wordCount: 5, includeNumber: false))
+        expect(abs(baseEntropy - 50.0) < 0.001, "5 words from 1024-word list estimate 50 bits of entropy")
+        let numEntropy = BitwardenPassphraseGenerator.estimatedEntropyBits(
+            for: .init(wordCount: 5, includeNumber: true))
+        expect(
+            abs(numEntropy - (50.0 + log2(10.0) + log2(5.0))) < 0.001,
+            "Include-number adds digit and position entropy")
+
+        for bound in [1, 10, 1024] {
+            let valid = (0..<50).allSatisfy { _ in
+                let idx = BitwardenPassphraseGenerator.unbiasedRandomIndex(upperBound: bound)
+                return idx >= 0 && idx < bound
+            }
+            expect(valid, "unbiasedRandomIndex stays within 0..<\(bound)")
+        }
+    }
+
+    // MARK: - Organization & Collection Assignment
+
+    static func testOrgAndCollectionAssignment() async {
+        let colA = BitwardenCollection(id: "col-a", organizationId: "org-1", name: "Engineering")
+        let colB = BitwardenCollection(id: "col-b", organizationId: "org-1", name: "Ops", readOnly: true)
+        let colOther = BitwardenCollection(id: "col-x", organizationId: "org-2", name: "Finance")
+
+        let filteredPersonal = BitwardenAssignmentPolicy.sanitizedCollectionIDs(
+            ["col-a"], organizationID: nil, availableCollections: [colA, colB, colOther])
+        expect(filteredPersonal.isEmpty, "Personal items clear collectionIds")
+
+        let filteredOrg = BitwardenAssignmentPolicy.sanitizedCollectionIDs(
+            ["col-a", "col-a", "col-x", "col-legacy"],
+            organizationID: "org-1",
+            availableCollections: [colA, colB, colOther],
+            existingCollectionIDs: ["col-legacy"])
+        expect(filteredOrg == ["col-a", "col-legacy"], "Sanitizer dedupes, rejects cross-org, keeps existing")
+
+        expect(
+            BitwardenAssignmentPolicy.validate(
+                draftOrganizationID: "org-2", existingOrganizationID: "org-1",
+                collectionIDs: ["col-x"], hasOrganizationKey: true) == .organizationChangeUnsupported,
+            "Blocks changing organization on existing org item")
+        expect(
+            BitwardenAssignmentPolicy.validate(
+                draftOrganizationID: "org-1", existingOrganizationID: nil,
+                collectionIDs: ["col-a"], hasOrganizationKey: false) == .missingOrganizationKey,
+            "Blocks org item when org key is unavailable")
+        expect(
+            BitwardenAssignmentPolicy.validate(
+                draftOrganizationID: "org-1", existingOrganizationID: nil,
+                collectionIDs: [], hasOrganizationKey: true) == .collectionRequired,
+            "Requires at least one collection when creating org item")
+        expect(
+            BitwardenAssignmentPolicy.validate(
+                draftOrganizationID: "org-1", existingOrganizationID: "org-1",
+                collectionIDs: [], hasOrganizationKey: true, existingCollectionIDs: ["col-a"]) == .collectionRequired,
+            "Blocks emptying existing org item collections")
+        expect(
+            BitwardenAssignmentPolicy.validate(
+                draftOrganizationID: "org-1", existingOrganizationID: "org-1",
+                collectionIDs: [], hasOrganizationKey: true, existingCollectionIDs: []) == nil,
+            "Allows saving existing org item that already had zero collections")
+
+        let personalDraft = BitwardenItemDraft(
+            organizationId: nil, collectionIds: ["col-a"], type: .secureNote, name: "Note")
+        let dummyKeys = BitwardenCrypto.SymmetricKeyPair(
+            encKey: SymmetricKey(size: .bits256), macKey: SymmetricKey(size: .bits256))
+        if let personalPayload = try? BitwardenCipherCodec.encodeCipherRequest(
+            draft: personalDraft, keys: dummyKeys)
+        {
+            expect(personalPayload["organizationId"] == nil, "Personal payload omits organizationId")
+            expect(personalPayload["collectionIds"] == nil, "Personal payload omits collectionIds")
+        } else {
+            expect(false, "Failed to encode personal draft")
+        }
+
+        let suite = "test.bw.org.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suite) ?? .standard
+        let keychain = KeychainSecretStore(scope: suite)
+        let tempDir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("bw-org-\(UUID().uuidString)", isDirectory: true)
+        let cache = BitwardenVaultCache(directoryURL: tempDir)
+        defer {
+            MockURLProtocol.handler = nil
+            UserDefaults.standard.removePersistentDomain(forName: suite)
+            try? FileManager.default.removeItem(at: tempDir)
+            try? keychain.removeSecret(for: "masterPassword")
+        }
+
+        let config = URLSessionConfiguration.ephemeral
+        config.protocolClasses = [MockURLProtocol.self]
+        let service = BitwardenService(
+            defaults: defaults, keychain: keychain,
+            apiClient: BitwardenAPIClient(session: URLSession(configuration: config)),
+            cache: cache)
+        service.serverPreset = .custom
+        service.customServerURL = "https://vault.org.local"
+        service.email = "org-editor@test.local"
+
+        do {
+            let kdf = BitwardenKdfConfig(kdf: 0, kdfIterations: 1_000, kdfMemory: nil, kdfParallelism: nil)
+            let mk = try BitwardenCrypto.deriveAccountKey(
+                password: "OrgPass!", email: "org-editor@test.local", kdf: kdf)
+            let stretched = try BitwardenCrypto.stretchAccountKey(mk)
+            let userKeys = BitwardenCrypto.SymmetricKeyPair(
+                encKey: SymmetricKey(size: .bits256), macKey: SymmetricKey(size: .bits256))
+            let orgKeys = BitwardenCrypto.SymmetricKeyPair(
+                encKey: SymmetricKey(size: .bits256), macKey: SymmetricKey(size: .bits256))
+
+            var cfErr: Unmanaged<CFError>?
+            let rsaKey = SecKeyCreateRandomKey([
+                kSecAttrKeyType: kSecAttrKeyTypeRSA, kSecAttrKeySizeInBits: 2048
+            ] as CFDictionary, &cfErr)!
+            let rsaPub = SecKeyCopyPublicKey(rsaKey)!
+            let pkcs1 = SecKeyCopyExternalRepresentation(rsaKey, &cfErr)! as Data
+            let encPriv = try BitwardenCrypto.encryptEncStringData(wrapPKCS1InPKCS8(pkcs1), keys: userKeys)
+            let rawOrg = orgKeys.encKey.withUnsafeBytes { Data($0) }
+                + orgKeys.macKey.withUnsafeBytes { Data($0) }
+            let encOrg = SecKeyCreateEncryptedData(rsaPub, .rsaEncryptionOAEPSHA1, rawOrg as CFData, &cfErr)! as Data
+            let rawUser = userKeys.encKey.withUnsafeBytes { Data($0) }
+                + userKeys.macKey.withUnsafeBytes { Data($0) }
+
+            let syncDict: [String: Any] = [
+                "profile": [
+                    "email": "org-editor@test.local",
+                    "key": try BitwardenCrypto.encryptEncStringData(rawUser, keys: stretched),
+                    "privateKey": encPriv,
+                    "organizations": [
+                        ["id": "org-1", "name": "Acme Corp", "key": "4.\(encOrg.base64EncodedString())"]
+                    ]
+                ],
+                "folders": [],
+                "collections": [
+                    [
+                        "id": "col-1", "organizationId": "org-1", "readOnly": false,
+                        "name": try BitwardenCrypto.encryptEncString("Engineering", keys: orgKeys) ?? ""
+                    ],
+                    [
+                        "id": "col-2", "organizationId": "org-1", "readOnly": true,
+                        "name": try BitwardenCrypto.encryptEncString("Audit", keys: orgKeys) ?? ""
+                    ]
+                ],
+                "ciphers": [
+                    [
+                        "id": "c-org-1",
+                        "organizationId": "org-1",
+                        "collectionIds": ["col-1"],
+                        "type": 2,
+                        "revisionDate": "2026-12-30T01:00:00Z",
+                        "name": try BitwardenCrypto.encryptEncString("Runbook", keys: orgKeys) ?? "",
+                        "notes": try BitwardenCrypto.encryptEncString("Check logs", keys: orgKeys) ?? ""
+                    ],
+                    [
+                        "id": "c-personal-1",
+                        "type": 2,
+                        "revisionDate": "2026-12-30T01:00:00Z",
+                        "name": try BitwardenCrypto.encryptEncString("Private Note", keys: userKeys) ?? "",
+                        "notes": try BitwardenCrypto.encryptEncString("Personal", keys: userKeys) ?? ""
+                    ]
+                ]
+            ]
+            let syncBytes = try JSONSerialization.data(withJSONObject: syncDict)
+
+            var createOrgBody: [String: Any]?
+            var updatedCollectionIDs: [String]?
+            var failCollectionsUpdate = false
+
+            MockURLProtocol.handler = { req in
+                let urlStr = req.url?.absoluteString ?? ""
+                let okResp = HTTPURLResponse(url: req.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!
+                if urlStr.hasSuffix("/identity/accounts/prelogin/password") {
+                    return (okResp, try JSONSerialization.data(withJSONObject: ["kdf": 0, "kdfIterations": 1_000]))
+                }
+                if urlStr.hasSuffix("/identity/connect/token") {
+                    return (okResp, try JSONSerialization.data(withJSONObject: [
+                        "access_token": "tok_org", "expires_in": 3600
+                    ]))
+                }
+                if urlStr.contains("/api/sync") {
+                    return (okResp, syncBytes)
+                }
+                if urlStr.hasSuffix("/api/ciphers/create") && req.httpMethod == "POST" {
+                    createOrgBody = try JSONSerialization.jsonObject(with: readHTTPBody(req)) as? [String: Any]
+                    return (okResp, try JSONSerialization.data(withJSONObject: ["id": "c-org-new"]))
+                }
+                if urlStr.hasSuffix("/api/ciphers/c-org-1/collections") && req.httpMethod == "PUT" {
+                    if failCollectionsUpdate {
+                        let bad = HTTPURLResponse(url: req.url!, statusCode: 403, httpVersion: nil, headerFields: nil)!
+                        return (bad, Data(#"{"message":"Collection denied"}"#.utf8))
+                    }
+                    let obj = try JSONSerialization.jsonObject(with: readHTTPBody(req)) as? [String: Any]
+                    updatedCollectionIDs = obj?["collectionIds"] as? [String]
+                    return (okResp, Data("{}".utf8))
+                }
+                if urlStr.hasSuffix("/api/ciphers/c-org-1") && req.httpMethod == "PUT" {
+                    return (okResp, try JSONSerialization.data(withJSONObject: ["id": "c-org-1"]))
+                }
+                return (okResp, Data("{}".utf8))
+            }
+
+            let unlocked = await service.unlock(vaultPassword: "OrgPass!")
+            expect(unlocked && service.writableOrganizations.count == 1, "Writable org list populated")
+            expect(service.writableOrganizations.first?.name == "Acme Corp", "Org display name decoded")
+            let orgCols = service.collections(forOrganizationID: "org-1")
+            expect(orgCols.count == 2, "Org collections listed")
+            expect(orgCols.first(where: { $0.id == "col-2" })?.readOnly == true, "readOnly collection decoded")
+
+            // Prefill from collection filter
+            service.setFilter(.collection("col-1", "Engineering"))
+            service.beginCreateItem(defaultType: .secureNote)
+            expect(
+                service.editorDraft?.organizationId == "org-1" && service.editorDraft?.collectionIds == ["col-1"],
+                "beginCreateItem prefills org and collection from active collection filter")
+
+            // Empty collections blocked cleanly on create
+            service.editorDraft?.name = "Shared Note"
+            service.editorDraft?.collectionIds = []
+            let emptyBlocked = await service.saveDraft()
+            expect(!emptyBlocked && createOrgBody == nil, "Create org item without collections blocked")
+
+            // Valid org create hits /ciphers/create and encrypts with orgKeys (not userKeys)
+            service.editorDraft?.collectionIds = ["col-1", "col-other"]
+            let created = await service.saveDraft()
+            expect(created && createOrgBody != nil, "Create org item hit POST /api/ciphers/create")
+            expect(
+                (createOrgBody?["collectionIds"] as? [String]) == ["col-1"],
+                "Create org item filters invalid cross-org collectionIds")
+            if let cipherDict = createOrgBody?["cipher"] as? [String: Any],
+               let encName = cipherDict["name"] as? String
+            {
+                let decWithOrg = try? BitwardenCrypto.decryptEncString(encName, keys: orgKeys)
+                let decWithUser = try? BitwardenCrypto.decryptEncString(encName, keys: userKeys)
+                expect(decWithOrg == "Shared Note" && decWithUser == nil, "Org cipher encrypted with org key only")
+            } else {
+                expect(false, "Missing cipher payload on POST /api/ciphers/create")
+            }
+
+            // Moving existing personal item to org rejected without hitting network
+            if let personal = service.items.first(where: { $0.id == "c-personal-1" }) {
+                service.openEditor(for: personal)
+                service.editorDraft?.organizationId = "org-1"
+                service.editorDraft?.collectionIds = ["col-1"]
+                let moveBlocked = await service.saveDraft()
+                expect(!moveBlocked && updatedCollectionIDs == nil, "Moving personal item to org blocked")
+                service.cancelForm()
+            }
+
+            // Updating collections on existing org cipher hits PUT /ciphers/{id}/collections
+            if let orgItem = service.items.first(where: { $0.id == "c-org-1" }) {
+                service.openEditor(for: orgItem)
+                service.editorDraft?.collectionIds = ["col-1", "col-2"]
+                let colUpdated = await service.saveDraft()
+                expect(colUpdated && updatedCollectionIDs == ["col-1", "col-2"], "PUT /collections updated org item")
+
+                service.openEditor(for: orgItem)
+                service.editorDraft?.collectionIds = ["col-2"]
+                failCollectionsUpdate = true
+                let colFailed = await service.saveDraft()
+                expect(!colFailed && service.needsRefresh, "Failed PUT /collections marks needsRefresh")
+                service.cancelForm()
+            }
+        } catch {
+            expect(false, "Org/collection editor test threw: \(error)")
         }
     }
 
