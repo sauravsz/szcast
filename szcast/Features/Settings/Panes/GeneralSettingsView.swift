@@ -119,7 +119,7 @@ struct GeneralSettingsView: View {
                         }
                     }
                     .labelsHidden()
-                    .frame(maxWidth: 180)
+                    .frame(maxWidth: 260)
                 }
                 .help("When the search field is empty.")
 

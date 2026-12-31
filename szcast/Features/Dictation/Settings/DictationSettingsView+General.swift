@@ -147,7 +147,7 @@ extension DictationSettingsView {
                     }
                 }
                 .labelsHidden()
-                .frame(maxWidth: 200)
+                .frame(maxWidth: 320)
             }
 
             DashboardDivider()
