@@ -522,8 +522,8 @@ run launcher-settings-file-test \
                            Szcast/Features/Snippets/Model/Snippet.swift \
                            Szcast/Platform/LocalizedResource.swift
 run apple-shortcut-test    Szcast/Features/AppleShortcuts/Model/*.swift
-run url-sanitizer-test     Szcast/Platform/URLSanitizer.swift
-run calc-test              Szcast/Features/Calculator/Model/*.swift Szcast/Platform/URLSanitizer.swift \
+run url-sanitizer-test     Packages/SzcastURLCore/Sources/SzcastURLCore/URLSanitizer.swift
+run calc-test              Packages/SzcastCalcCore/Sources/SzcastCalcCore/*.swift Packages/SzcastURLCore/Sources/SzcastURLCore/URLSanitizer.swift Szcast/Platform/EphemeralHTTP.swift \
                            Szcast/Features/Calculator/Service/CalculatorHistoryStore.swift \
                            Szcast/Platform/AppPaths.swift Szcast/Platform/Memo.swift
 run weather-test           Szcast/Features/Weather/Model/*.swift Szcast/Features/Weather/Service/*.swift
@@ -544,7 +544,7 @@ run stats-feature-test     Szcast/Features/Stats/Model/*.swift Szcast/Features/S
                            $L/LauncherRankingStore.swift $L/LauncherMatch.swift $L/SearchRelevance.swift \
                            $L/ScriptRomanization.swift
 run screen-capture-test    Szcast/Features/ScreenCapture/Model/*.swift Szcast/Features/ScreenCapture/Service/*.swift Szcast/Platform/ProcessExit.swift Szcast/Features/Launcher/Model/CommandID.swift Szcast/Features/HotKeys/Model/HotKeyAction.swift Szcast/Features/SystemActions/Model/SystemAction.swift Szcast/Features/WindowManagement/Model/WindowCommand.swift Szcast/Features/Snippets/Model/Snippet.swift Szcast/Features/QuickActions/Model/BuiltInQuickAction.swift Szcast/Features/Quicklinks/Model/Quicklink.swift Szcast/Features/Quicklinks/Model/QuicklinkDestination.swift Szcast/Platform/LocalizedResource.swift
-run index calc-performance Szcast/Features/Calculator/Model/*.swift Szcast/Platform/URLSanitizer.swift
+run index calc-performance Packages/SzcastCalcCore/Sources/SzcastCalcCore/*.swift Packages/SzcastURLCore/Sources/SzcastURLCore/URLSanitizer.swift
 run calendar-test          Szcast/Features/Calendar/Model/*.swift \
                            Szcast/Features/Calendar/UI/EventEditorSession.swift
 run clipboard-test         Szcast/Features/Clipboard/Model/ClipboardStore.swift \
@@ -557,7 +557,7 @@ run clipboard-test         Szcast/Features/Clipboard/Model/ClipboardStore.swift 
                            Szcast/Features/Clipboard/Model/ColorSpaces.swift
 run clipboard-coordinator-test Szcast/Features/Clipboard/UI/ClipboardCoordinator.swift \
                            $LEARNING \
-                           Szcast/Platform/URLSanitizer.swift \
+                           Packages/SzcastURLCore/Sources/SzcastURLCore/URLSanitizer.swift \
                            Szcast/Features/Clipboard/Model/*.swift \
                            Szcast/Platform/QuickLookPolicy.swift \
                            Szcast/Features/FileSearch/Service/QuickLookCoordinator.swift \
@@ -800,7 +800,7 @@ run dictation-source-scanner-test \
                            Szcast/Features/Dictation/Model/DictationSourcePolicy.swift \
                            Szcast/Features/Dictation/Service/DictationContextIndex.swift \
                            Szcast/Features/Dictation/Service/DictationSourceScanner.swift
-run dictation-test         Tests/DictationAccuracyCases.swift Szcast/Platform/ASCIIKeyboardLayout.swift Szcast/Features/HotKeys/Model/HIDKeyMapping.swift Szcast/Features/HotKeys/Model/HyperKey.swift Szcast/Features/HotKeys/Model/DoubleTapModifier.swift Szcast/Features/HotKeys/Model/ModifierKey.swift Szcast/Features/HotKeys/Model/HotKeyBinding.swift Szcast/Features/HotKeys/Service/KeyShortcut.swift Szcast/Features/Dictation/Model/DictationHotkeyPreset.swift Szcast/Features/Dictation/Model/DictationProvider.swift Szcast/Features/Dictation/Model/DictationModel.swift Szcast/Features/Dictation/Model/DictationTextModel.swift Szcast/Features/Dictation/Model/DictationSupportModel.swift Szcast/Features/Dictation/Model/DictationIdleRelease.swift Szcast/Features/Dictation/Model/RemoteDesktopPasteMode.swift Szcast/Features/Dictation/Model/DictationLanguage.swift Szcast/Features/Dictation/Model/DictationTextFormatter.swift Szcast/Features/Dictation/Model/DictationS1Settings.swift Szcast/Features/Dictation/Model/AppStyleRouter.swift Szcast/Features/Dictation/Model/DictationTransform.swift Szcast/Features/Dictation/Model/DictationHistoryItem.swift Szcast/Features/Dictation/Model/MeetingNote.swift Szcast/Features/Dictation/Model/TimedTranscript.swift Szcast/Features/Dictation/Model/TranscriptExporter.swift Szcast/Features/Dictation/Model/TranscriptStore.swift Szcast/Features/Dictation/Service/DictationHistoryStore.swift Szcast/Features/Dictation/Model/CustomWord.swift Szcast/Features/Dictation/Model/CustomWordsCSV.swift Szcast/Features/Dictation/Model/DictationSnippet.swift Szcast/Features/Dictation/Model/VocabularyPack.swift Szcast/Features/Dictation/Model/DictationVocabularyExtractor.swift Szcast/Features/Dictation/Model/DictationSourcePolicy.swift Szcast/Features/Dictation/Service/DictationDictionaryStore.swift Szcast/Features/Dictation/Service/DictationWordRepository.swift Szcast/Features/Dictation/Model/DictationUserPatterns.swift Szcast/Features/Dictation/Service/DictationPatternStore.swift Szcast/Features/Dictation/Model/DictationVoiceProfile.swift Szcast/Features/Dictation/Model/DictationVoiceAnalyzer.swift Szcast/Features/Dictation/Service/DictationVoiceNarrator.swift Szcast/Features/Dictation/Service/DictationS1Polisher.swift Szcast/Features/Dictation/Service/DictationS1Downloader.swift Szcast/Features/Dictation/Service/DictationLlamaServerManager.swift Szcast/Features/Dictation/Service/DictationServerIdentity.swift Szcast/Features/Dictation/Model/OffMainModelTeardown.swift Szcast/Platform/AppPaths.swift Szcast/Platform/Compression/Zlib.swift
+run dictation-test         Tests/DictationAccuracyCases.swift Szcast/Platform/ASCIIKeyboardLayout.swift Szcast/Features/HotKeys/Model/HIDKeyMapping.swift Szcast/Features/HotKeys/Model/HyperKey.swift Szcast/Features/HotKeys/Model/DoubleTapModifier.swift Szcast/Features/HotKeys/Model/ModifierKey.swift Szcast/Features/HotKeys/Model/HotKeyBinding.swift Szcast/Features/HotKeys/Service/KeyShortcut.swift Szcast/Features/Dictation/Model/DictationHotkeyPreset.swift Szcast/Features/Dictation/Model/DictationProvider.swift Szcast/Features/Dictation/Model/DictationModel.swift Szcast/Features/Dictation/Model/DictationTextModel.swift Szcast/Features/Dictation/Model/DictationSupportModel.swift Szcast/Features/Dictation/Model/DictationIdleRelease.swift Szcast/Features/Dictation/Model/RemoteDesktopPasteMode.swift Szcast/Features/Dictation/Model/DictationLanguage.swift Szcast/Features/Dictation/Model/DictationTextFormatter.swift Szcast/Features/Dictation/Model/DictationS1Settings.swift Szcast/Features/Dictation/Model/AppStyleRouter.swift Szcast/Features/Dictation/Model/DictationTransform.swift Szcast/Features/Dictation/Model/DictationHistoryItem.swift Szcast/Features/Dictation/Model/MeetingNote.swift Szcast/Features/Dictation/Model/TimedTranscript.swift Szcast/Features/Dictation/Model/TranscriptExporter.swift Szcast/Features/Dictation/Model/TranscriptStore.swift Szcast/Features/Dictation/Service/DictationHistoryStore.swift Szcast/Features/Dictation/Model/CustomWord.swift Szcast/Features/Dictation/Model/CustomWordsCSV.swift Szcast/Features/Dictation/Model/DictationSnippet.swift Szcast/Features/Dictation/Model/VocabularyPack.swift Szcast/Features/Dictation/Model/DictationVocabularyExtractor.swift Szcast/Features/Dictation/Model/DictationSourcePolicy.swift Szcast/Features/Dictation/Service/DictationDictionaryStore.swift Szcast/Features/Dictation/Service/DictationDictionaryStore+Rules.swift Szcast/Features/Dictation/Service/DictationDictionaryStore+Phonetic.swift Szcast/Features/Dictation/Service/DictationDictionaryStore+Persistence.swift Szcast/Features/Dictation/Service/DictationWordRepository.swift Szcast/Features/Dictation/Model/DictationUserPatterns.swift Szcast/Features/Dictation/Service/DictationPatternStore.swift Szcast/Features/Dictation/Model/DictationVoiceProfile.swift Szcast/Features/Dictation/Model/DictationVoiceAnalyzer.swift Szcast/Features/Dictation/Service/DictationVoiceNarrator.swift Szcast/Features/Dictation/Service/DictationS1Polisher.swift Szcast/Features/Dictation/Service/DictationS1Downloader.swift Szcast/Features/Dictation/Service/DictationLlamaServerManager.swift Szcast/Features/Dictation/Service/DictationServerIdentity.swift Szcast/Features/Dictation/Model/OffMainModelTeardown.swift Szcast/Platform/AppPaths.swift Szcast/Platform/Compression/Zlib.swift
 run dictation-bench-test   Szcast/Features/Dictation/Model/DictationProvider.swift Szcast/Features/Dictation/Model/DictationModel.swift Szcast/Features/Dictation/Model/DictationSupportModel.swift Szcast/Features/Dictation/Model/DictationLanguage.swift Szcast/Features/Dictation/Model/DictationAudioChunks.swift Szcast/Features/Dictation/Model/DictationTextFormatter.swift Szcast/Features/Dictation/Model/DictationS1Settings.swift Szcast/Features/Dictation/Model/DictationIdleRelease.swift
 run dictation-cue-test     Szcast/Features/Dictation/Service/DictationCueRunner.swift
 run dictation-capture-test Szcast/Features/Dictation/Model/DictationModel.swift \
@@ -873,6 +873,9 @@ run dictation-field-test   Szcast/Features/Dictation/Model/DictationModel.swift 
                            Szcast/Features/Dictation/Model/DictationUserPatterns.swift \
                            Szcast/Features/Dictation/Service/DictationPatternStore.swift \
                            Szcast/Features/Dictation/Service/DictationDictionaryStore.swift \
+                           Szcast/Features/Dictation/Service/DictationDictionaryStore+Rules.swift \
+                           Szcast/Features/Dictation/Service/DictationDictionaryStore+Phonetic.swift \
+                           Szcast/Features/Dictation/Service/DictationDictionaryStore+Persistence.swift \
                            Szcast/Features/Dictation/Service/DictationHistoryStore.swift \
                            Szcast/Features/Dictation/Service/TranscriptSummaryParser.swift \
                            Szcast/Features/Dictation/Service/TranscriptAIService.swift \
@@ -982,7 +985,7 @@ run media-ingest-test      Szcast/Features/Dictation/Model/TimedTranscript.swift
                            Szcast/Features/Dictation/Model/MeetingNote.swift \
                            Szcast/Features/Dictation/Service/DictationFileTranscriber.swift \
                            Szcast/Features/Dictation/Service/MediaFetchService.swift \
-                           Szcast/Platform/URLSanitizer.swift \
+                           Szcast/Platform/EphemeralHTTP.swift \
                            Szcast/Platform/ExecutableLocator.swift \
                            Szcast/Platform/ProcessExit.swift
 run hotkey-test            Szcast/Features/HotKeys/Model/DoubleTapModifier.swift \
@@ -1168,7 +1171,7 @@ run uninstall-test         Szcast/Features/Uninstall/Model/UninstallTarget.swift
 run quicklink-test         Szcast/Platform/AppPaths.swift \
                            Szcast/Platform/Images/ChatGPTIconProvider.swift \
                            Szcast/Platform/FaviconDownloader.swift \
-                           Szcast/Platform/URLSanitizer.swift \
+                           Szcast/Platform/EphemeralHTTP.swift \
                            Szcast/Features/Quicklinks/Service/QuicklinkFaviconService.swift \
                            Szcast/Features/Quicklinks/Model/Quicklink.swift \
                            Szcast/Features/Quicklinks/Model/DefaultQuicklinks.swift \
@@ -1180,7 +1183,7 @@ run quicklink-test         Szcast/Platform/AppPaths.swift \
 run quicklink-coordinator-test Szcast/Platform/AppPaths.swift \
                            Szcast/Platform/Images/ChatGPTIconProvider.swift \
                            Szcast/Platform/FaviconDownloader.swift \
-                           Szcast/Platform/URLSanitizer.swift \
+                           Szcast/Platform/EphemeralHTTP.swift \
                            Szcast/Features/Quicklinks/Service/QuicklinkFaviconService.swift \
                            Szcast/Features/Quicklinks/Model/Quicklink.swift \
                            Szcast/Features/Quicklinks/Model/DefaultQuicklinks.swift \
@@ -1210,7 +1213,7 @@ run slow snippets-test     $L/SearchRelevance.swift \
                            Szcast/Features/Snippets/UI/SnippetArgumentsState.swift \
                            Szcast/Features/TextInjection/Model/*.swift \
                            Szcast/Platform/FaviconDownloader.swift \
-                           Szcast/Platform/URLSanitizer.swift \
+                           Szcast/Platform/EphemeralHTTP.swift \
                            Szcast/Features/TextInjection/Service/*.swift
 run notes-test             Szcast/Platform/Signposts.swift \
                            $L/SearchRelevance.swift \
@@ -1578,14 +1581,14 @@ run ai-provider-test       Szcast/Features/Settings/AppSettingsKey.swift \
                            Szcast/Features/AI/Settings/AISettingsStore.swift \
                            Szcast/Features/AI/Service/CodexAppServerClient.swift \
                            Szcast/Features/AI/Service/InstalledAIProbe.swift \
-                           Szcast/Platform/URLSanitizer.swift \
+                           Szcast/Platform/EphemeralHTTP.swift \
                            Szcast/Platform/ExecutableLocator.swift Szcast/Platform/ProcessExit.swift
 run opencode-mcp-test      Szcast/Features/AI/Model/*.swift \
                            Szcast/Platform/ExecutableLocator.swift Szcast/Platform/ProcessExit.swift \
                            Szcast/Features/AI/Service/AIProvider.swift \
                            Szcast/Features/AI/Service/AIToolLoopProvider.swift \
                            Szcast/Features/AI/Service/InstalledCLIProvider.swift \
-                           Szcast/Platform/URLSanitizer.swift \
+                           Szcast/Platform/EphemeralHTTP.swift \
                            Szcast/Features/AI/Service/OpenCodeMCPBridge.swift
 run ai-chat-test           Szcast/Features/AI/Model/AIRequest.swift \
                            Szcast/Features/AI/Model/AIConnection.swift \
@@ -1600,7 +1603,7 @@ run ai-chat-test           Szcast/Features/AI/Model/AIRequest.swift \
                            Szcast/Features/AI/Model/ChatPreset.swift \
                            Szcast/Features/AI/Model/ChatPresetStore.swift \
                            Szcast/Features/AI/Model/ChatPrompt.swift \
-                           Szcast/Platform/URLSanitizer.swift \
+                           Szcast/Platform/EphemeralHTTP.swift \
                            Szcast/Features/AI/Model/ChatPromptStore.swift \
                            Szcast/Features/AI/Model/ChatAgentConfiguration.swift \
                            Szcast/Features/AI/Model/AgentWorkspaceContext.swift \
@@ -1637,7 +1640,7 @@ run chat-route-observation-test \
                            Szcast/Features/AI/Model/ChatPreset.swift \
                            Szcast/Features/AI/Model/ChatPresetStore.swift \
                            Szcast/Features/AI/Model/ChatPrompt.swift \
-                           Szcast/Platform/URLSanitizer.swift \
+                           Szcast/Platform/EphemeralHTTP.swift \
                            Szcast/Features/AI/Model/ChatPromptStore.swift \
                            Szcast/Features/AI/Model/ChatAgentConfiguration.swift \
                            Szcast/Features/AI/Model/AgentWorkspaceContext.swift \
@@ -1730,7 +1733,7 @@ run quick-action-test      Szcast/Features/Settings/AppSettingsKey.swift \
 run apple-intelligence-test Szcast/Features/Settings/AppSettingsKey.swift \
                            Szcast/Features/AI/Model/*.swift \
                            Szcast/Features/AI/Service/AIProvider.swift \
-                           Szcast/Platform/URLSanitizer.swift \
+                           Szcast/Platform/EphemeralHTTP.swift \
                            Szcast/Features/AI/Service/AppleIntelligenceProvider.swift
 run mcp-oauth-test         Szcast/Platform/ExecutableLocator.swift \
                            Szcast/Platform/ProcessExit.swift \
@@ -1905,7 +1908,7 @@ run resource-demand-test   $L/SearchRelevance.swift $L/ScriptRomanization.swift 
                            Szcast/Features/AI/Model/ChatPreset.swift \
                            Szcast/Features/AI/Model/ChatPresetStore.swift \
                            Szcast/Features/AI/Model/ChatPrompt.swift \
-                           Szcast/Platform/URLSanitizer.swift \
+                           Szcast/Platform/EphemeralHTTP.swift \
                            Szcast/Features/AI/Model/ChatPromptStore.swift \
                            Szcast/Features/AI/Model/ChatAgentConfiguration.swift \
                            Szcast/Features/AI/Model/AgentWorkspaceContext.swift \

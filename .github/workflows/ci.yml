@@ -78,6 +78,8 @@ jobs:
         run: |
           swift test --package-path Packages/SzcastBrowserLinkCore
           swift test --package-path Packages/SzcastNotesCore
+          swift test --package-path Packages/SzcastURLCore
+          swift test --package-path Packages/SzcastCalcCore
       - name: Run core non-redacted Swift test harnesses
         run: |
           for test in \

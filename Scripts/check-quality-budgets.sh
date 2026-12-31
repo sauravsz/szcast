@@ -29,8 +29,8 @@ done
 # Ratchets: tighten as modularization and optimization land; never raise casually.
 MAX_SWIFTLINT_ERRORS=0
 MAX_SWIFTLINT_WARNINGS=0
-MAX_FILES_OVER_1500=13
-MAX_SINGLE_FILE_LINES=2450
+MAX_FILES_OVER_1500=10
+MAX_SINGLE_FILE_LINES=1900
 
 # Resource byte ceilings (derived from live 2026-12 baseline with headroom for normal edits).
 MAX_LOCALIZABLE_BYTES=$((8 * 1024 * 1024))      # baseline ~7.04 MB

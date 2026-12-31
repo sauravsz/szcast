@@ -6,10 +6,12 @@ included:
 excluded:
   - Packages/SzcastBrowserLinkCore/.build
   - Packages/SzcastNotesCore/.build
+  - Packages/SzcastURLCore/.build
+  - Packages/SzcastCalcCore/.build
   - szcast/DesignSystem/Scrolling/EdgeDissolve.swift
   - szcast/DesignSystem/Scrolling/ThinScrollbar.swift
   - szcast/Features/Emoji/Model/EmojiData.generated.swift
-  - szcast/Features/Calculator/Model/CurrencyData.generated.swift
+  - Packages/SzcastCalcCore/Sources/SzcastCalcCore/CurrencyData.generated.swift
 
 disabled_rules:
   - todo                                      # tracked in issues, not by the linter
