@@ -1,11 +1,11 @@
-# The deployable surface is site/, api/, lib/ and the Node configuration.
-.git
+# The deployable surfaces are site/, api/, lib/, docs-site/, and the Node configuration.
+# Keep .git so docs-site's Vercel ignoreCommand can diff commits; Vercel never serves .git.
 .github
 .vscode
 .vercel
 .DS_Store
 **/.DS_Store
-*.md
+/*.md
 *.yml
 *.xcodeproj
 *.swift
