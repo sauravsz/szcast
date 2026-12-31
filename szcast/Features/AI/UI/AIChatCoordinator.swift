@@ -797,14 +797,16 @@ final class AIChatCoordinator {
                                     self?.pendingSendTasks[chatKey] = nil
                                 }
                             }
-                            guard let self, let chat, !Task.isCancelled, self.settings.aiEnabled, !chat.isStreaming else { return }
+                            guard let self, let chat, !Task.isCancelled,
+                                  self.settings.aiEnabled, !chat.isStreaming
+                            else { return }
                             let fetched = (try? await ChatPromptURLFetcher.fetchReadableText(from: url)) ?? ""
                             guard !Task.isCancelled,
                                   self.settings.aiEnabled,
                                   !chat.isStreaming,
                                   chat.session.id == expectedSessionID,
-                                  (!wasWindow || chat === self.chats.window),
-                                  (!wasQuickAI || chat === self.chats.quickAI)
+                                  !wasWindow || chat === self.chats.window,
+                                  !wasQuickAI || chat === self.chats.quickAI
                             else { return }
                             let value = fetched.isEmpty ? remainder : "Source: \(url.absoluteString)\n\n\(fetched)"
                             let expanded = ChatPromptTemplateEngine.resolve(prompt.body, values: [targetVar.name: value])
@@ -860,8 +862,8 @@ final class AIChatCoordinator {
                           self.settings.aiEnabled,
                           !chat.isStreaming,
                           chat.session.id == expectedSessionID,
-                          (!wasWindow || chat === self.chats.window),
-                          (!wasQuickAI || chat === self.chats.quickAI)
+                          !wasWindow || chat === self.chats.window,
+                          !wasQuickAI || chat === self.chats.quickAI
                     else { return }
                     let replacement = captured?.text ?? "(no selection)"
                     let resolvedInput = capturedInput.replacingOccurrences(of: "@selection", with: replacement)

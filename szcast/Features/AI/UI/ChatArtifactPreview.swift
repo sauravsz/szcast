@@ -81,7 +81,9 @@ final class ChatArtifactPreviewController: NSObject, WKNavigationDelegate, NSPop
     private static let mermaidCDN = URL(
         string: "https://cdn.jsdelivr.net/npm/mermaid@\(mermaidVersion)/dist/mermaid.min.js")!
     private static let previewCSP =
-        #"<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; font-src data:;">"#
+        #"<meta http-equiv="Content-Security-Policy" content="default-src 'none'; "#
+        + #"script-src 'unsafe-inline'; style-src 'unsafe-inline'; "#
+        + #"img-src data: blob:; font-src data:;">"#
 
     private override init() {
         super.init()

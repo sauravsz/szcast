@@ -137,7 +137,8 @@ struct ChatTranscriptView: View {
 
     private var tailRevision: String {
         guard let last = messages.last else { return "" }
-        return "\(last.id.uuidString):\(last.text.utf8.count):\(last.reasoning.count):\(last.toolUses.count):\(last.searches.count):\(last.state)"
+        return "\(last.id.uuidString):\(last.text.utf8.count):\(last.reasoning.count)"
+            + ":\(last.toolUses.count):\(last.searches.count):\(last.state)"
     }
 
     private func highlight(for id: UUID) -> ChatTextHighlight? {
