@@ -23,8 +23,7 @@ Open any section directly using `szcast://settings/<slug>` or step through the s
 
 | Tab | Deep link |
 | --- | --- |
-| Dictation | `szcast://settings/dictation` *(also includes the `Notetaker` tab; `szcast://settings/notetaker` redirects here)* |
-| Model Library | `szcast://settings/model-library` |
+| Dictation & AI | `szcast://settings/dictation-ai` *(contains `Insights`, `General`, `Model Library`, `Quick AI`, `Quick Actions`, `Notetaker`, `Vocabulary`, and `History`; legacy slugs `ai`, `dictation`, `model-library`, `quick-actions`, and `notetaker` redirect here)* |
 
 ## Notes & Clipboard
 
@@ -36,12 +35,11 @@ Open any section directly using `szcast://settings/<slug>` or step through the s
 | Completion | `szcast://settings/completion` |
 | Systems Reader | `szcast://settings/systems-reader` |
 
-## AI Assistant
+## Dictation & AI
 
 | Tab | Deep link |
 | --- | --- |
-| AI | `szcast://settings/ai` |
-| Quick Actions | `szcast://settings/quick-actions` |
+| Dictation & AI | `szcast://settings/dictation-ai` |
 
 ## Accounts, Privacy & Reference
 

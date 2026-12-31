@@ -49,7 +49,6 @@ open with an `## Invariants` section; read it before changing anything in that a
 [rooms](features/window-rooms.md) ·
 [custom commands](features/custom-commands.md) ·
 [dictation](features/dictation.md) ·
-[MCP servers](features/mcp.md) ·
 [uninstall](features/uninstall.md) ·
 [backup](features/backup.md) ·
 [settings file](features/settings-file.md) ·

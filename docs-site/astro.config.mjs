@@ -99,7 +99,7 @@ export default defineConfig({
         {
           label: 'AI, Automation & Tools',
           items: [
-            { label: 'AI Chat, Quick Actions & MCP', slug: 'extended/ai-and-mcp' },
+            { label: 'Quick AI & Quick Actions', slug: 'extended/ai-and-mcp' },
             { label: 'Workflows, Commands & Shortcuts', slug: 'extended/automation' },
             { label: 'Raycast Extensions', slug: 'extended/extensions' },
             { label: 'Calendar, Display, Focus & Utilities', slug: 'extended/utilities-and-tools' },

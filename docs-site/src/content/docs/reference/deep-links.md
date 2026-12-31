@@ -61,7 +61,6 @@ Parameter names are case-insensitive. All parameters enforce a **64 KB (65,536 U
 | `search` | `fallbackText` typed into root search |
 | Search screens (`clipboard-history`, `search-emoji`, `calculator-history`, `search-quicklinks`, `search-files`, `define`, `search-snippets`, `search-custom-commands`, `search-menu-items`, `switch-windows`) | `fallbackText` seeds the screen's filter and never toggles it shut |
 | `command/ai-chat` | `fallbackText` drafted into Quick AI (never auto-sent) |
-| `command/ai-chat-window` | `fallbackText` appended to the AI Chat window draft (never auto-sent) |
 | `command/create-quicklink` | `context` `{name, link, openWith}` (or array for batch import); `fallbackText` fills `link`. `openWith` must be an installed app's bundle ID. |
 | `command/create-snippet` | `context` `{name, text, keyword}` (or array for batch import); `fallbackText` fills `text` |
 | `command/create-note` | `context` `{text}` or `fallbackText` sets the new note body |
@@ -97,9 +96,8 @@ All 33 public `szcast://settings/<slug>` routes use kebab-case (matching `Settin
 | Group | Slugs |
 | --- | --- |
 | **Launcher & Search** | `general` (also accepts `fallbacks`, `navigation`, `permissions`), `appearance`, `applications`, `commands`, `quicklinks`, `file-search`, `emoji`, `system-settings`, `system-actions` |
-| **Dictation & Meetings** | `dictation` (also accepts `notetaker`), `model-library` |
+| **Dictation & AI** | `dictation-ai` (also accepts `ai`, `dictation`, `model-library`, `quick-actions`, `notetaker`) |
 | **Notes & Clipboard** | `notes`, `clipboard`, `snippets`, `completion`, `systems-reader` |
-| **AI Assistant** | `ai`, `quick-actions` |
 | **Accounts, Privacy & Reference** | `bitwarden`, `autofill`, `duckduckgo-email`, `backup`, `changelog`, `about` |
 | **Mac Tools & Extensions** | `window-management`, `display-tweaks`, `eye-breaks`, `clean-keyboard`, `stats`, `calendar`, `apple-shortcuts`, `extensions`, `extended-features` |
 

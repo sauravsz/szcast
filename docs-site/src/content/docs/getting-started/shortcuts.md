@@ -63,7 +63,7 @@ These core actions are configured during onboarding or inside Settings rather th
 | Quit / Force Quit running app | `⌃⇧Q` / `⌃⌥⇧Q` |
 | Minimize window / Hide app | `⌃⇧M` / `⌃⇧H` |
 | Stop Quick AI response | `⌘.` |
-| Continue Quick AI in AI Chat window | `⌘J` |
+| Start a new Quick AI turn | `⌘N` |
 
 ## Dictation
 

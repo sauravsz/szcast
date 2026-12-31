@@ -10,7 +10,7 @@ Dictation turns speech into clean text in whatever app you have focused, running
 - **Hold to talk (default):** Hold your dictation modifier key (such as <kbd>Fn</kbd>) and speak. Release to stop and paste.
 - **Hands-free lock:** Double-tap the modifier key to keep recording without holding it down. The floating pill expands cleanly (`84 -> 116 pt` compact, `192 -> 248 pt` standard) with mute, finish, and cancel controls. Tap the key once or press <kbd>Return</kbd> to finish.
 - **Cancel:** Press <kbd>Esc</kbd> or click `×`. Cancelling stays silent. If you cancel a longer recording (2.5 seconds or more) or cancel while capture is finishing, szcast rescues the audio into **Dictation History** instead of silently dropping it.
-- **In-app composer mic:** Click the microphone button inside AI Chat to toggle dictation directly into that draft.
+- **In-app composer:** Quick AI lives right inside the palette with dictation input supported.
 
 ## Continuous Capture Without Mid-Sentence Splits
 
@@ -20,7 +20,7 @@ Dictation turns speech into clean text in whatever app you have focused, running
 
 ## Local Speech Models
 
-Download models on demand in **Settings > Dictation** or **Model Library**:
+Download models on demand in **Settings > Dictation & AI > Model Library**:
 
 | Model | Best for | Notes |
 | --- | --- | --- |
