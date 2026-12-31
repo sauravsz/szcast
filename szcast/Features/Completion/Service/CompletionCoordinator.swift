@@ -43,12 +43,41 @@ final class CompletionCoordinator {
     private(set) var rexSearchFocused = false
     private(set) var activeRemoteHost: String?
     private(set) var rexHosts: [RexHostMapping] = []
+    private(set) var discoveredConfigFiles: [CompletionConfigDiscoveredFile] = []
+    private(set) var customProviderSpecs: [CompletionProviderSpec] = []
+    private(set) var activeProjectRootPath: String?
+    private(set) var activeMainCheckoutPath: String?
 
     var visibleCategories: [CompletionCategory] {
-        guard let allowed = allowedSources else { return CompletionCategory.allCases }
-        return CompletionCategory.allCases.filter { category in
-            category.sourceIDs.contains { allowed.contains($0) }
+        CompletionConfigEditor.orderedVisibleCategories(
+            from: effectiveConfig,
+            allowedSources: allowedSources)
+    }
+
+    var activeGlobalConfigURL: URL {
+        if let global = discoveredConfigFiles.last(where: { $0.layer == .global && $0.prefix == .szcast }) {
+            return global.url
         }
+        if let tabtype = discoveredConfigFiles.last(where: { $0.layer == .global && $0.prefix == .tabtype }) {
+            return tabtype.url
+        }
+        if let local = discoveredConfigFiles.last(where: { $0.layer == .globalLocal }) {
+            return local.url
+        }
+        return CompletionConfigPaths.defaultGlobalJSONURL()
+    }
+
+    var editableGlobalJSONURL: URL {
+        if let json = discoveredConfigFiles.last(where: {
+            $0.layer == .global && $0.prefix == .szcast && $0.format == .json
+        }) {
+            return json.url
+        }
+        return CompletionConfigPaths.defaultGlobalJSONURL()
+    }
+
+    var isAccessibilityTrusted: Bool {
+        accessibilityTrusted()
     }
 
     var selectedItem: CompletionItem? {
@@ -328,6 +357,7 @@ final class CompletionCoordinator {
 
     func setProjectRoot(_ root: URL?) {
         activeProjectRoot = root?.standardizedFileURL
+        activeProjectRootPath = activeProjectRoot?.path
         configLoader.setProjectRoot(root)
         if let result = configLoader.lastResult {
             applyConfigResult(result)
@@ -339,6 +369,47 @@ final class CompletionCoordinator {
 
     func reloadConfig() {
         configLoader.reload()
+    }
+
+    @discardableResult
+    func saveGlobalJSON(
+        _ transform: (Data?) throws -> Data
+    ) -> Result<Void, CompletionConfigEditorError> {
+        guard !effectiveConfig.isGlobalReadOnlyInGUI else {
+            return .failure(.readOnlyTOMLActive)
+        }
+        let targetURL = editableGlobalJSONURL
+        let existingData = try? Data(contentsOf: targetURL)
+        do {
+            let updated = try transform(existingData)
+            try CompletionConfigEditor.writeAtomically(updated, to: targetURL)
+            reloadConfig()
+            return .success(())
+        } catch let error as CompletionConfigEditorError {
+            return .failure(error)
+        } catch {
+            return .failure(.invalidExistingJSON(error.localizedDescription))
+        }
+    }
+
+    func ensureGlobalJSONConfigFile() -> Result<URL, CompletionConfigEditorError> {
+        guard !effectiveConfig.isGlobalReadOnlyInGUI else {
+            return .failure(.readOnlyTOMLActive)
+        }
+        let targetURL = editableGlobalJSONURL
+        if FileManager.default.fileExists(atPath: targetURL.path) {
+            return .success(targetURL)
+        }
+        do {
+            let starter = try CompletionConfigEditor.starterJSONData(trigger: activeTrigger)
+            try CompletionConfigEditor.writeAtomically(starter, to: targetURL)
+            reloadConfig()
+            return .success(targetURL)
+        } catch let error as CompletionConfigEditorError {
+            return .failure(error)
+        } catch {
+            return .failure(.invalidExistingJSON(error.localizedDescription))
+        }
     }
 
     func applySettings() {
@@ -927,8 +998,14 @@ final class CompletionCoordinator {
 
     private func applyConfigResult(_ result: CompletionConfigLoadResult) {
         effectiveConfig = result.config
+        discoveredConfigFiles = result.discoveredFiles
+        activeMainCheckoutPath = result.mainCheckoutRoot?.path
+        if let root = result.projectRoot {
+            activeProjectRootPath = root.path
+        }
         let validation = CompletionProviderSpec.validateMerged(effectiveConfig.customProviders)
         customProviders = validation.providers
+        customProviderSpecs = validation.providers
         customProvidersByID = Dictionary(uniqueKeysWithValues: validation.providers.map { ($0.id, $0) })
         var scopes: [String: CompletionSourceID] = [:]
         var scopeIDs: [CompletionSourceID] = []

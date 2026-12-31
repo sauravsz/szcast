@@ -1,6 +1,6 @@
 enum SettingsTab: CaseIterable, Identifiable {
     case general, appearance, applications, systemSettings, systemActions, commands, quicklinks, appleShortcuts,
-        clipboard, snippets, fileSearch, widgets, windowManagement, displayTweaks, eyeBreaks, cleanKeyboard,
+        clipboard, snippets, completion, fileSearch, widgets, windowManagement, displayTweaks, eyeBreaks, cleanKeyboard,
         notes, calendar, emoji,
         dictation, notetaker, modelLibrary, ai, quickActions, extensions, backup, changelog, about, totp,
         duckDuckGoEmail, autofill, keesz, bitwarden, stats, systemsReader, extendedFeatures
@@ -33,6 +33,7 @@ enum SettingsTab: CaseIterable, Identifiable {
         case .appleShortcuts: "apple-shortcuts"
         case .clipboard: "clipboard"
         case .snippets: "snippets"
+        case .completion: "completion"
         case .fileSearch: "file-search"
         case .widgets: "widgets"
         case .windowManagement: "window-management"
@@ -81,6 +82,7 @@ enum SettingsTab: CaseIterable, Identifiable {
         case .widgets: return String(localized: "Widgets")
         case .notes: return String(localized: "Notes")
         case .snippets: return String(localized: "Snippets")
+        case .completion: return String(localized: "Completion")
         case .windowManagement: return String(localized: "Window Management")
         case .displayTweaks: return String(localized: "Display Tweaks")
         case .eyeBreaks: return String(localized: "Eye Breaks")
@@ -122,6 +124,7 @@ enum SettingsTab: CaseIterable, Identifiable {
         case .widgets: return "rectangle.3.group"
         case .notes: return "text.page"
         case .snippets: return "curlybraces"
+        case .completion: return "text.append"
         case .windowManagement: return "macwindow"
         case .displayTweaks: return "sun.max"
         case .eyeBreaks: return "eye"
@@ -176,6 +179,7 @@ enum SettingsSection: CaseIterable, Identifiable {
                 .notes,
                 .quicklinks,
                 .snippets,
+                .completion,
                 .widgets,
                 .windowManagement
             ]

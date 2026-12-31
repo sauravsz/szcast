@@ -99,6 +99,13 @@ extension SettingsAnchor {
     static let snippetsCommands = Self(tab: .snippets, title: "Commands")
     static let snippetsLibrary = Self(tab: .snippets, title: "Library")
 
+    static let completionCompletion = Self(tab: .completion, title: "Completion")
+    static let completionTrigger = Self(tab: .completion, title: "Trigger & Placement")
+    static let completionAppearance = Self(tab: .completion, title: "Appearance")
+    static let completionCategories = Self(tab: .completion, title: "Categories")
+    static let completionConfig = Self(tab: .completion, title: "Configuration File")
+    static let completionDiagnostics = Self(tab: .completion, title: "Diagnostics")
+
     static let windowManagementWindowManagement = Self(
         tab: .windowManagement, title: "Window Management")
     static let windowManagementLayouts = Self(tab: .windowManagement, title: "Window Layouts")

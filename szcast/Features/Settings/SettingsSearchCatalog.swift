@@ -130,7 +130,7 @@ enum SettingsSearchCatalog {
 
     static let entries: [SettingsSearchEntry] =
         general + appearance + applications + systemSettings + systemActions + commands + quicklinks
-        + appleShortcuts + clipboard + snippets + fileSearch + widgets + windowManagement
+        + appleShortcuts + clipboard + snippets + completion + fileSearch + widgets + windowManagement
         + cleanKeyboard + notes + calendar + emoji + ai + quickActions + dictation + notetaker
         + modelLibrary + extensions + backup + displayTweaks + totp + duckDuckGoEmail
         + systemsReader + autofill + keesz + bitwarden + stats + extendedFeatures + changelog + about
@@ -986,6 +986,63 @@ enum SettingsSearchCatalog {
         .init(
             .extendedFeatures, "Extended Features Hub",
             keywords: ["extended", "features", "integrations", "power tools", "enable", "disable"])
+    ]
+
+    private static let completion: [SettingsSearchEntry] = [
+        .init(
+            pane: .completion,
+            keywords: ["contextual", "completion", "tabtype", ";;", "trigger", "popup", "rex", "ssh", "providers"]),
+        .init(
+            .completionCompletion, "Enable contextual completion",
+            keywords: ["enable", "keystrokes", "accessibility", "opt-in", "secure input"]),
+        .init(
+            .completionTrigger, "Trigger prefix",
+            keywords: [";;", "prefix", "shortcut", "trigger"]),
+        .init(
+            .completionTrigger, "Popup position",
+            keywords: ["caret", "anchor", "center", "top", "bottom", "placement"]),
+        .init(
+            .completionAppearance, "Surface style",
+            keywords: ["glass", "solid", "transparency", "material"]),
+        .init(
+            .completionAppearance, "Badge palette",
+            keywords: ["minimal", "pastel", "saturated", "colors"]),
+        .init(
+            .completionAppearance, "Text size",
+            keywords: ["font", "size", "pt"]),
+        .init(
+            .completionAppearance, "Row height",
+            keywords: ["rows", "density", "height"]),
+        .init(
+            .completionAppearance, "Row padding",
+            keywords: ["spacing", "padding"]),
+        .init(
+            .completionAppearance, "Popup width",
+            keywords: ["width", "size", "dimensions"]),
+        .init(
+            .completionAppearance, "Detail pane width",
+            keywords: ["preview", "detail", "width"]),
+        .init(
+            .completionCategories, "Visible categories",
+            keywords: ["providers", "order", "sidebar", "recent", "files", "git", "skills", "docs", "scripts"]),
+        .init(
+            .completionConfig, "Config file",
+            keywords: ["json", "toml", "completion.json", "tabtype", "reload", "edit"]),
+        .init(
+            .completionDiagnostics, "Secure Input",
+            keywords: ["password", "paused", "status"]),
+        .init(
+            .completionDiagnostics, "Accessibility",
+            keywords: ["permission", "grant", "status"]),
+        .init(
+            .completionDiagnostics, "Custom providers",
+            keywords: ["shell", "scan", "live", "tsv", "json"]),
+        .init(
+            .completionDiagnostics, "Remote session",
+            keywords: ["ssh", "rex", "remote", "host"]),
+        .init(
+            .completionDiagnostics, "Config warnings",
+            keywords: ["diagnostics", "errors", "warnings"])
     ]
 
     private static let changelog: [SettingsSearchEntry] = [

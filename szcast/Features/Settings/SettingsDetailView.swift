@@ -29,6 +29,7 @@ struct SettingsDetailView: View {
             case .fileSearch: FileSearchSettingsView()
             case .notes: NotesSettingsView()
             case .snippets: SnippetsSettingsView()
+            case .completion: CompletionSettingsView()
             case .widgets: WidgetsSettingsView()
             case .windowManagement: WindowManagementSettingsView()
             case .displayTweaks: DisplayTweaksSettingsView()
