@@ -31,7 +31,7 @@ Script commands live in a folder rather than inside `.rayconfig`. Open **Setting
 
 ## 3. Raycast Extensions Compatibility
 
-Enable Extensions in **Settings > Extensions**, then install from the store search, GitHub URL, local folder, or import an existing Raycast extension directory. You can also open Raycast store links with `source=webstore` to trigger szcast's confirmation panel (background launches from URLs are blocked).
+Enable Extensions in **Settings > Extensions**, then install from the store search, GitHub URL, local folder, or import an existing Raycast extension directory. Because szcast registers the `raycast://` and `com.raycast:` URL schemes alongside `szcast://` in `Info.plist`, store links with `source=webstore` open szcast's confirmation panel and foreground extension links route directly into the installed command. Any URL requesting `launchType=background` is ignored.
 
 Measured against 37 real Raycast extensions during runtime testing, **32 extensions (114 of 147 view commands)** booted and rendered natively. `view`, `no-view` (including scheduled `interval` refreshes), and `menu-bar` commands are supported.
 

@@ -11,7 +11,7 @@ Every launcher row that can take a global shortcut can also be invoked through a
 | --- | --- | --- |
 | Release | `szcast://` | Primary scheme registered by `/Applications/szcast.app` |
 | Debug | `szcast-dev://` | Separate scheme so local builds never collide with Release |
-| Interop | `raycast://`, `com.raycast:` | Registered for extension store install links (`source=webstore`) and foreground extension commands. `launchType=background` is always ignored. |
+| Interop | `raycast://`, `com.raycast:` | Registered in `Info.plist` for extension store install links (`source=webstore`) and foreground extension commands. `launchType=background` is always ignored. |
 
 Use `open -g` from scripts, Karabiner-Elements, or Raycast/Shortcuts workflows when you want the target app to stay focused (for example, when expanding a snippet or running Paste Sequentially):
 

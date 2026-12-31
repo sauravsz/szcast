@@ -8,9 +8,9 @@ import { Steps } from '@astrojs/starlight/components';
 Once you have [installed szcast and cleared Gatekeeper](/getting-started/install/), follow these steps to get the core workflow running.
 
 <Steps>
-1. **Open the launcher**
+1. **Set and open the launcher**
 
-   Press <kbd>⌥</kbd><kbd>Space</kbd> (or your configured launcher shortcut) to open szcast anywhere. Start typing to search apps, files, calculations, conversions, and commands.
+   The launcher shortcut (`togglePalette`) starts unbound until you record one during onboarding or in **Settings > Commands > Launch szcast** (common choices are <kbd>⌘</kbd><kbd>Space</kbd> or <kbd>⌥</kbd><kbd>Space</kbd>). Once assigned, press it anywhere and start typing to search apps, files, calculations, conversions, and commands.
 
 2. **Grant Accessibility when prompted**
 
