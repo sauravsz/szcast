@@ -6,7 +6,7 @@
 .DS_Store
 **/.DS_Store
 /*.md
-*.yml
+/*.yml
 *.xcodeproj
 *.swift
 *.entitlements
@@ -14,11 +14,11 @@
 .enviouswispr-synced
 .macparakeet-synced
 .env*
-LICENSE
-BrowserLink
-Scripts
-Tests
-build
-docs
-szcast
+/LICENSE
+/BrowserLink
+/Scripts
+/Tests
+/build
+/docs
+/szcast
 node_modules
