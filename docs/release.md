@@ -48,8 +48,7 @@ Three things a release must keep true, or the updater skips it:
 
 **There is no Homebrew cask.** Releases are self-signed and not notarized, so they are installed by
 dragging the app out of the DMG. A cask would need a notarized build to be worth having; see
-[signing.md](signing.md). The `Update Homebrew cask` step in `release.yml` is a no-op unless
-`HOMEBREW_TAP_TOKEN` is set, and that tap does not exist.
+[signing.md](signing.md).
 
 ## Pull request review
 
@@ -79,7 +78,7 @@ build time.
 
 A stable run then fans out to a second job, `universal` (present in the workflow, not used here), which rebuilds the same commit with
 `ARCHS="arm64 x86_64"` and attaches `szcast-Universal-<version>.dmg` / `.zip` to the release the
-first job created, then bumps `szcast-universal`. macOS 26 is the last release that boots on Intel,
+first job created. macOS 26 is the last release that boots on Intel,
 and those Macs need both slices. Both jobs pin `ARCHS` explicitly and assert the slices on _every_
 shipping binary — the app, `ClipboardTextHelper`, `FileIndexHelper` and `szcast Dictation`:
 trusting `ARCHS_STANDARD` is what shipped a thin arm64 build to Intel users once already, and it
@@ -130,5 +129,5 @@ pings `@everyone`.
 ### Homebrew
 
 None. This fork publishes no cask and maintains no tap: releases are self-signed, so installing means
-dragging `szcast.app` out of the DMG. `release.yml` still carries an `Update Homebrew cask` step from
-upstream; it exits early unless `HOMEBREW_TAP_TOKEN` is set, and that tap does not exist.
+dragging `szcast.app` out of the DMG. The upstream `Update Homebrew cask` step has been removed from
+`release.yml`.

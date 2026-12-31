@@ -281,7 +281,7 @@ Coverage gaps §4 closed by direct inspection:
    `triage.yml`. All credentials are `secrets.*` references sourced from GitHub Actions
    secrets (`DEVELOPER_ID_P12_BASE64`, `P12_PASSWORD`, `NOTARY_KEY_P8_BASE64`,
    `NOTARY_KEY_ID`, `NOTARY_ISSUER_ID`, `UPDATE_SIGNING_KEY`, `DISCORD_WEBHOOK_URL`,
-   `HOMEBREW_TAP_TOKEN`) plus `github.token`. No plaintext secrets in the workflows; the
+   `HOMEBREW_TAP_TOKEN`, since removed with the stale Homebrew cask step) plus `github.token`. No plaintext secrets in the workflows; the
    permissions blocks are minimal per-workflow (`issue-link.yml` and `triage.yml` carry their
    own scoped permissions headers).
 

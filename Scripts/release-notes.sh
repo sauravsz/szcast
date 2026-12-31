@@ -12,7 +12,6 @@ SHA="${SHA:-$(git rev-parse HEAD)}"
 VERSION="${VERSION:-${TAG#v}}"
 DISPLAY_NAME="${DISPLAY_NAME:-szcast}"
 BUNDLE_ID="${BUNDLE_ID:-com.sauravsz.szcast}"
-CASK="${CASK:-szcast}"
 
 # Everything below this line is for the download page; the update window cuts here.
 MARKER="<!-- szcast:install -->"

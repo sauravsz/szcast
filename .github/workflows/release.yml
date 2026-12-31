@@ -6,7 +6,7 @@ run-name: "Szcast ${{ inputs.version }} · ${{ inputs.channel }} #${{ github.run
 # Connect key in the `release` environment; neither is configured, so the job fails at
 # `Import signing certificate`. It is kept intact so enablement is a matter of setting the secrets
 # documented in docs/signing.md — releases are currently built and signed locally, see
-# docs/release.md. Nothing here produces a notarized or Homebrew-installable artifact.
+# docs/release.md. Nothing here produces a notarized artifact.
 
 # Beta builds get an auto-incrementing suffix so re-running never collides.
 on:
@@ -66,17 +66,16 @@ jobs:
         run: |
           CHANNEL="${{ github.event.inputs.channel }}"
           BASE_VERSION="${{ github.event.inputs.version }}"
-          # Each channel is a distinct side-by-side app with its own name, bundle id and cask.
+          # Each channel is a distinct side-by-side app with its own name and bundle id.
           case "$CHANNEL" in
-            beta)   SUFFIX="-beta.${GITHUB_RUN_NUMBER}";  DISPLAY="Szcast Beta";  BUNDLE="com.sauravsz.szcast.beta";  CASK="szcast@beta";  PRERELEASE=true ;;
-            stable) SUFFIX="";                            DISPLAY="Szcast";       BUNDLE="com.sauravsz.szcast";       CASK="szcast";       PRERELEASE=false ;;
+            beta)   SUFFIX="-beta.${GITHUB_RUN_NUMBER}";  DISPLAY="Szcast Beta";  BUNDLE="com.sauravsz.szcast.beta";  PRERELEASE=true ;;
+            stable) SUFFIX="";                            DISPLAY="Szcast";       BUNDLE="com.sauravsz.szcast";       PRERELEASE=false ;;
           esac
           FULL="${BASE_VERSION}${SUFFIX}"
           {
             echo "full_version=${FULL}"
             echo "display_name=${DISPLAY}"
             echo "bundle_id=${BUNDLE}"
-            echo "cask_name=${CASK}"
             echo "dmg_file=Szcast-${FULL}.dmg"
             echo "zip_file=Szcast-${FULL}.zip"
             echo "prerelease=${PRERELEASE}"
@@ -168,7 +167,6 @@ jobs:
           VERSION: ${{ steps.meta.outputs.full_version }}
           DISPLAY_NAME: ${{ steps.meta.outputs.display_name }}
           BUNDLE_ID: ${{ steps.meta.outputs.bundle_id }}
-          CASK: ${{ steps.meta.outputs.cask_name }}
         run: ./Scripts/release-notes.sh "$RUNNER_TEMP/notes.md" "$RUNNER_TEMP/changelog.md"
 
       - name: Publish GitHub Release
@@ -196,7 +194,6 @@ jobs:
           CHANNEL: ${{ github.event.inputs.channel }}
           DISPLAY_NAME: ${{ steps.meta.outputs.display_name }}
           VERSION: ${{ steps.meta.outputs.full_version }}
-          CASK: ${{ steps.meta.outputs.cask_name }}
           TAG: v${{ steps.meta.outputs.full_version }}
         run: |
           if [ -z "${DISCORD_WEBHOOK_URL}" ]; then
@@ -205,13 +202,11 @@ jobs:
           fi
           if [ "${CHANNEL}" = "stable" ]; then COLOR=3066993; else COLOR=15844367; fi
           RELEASE_URL="${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/releases/tag/${TAG}"
-          INSTALL="brew install --cask ${CASK}"
           # jq keeps backticks literal; Components V2 forbids top-level `content`, hence @everyone.
           jq -n \
             --argjson color "${COLOR}" \
             --arg heading "## 🚀 ${DISPLAY_NAME} ${VERSION}" \
             --arg sub "Now available on the **${CHANNEL}** channel." \
-            --arg install "${INSTALL}" \
             --arg url "${RELEASE_URL}" \
             --rawfile changelog "${RUNNER_TEMP}/changelog.md" \
             '{
@@ -225,9 +220,7 @@ jobs:
                     accessory: { type: 2, style: 5, label: "Download", url: $url }
                   },
                   { type: 14 },
-                  { type: 10, content: ($changelog | rtrimstr("\n")) },
-                  { type: 14 },
-                  { type: 10, content: ("**Install / update via Homebrew**\n```\n" + $install + "\n```") }
+                  { type: 10, content: ($changelog | rtrimstr("\n")) }
                 ] }
               ]
             }' > payload.json
@@ -246,7 +239,6 @@ jobs:
       VERSION: ${{ needs.build.outputs.full_version }}
       DISPLAY_NAME: ${{ needs.build.outputs.display_name }}
       BUNDLE_ID: ${{ needs.build.outputs.bundle_id }}
-      CASK: szcast-universal
     steps:
       - uses: actions/checkout@v7
 
@@ -334,31 +326,3 @@ jobs:
             "dist/Szcast-Universal-${VERSION}.dmg" \
             "dist/Szcast-Universal-${VERSION}.zip" \
             "dist/Szcast-Universal-${VERSION}.zip.sig"
-
-      - name: Update Homebrew cask
-        env:
-          TAP_TOKEN: ${{ secrets.HOMEBREW_TAP_TOKEN }}
-        run: |
-          if [ -z "${TAP_TOKEN}" ]; then
-            echo "::warning::HOMEBREW_TAP_TOKEN secret not set — skipping cask bump."
-            exit 0
-          fi
-          SHA="$(shasum -a 256 "dist/Szcast-Universal-${VERSION}.dmg" | awk '{print $1}')"
-          git clone --depth 1 "https://x-access-token:${TAP_TOKEN}@github.com/sauravsz/homebrew-szcast.git" tap
-          CASK_FILE="tap/Casks/${CASK}.rb"
-          if [ ! -f "$CASK_FILE" ]; then
-            echo "::error::$CASK_FILE not found in tap."
-            exit 1
-          fi
-          sed -i '' -E "s|^  version \".*\"|  version \"${VERSION}\"|" "$CASK_FILE"
-          sed -i '' -E "s|^  sha256 \".*\"|  sha256 \"${SHA}\"|" "$CASK_FILE"
-          cd tap
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add "Casks/${CASK}.rb"
-          if git diff --cached --quiet; then
-            echo "No cask changes to commit."
-          else
-            git commit -m "${CASK} ${VERSION}"
-            git push
-          fi
