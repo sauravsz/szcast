@@ -4,7 +4,7 @@
 
 Press **⌘ Space** to open apps, find files, paste clipboard history, or check widgets. Dictate offline, record meeting notes, rewrite text with AI, and fill logins with no account required.
 
-[Download](https://github.com/sauravsz/szcast/releases/latest) · [Website & Interactive Previews](https://szcast.vercel.app) · [Docs](docs/README.md)
+[Download](https://github.com/sauravsz/szcast/releases/latest) · [Website & Interactive Previews](https://szcast.vercel.app) · [Documentation](https://szcast-docs.vercel.app)
 
 <a href="https://szcast.vercel.app/#usage">
   <picture>
@@ -27,7 +27,7 @@ Press **⌘ Space** to open apps, find files, paste clipboard history, or check 
 ## Privacy
 
 - **Autofill (⌘⇧L):** Requires Accessibility access and never submits forms. If a login has a one-time code, szcast copies it locally, skips clipboard history, and clears it after 30 seconds or on quit.
-- **Daily usage count:** On by default to count active Macs anonymously (random ID + app version, once per active day, no activity details). Turn it off anytime in **Settings → General → Share daily usage count**.
+- **Daily usage count:** On by default to count active Macs anonymously (random ID + app version, once per active day, no activity details). Turn it off anytime in **Settings → General → Share daily usage count**. [Read the full privacy details](https://szcast-docs.vercel.app/privacy).
 
 ## Quick Install
 

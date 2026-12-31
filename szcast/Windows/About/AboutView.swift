@@ -146,6 +146,10 @@ private struct AboutLink: Identifiable {
             detail: "szcast.vercel.app",
             url: URL(string: "https://szcast.vercel.app")!),
         AboutLink(
+            id: "documentation", glyph: .symbol("book"), title: String(localized: "Documentation"),
+            detail: "szcast-docs.vercel.app",
+            url: URL(string: "https://szcast-docs.vercel.app")!),
+        AboutLink(
             id: "github", glyph: .brand("BrandGitHub"), title: "GitHub",
             detail: "github.com/sauravsz/szcast",
             url: URL(string: "https://github.com/sauravsz/szcast")!),
