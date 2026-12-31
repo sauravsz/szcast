@@ -1046,13 +1046,13 @@ enum CalcDateTime {
         switch last {
         case "s", "sec", "secs", "second", "seconds":
             return DurUnit(seconds: 1, singular: "second", plural: "seconds", kind: .subSecond)
-        case "min", "mins", "minute", "minutes":
+        case "m", "min", "mins", "minute", "minutes":
             return DurUnit(seconds: 60, singular: "minute", plural: "minutes", kind: .subSecond)
         case "h", "hr", "hrs", "hour", "hours":
             return DurUnit(seconds: 3600, singular: "hour", plural: "hours", kind: .subSecond)
         case "d", "day", "days":
             return DurUnit(seconds: 86400, singular: "day", plural: "days", kind: .day)
-        case "wk", "week", "weeks":
+        case "w", "wk", "wks", "week", "weeks":
             return DurUnit(seconds: 604800, singular: "week", plural: "weeks", kind: .week)
         default:
             return nil
@@ -1075,9 +1075,23 @@ enum CalcDateTime {
             guard let amount = Double(atoms[index]), amount.isFinite else { return nil }
             var name = atoms[index + 1]
             index += 2
-            if index < atoms.count, businessDayPhrases.contains(name + atoms[index]) {
-                name += atoms[index]
-                index += 1
+            var hasTrailingComma = false
+            if name.hasSuffix(",") {
+                name.removeLast()
+                hasTrailingComma = true
+            }
+            if !hasTrailingComma, index < atoms.count {
+                var next = atoms[index]
+                var nextHasComma = false
+                if next.hasSuffix(",") {
+                    next.removeLast()
+                    nextHasComma = true
+                }
+                if businessDayPhrases.contains(name + next) {
+                    name += next
+                    hasTrailingComma = nextHasComma
+                    index += 1
+                }
             }
             let component: Calendar.Component
             let count: Double
@@ -1103,6 +1117,17 @@ enum CalcDateTime {
             durations.append(
                 DurationPhrase(count: value, component: component, subDay: subDay, businessDays: businessDays)
             )
+            // Optional `,` and/or `and` between duration terms — never leading or trailing.
+            var sawSeparator = hasTrailingComma
+            if !sawSeparator, index < atoms.count, atoms[index] == "," {
+                sawSeparator = true
+                index += 1
+            }
+            if index < atoms.count, atoms[index] == "and" {
+                sawSeparator = true
+                index += 1
+            }
+            if sawSeparator, index >= atoms.count { return nil }
         }
         return index == atoms.count && !durations.isEmpty ? durations : nil
     }
