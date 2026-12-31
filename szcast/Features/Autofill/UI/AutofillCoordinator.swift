@@ -169,6 +169,34 @@ final class AutofillCoordinator {
         }
     }
 
+    func requestAutoType(id: String, revision: String?, generation: UUID, pressReturn: Bool = false) {
+        guard let target = verifiedTarget(for: .bitwarden) else { return }
+        guard let preview = core.bitwardenService.authorizedLogin(
+            id: id, revision: revision, generation: generation, destination: target.destination)
+        else {
+            core.showMessage(String(localized: "No matching login URI for \(target.destination.label)."), tone: .danger)
+            return
+        }
+        if case .failure = CredentialAutoTypePlan.build(
+            username: preview.username, password: preview.password, pressReturn: pressReturn)
+        {
+            core.showMessage(
+                String(localized: "Auto-Type refuses credentials with control characters or newlines."),
+                tone: .danger)
+            return
+        }
+        autoType(
+            provider: .bitwarden, target: target.target, app: target.app,
+            expectedName: preview.name, pressReturn: pressReturn
+        ) { [weak self] in
+            guard let self,
+                  let item = core.bitwardenService.authorizedLogin(
+                    id: id, revision: revision, generation: generation, destination: target.destination)
+            else { return nil }
+            return Login(name: item.name, username: item.username, password: item.password, totpConfig: item.totpConfig)
+        }
+    }
+
     func requestKeeSZ(id: String, modified: Date?, generation: UInt64) {
         guard let target = verifiedTarget(for: .keesz) else { return }
         guard let name = core.keeSZService.authorizedEntry(
@@ -273,6 +301,58 @@ final class AutofillCoordinator {
                 clipboard.copyIfUnchanged(since: initialChangeCount) {
                     KdbxTotpParser.tokenInfo(for: config, at: Date()).currentCode
                 }
+            }
+        }
+    }
+
+    private func autoType(
+        provider: AutofillProvider,
+        target: AutofillTarget,
+        app: NSRunningApplication,
+        expectedName: String,
+        pressReturn: Bool,
+        authorize: @escaping @MainActor () -> Login?
+    ) {
+        let session = core.palette.focusToken
+        let deadline = ContinuousClock.now + .seconds(45)
+        let opID = UUID()
+        operationID = opID
+        operation = Task { [weak self] in
+            defer {
+                if let self, self.operationID == opID {
+                    self.operationID = nil
+                    self.operation = nil
+                }
+            }
+            guard let self, !Task.isCancelled, self.operationID == opID else { return }
+            guard ContinuousClock.now < deadline,
+                  core.isAutofillProviderEnabled(provider),
+                  core.paletteCoordinator.isShowing(mode(for: provider)),
+                  core.palette.focusToken == session, core.paletteCoordinator.targetApp == app else { return }
+            core.paletteCoordinator.hidePalette()
+            let postHideSession = core.palette.focusToken
+            for _ in 0..<20 {
+                guard !Task.isCancelled, self.operationID == opID,
+                      !core.paletteCoordinator.isVisible else { return }
+                let active = NSWorkspace.shared.frontmostApplication
+                if active == app || (active != nil && active != NSRunningApplication.current) { break }
+                do { try await Task.sleep(for: .milliseconds(25)) } catch { return }
+            }
+            guard !Task.isCancelled, self.operationID == opID,
+                  !core.paletteCoordinator.isVisible,
+                  core.palette.focusToken == postHideSession else { return }
+            guard ContinuousClock.now < deadline, NSWorkspace.shared.frontmostApplication == app,
+                  core.isAutofillProviderEnabled(provider),
+                  let item = authorize(),
+                  item.name == expectedName,
+                  case .success(let plan) = CredentialAutoTypePlan.build(
+                    username: item.username, password: item.password, pressReturn: pressReturn),
+                  await target.typeCredentials(plan)
+            else {
+                core.showMessage(
+                    String(localized: "Auto-Type stopped. Check the active login form and try again."),
+                    tone: .danger)
+                return
             }
         }
     }

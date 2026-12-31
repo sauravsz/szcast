@@ -1,6 +1,10 @@
 import AppKit
 import ApplicationServices
+import Carbon.HIToolbox
 import Security
+#if canImport(TextDeliveryCore)
+import TextDeliveryCore
+#endif
 
 @MainActor
 struct AutofillTarget {
@@ -191,6 +195,111 @@ struct AutofillTarget {
             guard Self.set(name, on: username), stillFocused() else { return false }
         }
         return Self.set(secret, on: password)
+    }
+
+    func typeCredentials(_ plan: CredentialAutoTypePlan) async -> Bool {
+        guard AXIsProcessTrusted(), let expectedBundle = app.bundleIdentifier, stillFocused() else {
+            return false
+        }
+        var didPressTab = false
+        let requiresTab = plan.steps.contains(.pressTab)
+        let ok = await CredentialAutoTypePolicy.execute(
+            plan,
+            valid: {
+                if didPressTab {
+                    return self.stillSameWindowContext(
+                        expectedBundle: expectedBundle,
+                        requirePasswordField: self.password != nil)
+                }
+                return self.stillFocused()
+                    && self.app.bundleIdentifier == expectedBundle
+            },
+            sendTextCharacter: { character in
+                self.postUnicodeCharacter(character)
+            },
+            sendTab: {
+                guard self.postKey(CGKeyCode(kVK_Tab)) else { return false }
+                didPressTab = true
+                return true
+            },
+            sendReturn: {
+                guard !requiresTab || didPressTab else { return false }
+                guard self.stillSameWindowContext(
+                    expectedBundle: expectedBundle,
+                    requirePasswordField: self.password != nil)
+                else { return false }
+                return self.postKey(CGKeyCode(kVK_Return))
+            },
+            pause: { try await Task.sleep(for: .milliseconds(35)) },
+            afterTabPause: { try await Task.sleep(for: .milliseconds(60)) })
+        return ok
+    }
+
+    private func stillSameWindowContext(expectedBundle: String, requirePasswordField: Bool) -> Bool {
+        guard NSWorkspace.shared.frontmostApplication == app, !app.isTerminated,
+              app.bundleIdentifier == expectedBundle,
+              let live = Self.capture(app), live.destination == destination,
+              CFEqual(live.window, window), Self.same(live.password, password),
+              Self.same(live.username, username), Self.same(live.webArea, webArea)
+        else { return false }
+        if requirePasswordField, let password {
+            guard CFEqual(live.focus, password) else { return false }
+        } else if let username {
+            guard CFEqual(live.focus, username) else { return false }
+        }
+        return NSWorkspace.shared.frontmostApplication == app && !app.isTerminated
+    }
+
+    private func postUnicodeCharacter(_ character: String) -> Bool {
+        guard let source = CGEventSource(stateID: .hidSystemState) else { return false }
+        let chunks = Self.splitUTF16Chunks(character)
+        guard !chunks.isEmpty else { return false }
+        for units in chunks {
+            guard let down = CGEvent(keyboardEventSource: source, virtualKey: 0, keyDown: true),
+                  let up = CGEvent(keyboardEventSource: source, virtualKey: 0, keyDown: false)
+            else { return false }
+            down.flags = []
+            up.flags = []
+            units.withUnsafeBufferPointer { buffer in
+                guard let base = buffer.baseAddress else { return }
+                down.keyboardSetUnicodeString(stringLength: buffer.count, unicodeString: base)
+                up.keyboardSetUnicodeString(stringLength: buffer.count, unicodeString: base)
+            }
+            down.postToPid(app.processIdentifier)
+            up.postToPid(app.processIdentifier)
+        }
+        return true
+    }
+
+    private func postKey(_ keyCode: CGKeyCode) -> Bool {
+        guard let source = CGEventSource(stateID: .hidSystemState),
+              let down = CGEvent(keyboardEventSource: source, virtualKey: keyCode, keyDown: true),
+              let up = CGEvent(keyboardEventSource: source, virtualKey: keyCode, keyDown: false)
+        else { return false }
+        down.flags = []
+        up.flags = []
+        down.postToPid(app.processIdentifier)
+        up.postToPid(app.processIdentifier)
+        return true
+    }
+
+    private static func splitUTF16Chunks(_ text: String) -> [[UniChar]] {
+        #if canImport(TextDeliveryCore)
+        return UnicodeTypingChunk.split(text)
+        #else
+        var chunks: [[UniChar]] = []
+        var current: [UniChar] = []
+        current.reserveCapacity(4)
+        for scalar in text.unicodeScalars {
+            if current.count + UTF16.width(scalar) > 4 {
+                chunks.append(current)
+                current = []
+            }
+            UTF16.encode(scalar) { current.append($0) }
+        }
+        if !current.isEmpty { chunks.append(current) }
+        return chunks
+        #endif
     }
 
     private func stillFocused() -> Bool {

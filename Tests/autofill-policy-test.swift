@@ -2,7 +2,8 @@ import Foundation
 
 @main
 struct AutofillPolicyTest {
-    static func main() {
+    @MainActor
+    static func main() async {
         guard let page = URL(string: "https://login.example.org/signin") else { fatalError() }
         let site = AutofillDestination.web(page)
         let picker = AutofillPicker.matches(site)
@@ -91,6 +92,101 @@ struct AutofillPolicyTest {
             .accessibilityDenied, .untrustedApp, .unverifiedPage, .ambiguousForm, .noLoginForm
         ]
         precondition(Set(failures.map { "\($0)" }).count == 5)
-        print("PASS  Autofill policy")
+
+        // Credential Auto-Type plan & execution checks (strictly opt-in Return).
+        guard case .success(let defaultPlan) = CredentialAutoTypePlan.build(username: "alice", password: "secret")
+        else { fatalError("Expected valid default Auto-Type plan") }
+        precondition(!defaultPlan.submitsWithReturn)
+        precondition(defaultPlan.steps == [.typeText("alice"), .pressTab, .typeText("secret")])
+
+        guard case .success(let submitPlan) = CredentialAutoTypePlan.build(
+            username: "alice", password: "secret", pressReturn: true)
+        else { fatalError("Expected valid submit Auto-Type plan") }
+        precondition(submitPlan.submitsWithReturn)
+        precondition(submitPlan.steps == [.typeText("alice"), .pressTab, .typeText("secret"), .pressReturn])
+
+        guard case .success(let passwordOnly) = CredentialAutoTypePlan.build(username: "", password: "pw")
+        else { fatalError("Expected password-only plan") }
+        precondition(passwordOnly.steps == [.typeText("pw")])
+
+        guard case .success(let userOnly) = CredentialAutoTypePlan.build(username: "alice", password: "")
+        else { fatalError("Expected username-only plan") }
+        precondition(userOnly.steps == [.typeText("alice")])
+
+        guard case .failure(.missingCredentials) = CredentialAutoTypePlan.build(username: "", password: "")
+        else { fatalError("Empty credentials must fail") }
+
+        for bad in ["a\tb", "line\n", "line\r", "\u{1B}", "\u{F700}", "\u{2028}", String(repeating: "x", count: 2_049)] {
+            guard case .failure(.invalidText) = CredentialAutoTypePlan.build(username: bad, password: "ok")
+            else { fatalError("Invalid username must be rejected") }
+            guard case .failure(.invalidText) = CredentialAutoTypePlan.build(username: "ok", password: bad)
+            else { fatalError("Invalid password must be rejected") }
+        }
+
+        var events: [String] = []
+        var tabPaused = false
+        let ranDefault = await CredentialAutoTypePolicy.execute(
+            defaultPlan,
+            valid: { true },
+            sendTextCharacter: { events.append($0); return true },
+            sendTab: { events.append("<TAB>"); return true },
+            sendReturn: { fatalError("Return must never fire when pressReturn is false") },
+            pause: {},
+            afterTabPause: { tabPaused = true })
+        precondition(ranDefault && tabPaused && events.joined() == "alice<TAB>secret")
+
+        events = []
+        let ranSubmit = await CredentialAutoTypePolicy.execute(
+            submitPlan,
+            valid: { true },
+            sendTextCharacter: { events.append($0); return true },
+            sendTab: { events.append("<TAB>"); return true },
+            sendReturn: { events.append("<RET>"); return true },
+            pause: {})
+        precondition(ranSubmit && events.joined() == "alice<TAB>secret<RET>")
+
+        events = []
+        let abortedBeforeReturn = await CredentialAutoTypePolicy.execute(
+            submitPlan,
+            valid: { !events.joined().hasSuffix("secret") },
+            sendTextCharacter: { events.append($0); return true },
+            sendTab: { events.append("<TAB>"); return true },
+            sendReturn: { fatalError("Return must abort on focus loss") },
+            pause: {})
+        precondition(!abortedBeforeReturn && events.joined() == "alice<TAB>secret")
+
+        events = []
+        let abortedAfterTab = await CredentialAutoTypePolicy.execute(
+            defaultPlan,
+            valid: { !events.contains("<TAB>") },
+            sendTextCharacter: { events.append($0); return true },
+            sendTab: { events.append("<TAB>"); return true },
+            sendReturn: { fatalError() },
+            pause: {})
+        precondition(!abortedAfterTab && events.joined() == "alice<TAB>")
+
+        events = []
+        let failedSend = await CredentialAutoTypePolicy.execute(
+            defaultPlan,
+            valid: { true },
+            sendTextCharacter: { ch in events.append(ch); return ch != "i" },
+            sendTab: { fatalError() },
+            sendReturn: { fatalError() },
+            pause: {})
+        precondition(!failedSend && events.joined() == "ali")
+
+        let cancelledTask = Task {
+            await CredentialAutoTypePolicy.execute(
+                submitPlan,
+                valid: { true },
+                sendTextCharacter: { _ in fatalError() },
+                sendTab: { fatalError() },
+                sendReturn: { fatalError() },
+                pause: {})
+        }
+        cancelledTask.cancel()
+        let cancelledDone = await cancelledTask.value
+        precondition(!cancelledDone)
+        print("PASS  Autofill policy & Credential Auto-Type")
     }
 }

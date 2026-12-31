@@ -182,3 +182,110 @@ enum AutofillCaptureFailure: Error, Equatable, Sendable {
     case ambiguousForm
     case noLoginForm
 }
+
+enum CredentialAutoTypeStep: Equatable, Sendable {
+    case typeText(String)
+    case pressTab
+    case pressReturn
+}
+
+enum CredentialAutoTypeRejection: Error, Equatable, Sendable {
+    case missingCredentials
+    case invalidText
+}
+
+struct CredentialAutoTypePlan: Equatable, Sendable {
+    let steps: [CredentialAutoTypeStep]
+    let submitsWithReturn: Bool
+
+    private init(steps: [CredentialAutoTypeStep], submitsWithReturn: Bool) {
+        self.steps = steps
+        self.submitsWithReturn = submitsWithReturn
+    }
+
+    /// Builds a structural typing plan where Tab and Return are explicit steps, never interpolated
+    /// from secret text. Return submission is strictly opt-in (default `false`).
+    static func build(
+        username: String,
+        password: String,
+        pressReturn: Bool = false
+    ) -> Result<Self, CredentialAutoTypeRejection> {
+        let hasUsername = !username.isEmpty
+        let hasPassword = !password.isEmpty
+        guard hasUsername || hasPassword else {
+            return .failure(.missingCredentials)
+        }
+        if hasUsername && !CredentialAutoTypePolicy.acceptsFieldText(username) {
+            return .failure(.invalidText)
+        }
+        if hasPassword && !CredentialAutoTypePolicy.acceptsFieldText(password) {
+            return .failure(.invalidText)
+        }
+        var steps: [CredentialAutoTypeStep] = []
+        if hasUsername {
+            steps.append(.typeText(username))
+        }
+        if hasUsername && hasPassword {
+            steps.append(.pressTab)
+        }
+        if hasPassword {
+            steps.append(.typeText(password))
+        }
+        if pressReturn {
+            steps.append(.pressReturn)
+        }
+        return .success(Self(steps: steps, submitsWithReturn: pressReturn))
+    }
+}
+
+enum CredentialAutoTypePolicy {
+    static let maxFieldUTF16Count = 2_048
+    static let maxGraphemeUTF16Count = 16
+
+    static func acceptsFieldText(_ text: String) -> Bool {
+        guard !text.isEmpty, text.utf16.count <= maxFieldUTF16Count,
+              text.allSatisfy({ $0.utf16.count <= maxGraphemeUTF16Count }) else { return false }
+        return !text.unicodeScalars.contains {
+            CharacterSet.controlCharacters.contains($0)
+                || CharacterSet.newlines.contains($0)
+                || (0xF700...0xF8FF).contains($0.value)
+        }
+    }
+
+    /// Executes every character and structural key only while `valid()` holds and the task is alive.
+    /// Never writes to the clipboard and never logs credential text.
+    @MainActor
+    static func execute(
+        _ plan: CredentialAutoTypePlan,
+        valid: () -> Bool,
+        sendTextCharacter: (String) -> Bool,
+        sendTab: () -> Bool,
+        sendReturn: () -> Bool,
+        pause: () async throws -> Void = { try await Task.sleep(for: .milliseconds(25)) },
+        afterTabPause: (() async throws -> Void)? = nil
+    ) async -> Bool {
+        guard !plan.steps.isEmpty else { return false }
+        for step in plan.steps {
+            switch step {
+            case .typeText(let text):
+                guard acceptsFieldText(text) else { return false }
+                for character in text {
+                    do { try await pause() } catch { return false }
+                    guard !Task.isCancelled, valid(), sendTextCharacter(String(character)) else { return false }
+                }
+            case .pressTab:
+                do { try await pause() } catch { return false }
+                guard !Task.isCancelled, valid(), sendTab() else { return false }
+                if let afterTabPause {
+                    do { try await afterTabPause() } catch { return false }
+                    guard !Task.isCancelled else { return false }
+                }
+            case .pressReturn:
+                guard plan.submitsWithReturn else { return false }
+                do { try await pause() } catch { return false }
+                guard !Task.isCancelled, valid(), sendReturn() else { return false }
+            }
+        }
+        return true
+    }
+}
