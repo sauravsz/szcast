@@ -1,10 +1,10 @@
 # szcast
 
-**One fast, private Mac app for launching, dictating, writing, and everyday tools.**
+**Fast, private native Mac launcher — offline dictation, branching workflows, live Markdown notes, and autofill with no account required.**
 
-Press **⌘ Space** to open apps, find files, paste clipboard history, or check widgets. Dictate offline, record meeting notes, rewrite text with AI, and fill logins with no account required.
+Unlike Spotlight or cloud-gated launchers, szcast runs locally on your Mac. Press **⌘ Space** for apps, files, clipboard history, widgets, and branching workflows; trigger opt-in Contextual Completion with **;;**; dictate offline with 10 vocabulary packs; write in live Markdown notes; and fill logins locally.
 
-[Download](https://github.com/sauravsz/szcast/releases/latest) · [Website & Interactive Previews](https://szcast.vercel.app) · [Documentation](https://szcast-docs.vercel.app)
+[Download](https://github.com/sauravsz/szcast/releases/latest) (**Apple Silicon · macOS 26+ · self-signed technical beta**) · [Website & Interactive Previews](https://szcast.vercel.app) · [Documentation](https://szcast-docs.vercel.app)
 
 <a href="https://szcast.vercel.app/#usage">
   <picture>
@@ -17,9 +17,9 @@ Press **⌘ Space** to open apps, find files, paste clipboard history, or check 
 
 ## What You Get
 
-- **Launcher & widgets:** Apps, files, links, calculator, currencies, crypto, time zones, emoji, and Focus-aware home widgets.
-- **Dictation & meetings:** Offline dictation in 65+ languages (**Accurate** or **Instant**), file transcription, and call notes with speaker labels.
-- **Notes, clipboard & snippets:** Markdown notes, searchable clipboard history (**⌘⇧V**), reusable snippets, and a reading list.
+- **Launcher & widgets:** Apps, files, links, calculator, currencies, crypto, time zones, emoji, Focus-aware home widgets, and branching workflows (`If`/`Otherwise`/`End If`).
+- **Dictation & meetings:** Offline dictation in 65+ languages (**Accurate** or **Instant**) with rules-first cleanup and 10 vocabulary packs, file transcription, and call notes with speaker labels.
+- **Notes, clipboard & snippets:** Live Markdown notes, searchable clipboard history (**⌘⇧V**), reusable snippets, opt-in Contextual Completion (**;;**), and a reading list.
 - **AI assistant:** Chat anytime (**⌥ Space**) or rewrite selected text with Apple Intelligence, OpenAI, Gemini, Groq, Ollama, or local models.
 - **Passwords & autofill:** Bitwarden or self-hosted Vaultwarden (sign in in Settings or the launcher), KeePass vaults via KeeSZ with Touch ID, offline two-factor codes (**Hyper+T**), and **⌘⇧L** login autofill.
 - **Mac tools & extensions:** Window snapping, per-monitor brightness, screen text and QR capture (**⌥⇧2**), keyboard cleaning lock, eye breaks, system stats, Raycast extensions, and six adaptive themes.
