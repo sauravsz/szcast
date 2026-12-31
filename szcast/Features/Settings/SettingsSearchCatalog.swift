@@ -991,7 +991,7 @@ enum SettingsSearchCatalog {
     private static let completion: [SettingsSearchEntry] = [
         .init(
             pane: .completion,
-            keywords: ["contextual", "completion", "tabtype", ";;", "trigger", "popup", "rex", "ssh", "providers"]),
+            keywords: ["contextual", "completion", "tabtype", ";;", "trigger", "rex", "ssh", "providers"]),
         .init(
             .completionCompletion, "Enable contextual completion",
             keywords: ["enable", "keystrokes", "accessibility", "opt-in", "secure input"]),

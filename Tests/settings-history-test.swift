@@ -153,7 +153,7 @@ struct SettingsHistoryTests {
             ("caps lock", .general),
             ("launch at login", .general),
             ("automatically check for updates", .general),
-            ("popup", .general),
+            ("popup", .completion),
             ("fallbacks", .general),
             ("navigation", .general),
             ("accessibility", .general),
@@ -180,6 +180,12 @@ struct SettingsHistoryTests {
             shortcutsResults.first?.tab == .dictation && shortcutsResults.first?.title == "Shortcut"
                 && shortcutsResults.contains(where: { $0.tab == .appleShortcuts && $0.anchor == nil }),
             "“shortcuts” ranks Dictation › Shortcut first while keeping Apple Shortcuts")
+        let popupResults = SettingsSearchCatalog.results(for: "popup")
+        expect(
+            popupResults.contains(where: {
+                $0.tab == .general && $0.title == "Automatically check for updates"
+            }),
+            "“popup” keeps General › Automatically check for updates in results")
     }
 
     /// The anchor carries the pane, so a row filed under the wrong one cannot be written.
