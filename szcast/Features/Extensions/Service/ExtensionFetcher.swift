@@ -480,7 +480,8 @@ enum ExtensionAsyncProcess {
         }
 
         return try await withCheckedThrowingContinuation { continuation in
-            // Wait for any in-flight `read()` on each fd before attaching `PipeAccumulator` so handlers never race `availableData`.
+            // Wait for any in-flight `read()` on each fd before attaching `PipeAccumulator`
+            // so handlers never race `availableData`.
             DispatchQueue.global(qos: .userInitiated).async {
                 let stdoutSettled = stdoutGroup.wait(timeout: .now() + .seconds(2)) == .success
                 let stderrSettled = stderrGroup.wait(timeout: .now() + .seconds(2)) == .success
