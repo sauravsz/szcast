@@ -620,7 +620,8 @@ private enum ClipboardSyntaxHighlighter {
 
     private static let commentRegex = try? NSRegularExpression(pattern: "(//.*|#.*|--.*)", options: [])
     private static let stringRegex = try? NSRegularExpression(pattern: "\"(\\\\.|[^\"])*\"|'(\\\\.|[^'])*'", options: [])
-    private static let numberRegex = try? NSRegularExpression(pattern: "\\b(\\d+(\\.\\d+)?|true|false|nil|null|None)\\b", options: [])
+    private static let numberRegex = try? NSRegularExpression(
+        pattern: "\\b(\\d+(\\.\\d+)?|true|false|nil|null|None)\\b", options: [])
     private static let keywordRegex = try? NSRegularExpression(
         pattern:
             "\\b(func|let|var|const|def|class|struct|enum|import|from|return|if|else|switch|case|"

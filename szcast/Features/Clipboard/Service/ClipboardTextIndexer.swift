@@ -77,7 +77,12 @@ final class ClipboardTextIndexer {
                     continue
                 }
                 guard self.canRun() else {
-                    do { try await Task.sleep(for: .seconds(Self.idleWindow), tolerance: .seconds(min(5, Self.idleWindow * 0.1))) } catch { return }
+                    let tolerance = min(5, Self.idleWindow * 0.1)
+                    do {
+                        try await Task.sleep(for: .seconds(Self.idleWindow), tolerance: .seconds(tolerance))
+                    } catch {
+                        return
+                    }
                     continue
                 }
                 let generation = self.store.extractionGeneration
