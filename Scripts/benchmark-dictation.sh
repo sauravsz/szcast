@@ -70,6 +70,8 @@ SWIFT
         "$repo/szcast/Features/Dictation/Model/DictationLanguage.swift" \
         "$repo/szcast/Features/Dictation/Model/DictationAudioChunks.swift" \
         "$repo/szcast/Features/Dictation/Model/DictationTextFormatter.swift" \
+        "$repo/szcast/Features/Dictation/Model/DictationTextFormatter+Punctuation.swift" \
+        "$repo/szcast/Features/Dictation/Model/DictationTextFormatter+SelfRepair.swift" \
         "$repo/szcast/Features/Dictation/Model/DictationS1Settings.swift" \
         "$repo/szcast/Features/Dictation/Model/DictationIdleRelease.swift" \
         "$repo/szcast/Features/Dictation/Model/CustomWord.swift" \
@@ -116,6 +118,8 @@ if [ "${1:-}" = "--e2e" ]; then
         "$repo/szcast/Features/Dictation/Model/DictationLanguage.swift" \
         "$repo/szcast/Features/Dictation/Model/DictationAudioChunks.swift" \
         "$repo/szcast/Features/Dictation/Model/DictationTextFormatter.swift" \
+        "$repo/szcast/Features/Dictation/Model/DictationTextFormatter+Punctuation.swift" \
+        "$repo/szcast/Features/Dictation/Model/DictationTextFormatter+SelfRepair.swift" \
         "$repo/szcast/Features/Dictation/Model/DictationS1Settings.swift" \
         "$repo/szcast/Features/Dictation/Model/DictationIdleRelease.swift" \
         "$repo/szcast/Features/Dictation/Model/OffMainModelTeardown.swift" \
