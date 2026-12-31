@@ -34,4 +34,4 @@ Once you have [installed szcast and cleared Gatekeeper](/getting-started/install
 - [Keyboard Shortcuts](/getting-started/shortcuts/) for default navigation and Settings <kbd>⌘1</kbd> / <kbd>⌘2</kbd> section stepping.
 - [Dictation Overview](/dictation/) for speech models, pause handling, and cancel rescue.
 - [Cleanup Modes & Dictionary](/dictation/cleanup-and-dictionary/) to tune rules-first cleanup and Everyday English word fixes.
-- [Settings Map](/reference/settings-map/) to jump straight to any of the 34 tabs via `szcast://settings/` deep links.
+- [Settings Map](/reference/settings-map/) to jump straight to any of the 35 tabs via `szcast://settings/` deep links.
