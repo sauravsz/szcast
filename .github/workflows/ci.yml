@@ -80,6 +80,7 @@ jobs:
             settings-file-test \
             launcher-settings-file-test \
             backup-archive-test \
+            backup-scheduler-test \
             updates-test \
             update-check-test \
             settings-history-test \

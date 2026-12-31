@@ -6,15 +6,28 @@ import Observation
 final class BackupScheduler {
     private static let storageKey = "encryptedBackupSchedule.v1"
     private unowned let core: AppCore
+    private let defaults: UserDefaults
+    private let now: @Sendable () -> Date
+    private let planProvider: @MainActor (AppCore) -> BackupComposer.Plan
     @ObservationIgnored private var timer: Task<Void, Never>?
     @ObservationIgnored private var job: Task<Void, Never>?
     private(set) var schedule: BackupSchedule?
     private(set) var busy = false
     private(set) var error: String?
 
-    init(core: AppCore) {
+    init(
+        core: AppCore,
+        defaults: UserDefaults = .standard,
+        now: @escaping @Sendable () -> Date = { Date() },
+        planProvider: @escaping @MainActor (AppCore) -> BackupComposer.Plan = {
+            BackupComposer.plan([.configuration, .snippets], from: $0)
+        }
+    ) {
         self.core = core
-        if let data = UserDefaults.standard.data(forKey: Self.storageKey) {
+        self.defaults = defaults
+        self.now = now
+        self.planProvider = planProvider
+        if let data = defaults.data(forKey: Self.storageKey) {
             schedule = try? JSONDecoder().decode(BackupSchedule.self, from: data)
         }
     }
@@ -36,13 +49,17 @@ final class BackupScheduler {
     }
 
     func runIfDue() {
-        if schedule?.due(at: Date()) == true { backUp() }
+        if schedule?.due(at: now()) == true { backUp() }
+    }
+
+    func waitForCurrentJob() async {
+        await job?.value
     }
 
     private func save(_ value: BackupSchedule) {
         do {
             let data = try JSONEncoder().encode(value)
-            UserDefaults.standard.set(data, forKey: Self.storageKey)
+            defaults.set(data, forKey: Self.storageKey)
             schedule = value
             error = nil
         } catch {
@@ -87,7 +104,7 @@ final class BackupScheduler {
     func forget() {
         guard !busy else { return }
         stop()
-        UserDefaults.standard.removeObject(forKey: Self.storageKey)
+        defaults.removeObject(forKey: Self.storageKey)
         schedule = nil
         error = nil
     }
@@ -96,7 +113,8 @@ final class BackupScheduler {
         guard let schedule, !busy else { return }
         busy = true
         error = nil
-        let plan = BackupComposer.plan([.configuration, .snippets], from: core)
+        let plan = planProvider(core)
+        let clock = now
         job = Task { [weak self] in
             guard let self else { return }
             defer {
@@ -104,7 +122,7 @@ final class BackupScheduler {
                 busy = false
             }
             do {
-                let (updated, cleanupFailed) = try await Self.write(plan, to: schedule)
+                let (updated, cleanupFailed) = try await Self.write(plan, to: schedule, now: clock)
                 save(updated)
                 if cleanupFailed { error = String(localized: "Backup saved. Some older copies couldn’t be removed.") }
             } catch {
@@ -114,7 +132,7 @@ final class BackupScheduler {
     }
 
     @concurrent private static func write(
-        _ plan: BackupComposer.Plan, to schedule: BackupSchedule
+        _ plan: BackupComposer.Plan, to schedule: BackupSchedule, now: @Sendable () -> Date
     ) async throws -> (BackupSchedule, Bool) {
         var stale = false
         let folder = try URL(
@@ -145,7 +163,7 @@ final class BackupScheduler {
         }
         let backup = EncryptedBackup(
             version: plan.appVersion,
-            created: Date(),
+            created: now(),
             configuration: settings,
             snippets: serializedSnippets,
             snippetPaths: relativePaths,
@@ -167,7 +185,9 @@ final class BackupScheduler {
         return (updated, !failed.isEmpty)
     }
 
-    @concurrent static func stage(file: URL, code: String) async throws -> (BackupStaging, BackupManifest) {
+    @concurrent static func stage(
+        file: URL, code: String, stagingBase: URL = AppPaths.caches()
+    ) async throws -> (BackupStaging, BackupManifest) {
         let values = try file.resourceValues(forKeys: [.isRegularFileKey, .fileSizeKey])
         guard values.isRegularFile == true, let size = values.fileSize, size <= EncryptedBackup.maximumSize else {
             throw EncryptedBackup.Failure.invalid
@@ -180,7 +200,7 @@ final class BackupScheduler {
         let manifest = BackupManifest(
             appVersion: backup.version, createdAt: backup.created,
             counts: [BackupCategory.configuration.rawValue: 1, BackupCategory.snippets.rawValue: backup.snippets.count])
-        let staging = try BackupStaging()
+        let staging = try BackupStaging(base: stagingBase)
         do {
             let bundle = staging.bundle
             try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: staging.root.path)
