@@ -20,40 +20,36 @@ behind.
 
 ## Oversized-file and modularization tracker
 
-Baseline captured on disk in December 2026 across **1,184 non-redacted Swift files (279,928 lines)**:
+Current non-generated, non-redacted counts tracked by `Scripts/check-quality-budgets.sh` (`szcast/` + `Packages/`):
 
-- **13** non-generated, non-redacted files exceed **1,500 lines** (hard CI ratchet: `MAX_FILES_OVER_1500=13`, `MAX_SINGLE_FILE_LINES=2450`).
-- **35** non-generated, non-redacted files exceed **1,000 lines** (informational output in `Scripts/check-quality-budgets.sh`).
+- **7** non-generated, non-redacted files exceed **1,500 lines** (hard CI ratchet: `MAX_FILES_OVER_1500=7`, `MAX_SINGLE_FILE_LINES=1900`).
+- **30** non-generated, non-redacted files exceed **1,000 lines** (informational output in `Scripts/check-quality-budgets.sh`).
 - Excluded from counting and ratchets: `*.generated.swift` (for example `EmojiData.generated.swift`, 2,142 lines) and redacted vault paths.
 
-`szcast/Palette/RootPaletteView.swift` was split from 2,575 lines down to 422 lines into focused `+*.swift` extensions. Largest remaining non-generated, non-redacted Swift files to prioritize for incremental splitting:
+Already split into focused `+*.swift` extensions: `RootPaletteView.swift` (`2,575 → 422`), `DictationDictionaryStore.swift` (`2,425 → 513`), `BitwardenService.swift` (`2,031 → 542`), `BitwardenScreen.swift` (`1,875 → 494`), `ModelLibrarySettingsView.swift` (`1,812 → 371`), `DictationTextFormatter.swift` (`1,804 → 491`), and `ExtensionManager.swift` (`1,732 → 291`). Largest remaining non-generated, non-redacted Swift files:
 
 | Lines | File | Split direction |
 | --- | --- | --- |
-| 2,425 | `szcast/Features/Dictation/Service/DictationDictionaryStore.swift` | Split storage/IO, vocabulary matching, and CSV/pack import helpers |
-| 1,846 | `szcast/Features/Settings/AppSettings.swift` | Stored properties and `init()` remain after extracting `+Helpers`, `+Loading`, and `+Types`; split into scoped setting groups if refactored |
-| 1,884 | `szcast/Features/Bitwarden/Service/BitwardenService.swift` | Separate transport/session state, vault sync, and autofill lookup |
-| 1,812 | `szcast/Features/Settings/Panes/ModelLibrarySettingsView.swift` | Extract model rows, download controls, and status cards |
-| 1,804 | `szcast/Features/Dictation/Model/DictationTextFormatter.swift` | Separate rule stages (punctuation, casing, dictionary replacement, filler removal) |
-| 1,732 | `szcast/Features/Extensions/Service/ExtensionManager.swift` | Split lifecycle/install, runtime bridge dispatch, and refresh scheduling |
+| 1,849 | `szcast/Features/Settings/AppSettings.swift` | Stored properties and `init()` remain after extracting `+Helpers`, `+Loading`, and `+Types`; split into scoped setting groups if refactored |
 | 1,721 | `szcast/Features/AI/UI/AIChatCoordinator.swift` | Split streaming lifecycle, attachment handling, and conversation actions |
 | 1,716 | `szcast/Features/Dictation/Service/DictationSourceScanner.swift` | Separate source discovery from parsing/redaction filtering |
 | 1,704 | `szcast/Features/Dictation/Service/DictationWordRepository.swift` | Split persistence from ranking/extraction |
-| 1,674 | `szcast/Features/Bitwarden/UI/BitwardenScreen.swift` | Extract list rows, detail inspector, and action menus |
 | 1,647 | `szcast/Features/Completion/Service/CompletionCoordinator.swift` | Split trigger tracking, candidate ranking, and insertion |
 | 1,547 | `szcast/Features/TextInjection/Service/TextInjector.swift` | Separate AX insertion, synthetic event typing, and pasteboard fallback |
 | 1,501 | `szcast/Features/Clipboard/Model/ClipboardStore.swift` | Separate SQLite schema/migrations, queries, and pruning |
 
 ### Swift package modularization tracker
 
-There is **no `Package.swift`** in the repository yet; standalone `swiftc` harnesses in
-`Scripts/run-tests.sh` currently enforce module purity. Before introducing local Swift packages,
-confirm build-time and XcodeGen complexity wins justify the migration. Best first candidates are
-already Foundation-only `Model/` folders:
+Four local Foundation-only Swift packages are extracted under `Packages/` and run via `swift test` in CI:
 
-- `szcast/Features/Calculator/Model/` — pure evaluator, currencies, date/time grammar
-- `szcast/Features/BrowserLink/Model/` — protocol wire types and site matcher
-- `szcast/Features/WindowManagement/Model/` — layout/room geometry and placement engines
+- `Packages/SzcastBrowserLinkCore` — protocol wire types and site matcher (shared by `Szcast` and `BrowserLinkHost`)
+- `Packages/SzcastNotesCore` — notes model and Markdown helpers (`NoteSearch.swift` stays in `szcast` due to `FuzzyMatch`)
+- `Packages/SzcastURLCore` — pure `URLSanitizer` (`EphemeralHTTP` stays in `szcast/Platform/`)
+- `Packages/SzcastCalcCore` — calculator evaluator, currencies, date/time grammar, and `CountryZoneData.generated.swift`
+
+Next pure-model candidates:
+
+- `szcast/Features/WindowManagement/Model/` — layout/room geometry and placement engines (decouple `LocalizedResource` first)
 - `szcast/Features/Quicklinks/Model/` and `szcast/Features/Uninstall/Model/` — pure policies and stores
 
 Track any approved extraction here with its package boundary and harness impact.
