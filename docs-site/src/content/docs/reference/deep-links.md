@@ -92,13 +92,13 @@ open -g 'szcast://window-size?arguments=%7B%22width%22%3A%2270%25%22%2C%22height
 
 ## Settings Slugs
 
-All 34 public `szcast://settings/<slug>` routes use kebab-case (matching `SettingsTab.slug` in source):
+All 33 public `szcast://settings/<slug>` routes use kebab-case (matching `SettingsTab.slug` in source):
 
 | Group | Slugs |
 | --- | --- |
-| **Launcher & Search** | `general` (also accepts `fallbacks`, `navigation`, `permissions`), `appearance`, `applications`, `commands`, `quicklinks`, `file-search`, `widgets`, `emoji`, `system-settings`, `system-actions` |
-| **Dictation & Meetings** | `dictation`, `notetaker`, `model-library` |
-| **Notes & Clipboard** | `notes`, `clipboard`, `snippets`, `systems-reader` |
+| **Launcher & Search** | `general` (also accepts `fallbacks`, `navigation`, `permissions`), `appearance`, `applications`, `commands`, `quicklinks`, `file-search`, `emoji`, `system-settings`, `system-actions` |
+| **Dictation & Meetings** | `dictation` (also accepts `notetaker`), `model-library` |
+| **Notes & Clipboard** | `notes`, `clipboard`, `snippets`, `completion`, `systems-reader` |
 | **AI Assistant** | `ai`, `quick-actions` |
 | **Accounts, Privacy & Reference** | `bitwarden`, `autofill`, `duckduckgo-email`, `backup`, `changelog`, `about` |
 | **Mac Tools & Extensions** | `window-management`, `display-tweaks`, `eye-breaks`, `clean-keyboard`, `stats`, `calendar`, `apple-shortcuts`, `extensions`, `extended-features` |
@@ -107,7 +107,7 @@ All 34 public `szcast://settings/<slug>` routes use kebab-case (matching `Settin
 
 Pass any slug below to `szcast://command/<slug>`:
 
-- **Core Productivity:** `calculator-history`, `clipboard-history`, `paste-sequentially`, `search-emoji`, `search-files`, `search-menu-items`, `switch-windows`, `switch-windows-backwards`, `define`, `show-notes`, `create-note`, `create-daily-note`, `search-notes`, `search-snippets`, `create-snippet`, `create-quicklink`, `search-quicklinks`, `import-quicklinks`, `export-quicklinks`, `manage-widgets`, `hide-widgets`, `show-widgets`, `toggle-widget-visibility`, `clean-clipboard-url`
+- **Core Productivity:** `calculator-history`, `clipboard-history`, `paste-sequentially`, `search-emoji`, `search-files`, `search-menu-items`, `switch-windows`, `switch-windows-backwards`, `define`, `show-notes`, `create-note`, `create-daily-note`, `search-notes`, `search-snippets`, `create-snippet`, `create-quicklink`, `search-quicklinks`, `import-quicklinks`, `export-quicklinks`, `clean-clipboard-url`
 - **Window Management:** `create-window-layout`, `capture-window-layout`, `switch-room`, `create-room`, `switch-to-previous-room`, `tidy-current-room`
 - **AI & Quick Actions:** `ai-chat` (Quick AI), `ai-chat-window` (AI Chat window), `fix-grammar`, `rewrite`, `make-shorter`, `make-longer`, `simplify`, `change-tone`, `tone-professional`, `tone-casual`, `tone-direct`, `tone-academic`, `tone-diplomatic`, `translate`, `summarize`, `explain`, `find-action-items`, `convert-typescript`, `slack-reply`, `email-reply`, `summarize-youtube`, `ask-ai-about-screen-area`
 - **Dictation & Notetaker:** `dictation-insights`, `switch-transcription-model`, `transcript-studio`, `record-meeting`, `transcribe-media-url`

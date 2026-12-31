@@ -15,7 +15,6 @@ Open any section directly using `szcast://settings/<slug>` or step through the s
 | Commands | `szcast://settings/commands` |
 | Quicklinks | `szcast://settings/quicklinks` |
 | File Search | `szcast://settings/file-search` |
-| Widgets | `szcast://settings/widgets` |
 | Emoji & Symbols | `szcast://settings/emoji` |
 | System Settings | `szcast://settings/system-settings` |
 | System Actions | `szcast://settings/system-actions` |
@@ -24,8 +23,7 @@ Open any section directly using `szcast://settings/<slug>` or step through the s
 
 | Tab | Deep link |
 | --- | --- |
-| Dictation | `szcast://settings/dictation` |
-| Notetaker | `szcast://settings/notetaker` |
+| Dictation | `szcast://settings/dictation` *(also includes the `Notetaker` tab; `szcast://settings/notetaker` redirects here)* |
 | Model Library | `szcast://settings/model-library` |
 
 ## Notes & Clipboard
