@@ -84,6 +84,7 @@ export default defineConfig({
           items: [
             { label: 'Core Features Overview', slug: 'features' },
             { label: 'Clipboard & Snippets', slug: 'features/clipboard-and-snippets' },
+            { label: 'Contextual Completion', slug: 'features/completion' },
             { label: 'Notes & Window Management', slug: 'features/notes-and-windows' },
             { label: 'Calculator, Emoji, Quicklinks & Files', slug: 'features/calculator-emoji-quicklinks' },
           ],

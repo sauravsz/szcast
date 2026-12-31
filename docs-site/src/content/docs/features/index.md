@@ -13,6 +13,7 @@ szcast bundles everyday Mac launcher workflows in one native Swift app with no E
 | **Inline Calculator & Conversions** | On | Local calculation history | General (number format) |
 | **Clipboard History** | On | `clipboard.sqlite3` + PNG blobs | Clipboard |
 | **Snippets & Text Expansion** | On | Markdown files in `Snippets/` | Snippets |
+| **Contextual Completion** | Off | `~/.config/szcast/completion.{toml,json}` | Completion |
 | **Notes** | On | Markdown files in `Notes/` | Notes |
 | **Window Management** | On | UserDefaults (commands, layouts, rooms, custom sizes) | Window Management |
 | **Emoji & Symbols** | On | Bundled CLDR packs + pinned/recent JSON | Emoji & Symbols |
@@ -40,6 +41,12 @@ Read [Calculator, Emoji, Quicklinks & File Search](/features/calculator-emoji-qu
 - **Snippets & Text Expansion:** Plain Markdown files organized up to three folder levels deep with automatic keyword expansion, shared template placeholders, nested snippet references, and one-click imports from macOS Text Replacements, Alfred, and Raycast.
 
 Read [Clipboard History & Snippets](/features/clipboard-and-snippets/) for storage details, template syntax, and import instructions.
+
+### Contextual Completion
+
+- **Contextual Completion (Off by default):** Universal `;;` popup for snippets, project files, Git refs, scripts, AI skills, docs, smart filesystem paths, custom shell providers, and SSH/Rex remote sessions.
+
+Read [Contextual Completion](/features/completion/) for scopes, layered JSON/TOML configuration, and diagnostics.
 
 ### Notes & Window Management
 

@@ -35,6 +35,7 @@ Open any section directly using `szcast://settings/<slug>` or step through the s
 | Notes | `szcast://settings/notes` |
 | Clipboard | `szcast://settings/clipboard` |
 | Snippets | `szcast://settings/snippets` |
+| Completion | `szcast://settings/completion` |
 | Systems Reader | `szcast://settings/systems-reader` |
 
 ## AI Assistant
