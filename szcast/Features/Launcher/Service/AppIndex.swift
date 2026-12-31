@@ -611,10 +611,10 @@ final class AppIndex {
         _ records: [StoredSnippet],
         effectiveKeywords: [String: String] = [:]
     ) {
-        let entries =
+        let entries: [AppEntry] =
             records
             .filter { $0.snippet.isEnabled }
-            .map { record in
+            .map { (record: StoredSnippet) -> AppEntry in
                 let effectiveKeyword = effectiveKeywords[record.entryID] ?? record.snippet.keyword
                 var alternates: [String] = []
                 if let effectiveKeyword, !effectiveKeyword.isEmpty {

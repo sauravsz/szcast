@@ -919,12 +919,14 @@ struct RootPaletteView: View {
             }
             // The first show builds this view after `prepare`, so no handler saw that reset.
             .onAppear {
-                vm.navigationRowID = { [weak coordinator = snapshotCoordinator] mode, query, index in
-                    guard let snapshot = coordinator?.tracker.current,
+                let coord = snapshotCoordinator
+                let resolve: (PaletteMode, String, Int) -> String? = { [weak coord] mode, query, index in
+                    guard let snapshot = coord?.tracker.current,
                         snapshot.mode == mode.rawValue, snapshot.query == query
                     else { return nil }
                     return snapshot.rowID(at: index)
                 }
+                vm.navigationRowID = resolve
                 searchFocused = !screen.hidesSearchField
                 land()
                 if let request = vm.pendingArgument { focusPendingArgument(request) }
