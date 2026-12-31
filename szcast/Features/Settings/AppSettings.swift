@@ -1080,6 +1080,19 @@ final class AppSettings {
         didSet { defaults.set(snippetsEnabled, forKey: Key.snippetsEnabled.rawValue) }
     }
 
+    /// Global ;; completion trigger consent: default off and excluded from backups and settings.json.
+    var contextualCompletionEnabled: Bool {
+        didSet {
+            defaults.set(contextualCompletionEnabled, forKey: Key.contextualCompletionEnabled.rawValue)
+        }
+    }
+
+    var contextualCompletionTrigger: String {
+        didSet {
+            defaults.set(contextualCompletionTrigger, forKey: Key.contextualCompletionTrigger.rawValue)
+        }
+    }
+
     /// Off out of the box: on means szcast may read a selection anywhere and type over it.
     var quickActionsEnabled: Bool {
         didSet { defaults.set(quickActionsEnabled, forKey: Key.quickActionsEnabled.rawValue) }
@@ -1923,6 +1936,11 @@ final class AppSettings {
             || defaults.bool(forKey: Key.customCommandsShowInLauncher.rawValue)
         snippetsEnabled = defaults.object(forKey: Key.snippetsEnabled.rawValue) == nil
             || defaults.bool(forKey: Key.snippetsEnabled.rawValue)
+        // Capability-grant switch: stays off until explicitly enabled on this Mac.
+        contextualCompletionEnabled = defaults.bool(forKey: Key.contextualCompletionEnabled.rawValue)
+        contextualCompletionTrigger = CompletionTriggerDetector.normalizeTrigger(
+            defaults.string(forKey: Key.contextualCompletionTrigger.rawValue)
+                ?? CompletionTriggerDetector.defaultTrigger)
         quickActionsEnabled = defaults.object(forKey: Key.quickActionsEnabled.rawValue) == nil
             || defaults.bool(forKey: Key.quickActionsEnabled.rawValue)
         snippetsShowInLauncher =

@@ -111,6 +111,16 @@ final class AppCore {
         windowController: windowController, paletteCoordinator: paletteCoordinator,
         palette: palette,
         showMessage: { [unowned self] in self.showMessage($0, tone: $1) }, core: self)
+    @ObservationIgnored private var didCreateCompletionCoordinator = false
+    @ObservationIgnored private(set) lazy var completionCoordinator: CompletionCoordinator = {
+        didCreateCompletionCoordinator = true
+        return CompletionCoordinator(
+            settings: settings,
+            injector: textInjector,
+            learningStore: learningStore,
+            pasteboard: NSPasteboard.general,
+            showMessage: { [unowned self] in self.showMessage($0, tone: $1) })
+    }()
     @ObservationIgnored private var didCreateDictationCoordinator = false
     @ObservationIgnored private(set) lazy var dictationCoordinator: DictationCoordinator = {
         didCreateDictationCoordinator = true
@@ -975,6 +985,9 @@ final class AppCore {
                 Task { await snippetsStore.start() }
                 snippetCoordinator.startSnippetKeywordListener()
             }
+            if settings.contextualCompletionEnabled {
+                completionCoordinator.start()
+            }
             // Unconditional: a disabled feature has to take its command rows down with it.
             snippetCoordinator.applySnippetsLauncherPresence()
 
@@ -1250,6 +1263,9 @@ final class AppCore {
         inputSourceSwitcher.endSession()
         textInjector.prepareForTermination()
         snippetListener.stop()
+        if didCreateCompletionCoordinator {
+            completionCoordinator.stop()
+        }
         snippetsStore.stop()
         CleanKeyboardService.shared.stopCleaning()
         DisplayTweaksService.shared.restoreGamma()
@@ -1527,6 +1543,16 @@ final class AppCore {
                 _ = $0.adaptiveLearningExcludedPaths
             }, reproject: { $0.syncLearningConfiguration() })
         track({ _ = $0.snippetsEnabled }, reproject: { $0.snippetCoordinator.applySnippetsEnabled() })
+        track(
+            {
+                _ = $0.contextualCompletionEnabled
+                _ = $0.contextualCompletionTrigger
+            },
+            reproject: {
+                if $0.settings.contextualCompletionEnabled || $0.didCreateCompletionCoordinator {
+                    $0.completionCoordinator.applySettings()
+                }
+            })
         // Not a feature switch, but the same re-projection: a combo has the chord's ⇧ bit baked in.
         track({ _ = $0.hyperKeyIncludesShift }, reproject: { $0.applyHyperChord() })
         track(

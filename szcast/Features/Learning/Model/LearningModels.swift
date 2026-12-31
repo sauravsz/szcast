@@ -12,6 +12,7 @@ enum LearningScope: String, Codable, CaseIterable, Sendable {
     case emoji
     case window
     case actionMenu
+    case contextualCompletion
 }
 
 /// Relative behavioral evidence weight of a user action.

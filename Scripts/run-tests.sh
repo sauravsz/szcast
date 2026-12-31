@@ -1744,6 +1744,13 @@ run usage-day-test         szcast/Features/UsageCount/Model/*.swift
 run eye-break-test         szcast/Features/EyeBreaks/Model/*.swift
 run focus-timer-test       szcast/Features/FocusTimer/Model/*.swift \
                            szcast/Features/FocusTimer/Service/*.swift
+run completion-query-test  szcast/Features/Completion/Model/CompletionItem.swift \
+                           szcast/Features/Completion/Model/CompletionQuery.swift
+run completion-ranker-test szcast/Features/Learning/Model/LearningModels.swift \
+                           szcast/Features/Learning/Model/SuffixQueryMatcher.swift \
+                           szcast/Features/Learning/Model/AdaptiveRanker.swift \
+                           szcast/Features/Completion/Model/CompletionItem.swift \
+                           szcast/Features/Completion/Model/CompletionFuzzyRanker.swift
 run web-search-test        szcast/Features/AI/Model/WebSearchModel.swift \
                            szcast/Features/AI/Service/WebSearchService.swift
 run widgets-test           Szcast/Features/Widgets/Model/RootWidgetModels.swift

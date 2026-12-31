@@ -93,6 +93,11 @@ struct MenuBarMenu: View {
                 EyeBreakMenu(coordinator: core.eyeBreakCoordinator)
             }
         }
+        if core.settings.contextualCompletionEnabled,
+            let status = core.completionCoordinator.statusBanner
+        {
+            Text(status)
+        }
         Button("Check for Updates…") { core.updateCoordinator.checkForUpdates() }
         Button("Settings…") { core.settingsCoordinator.showSettings() }
             .keyboardShortcut(",")
