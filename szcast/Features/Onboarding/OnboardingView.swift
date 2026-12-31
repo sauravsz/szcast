@@ -26,6 +26,7 @@ struct OnboardingView: View {
         $0.approximateInstalledMegabytes < $1.approximateInstalledMegabytes
     }
     static let width: CGFloat = 520
+    private static let privacyDetailsURL = URL(string: "https://szcast-docs.vercel.app/privacy")!
     /// Only until the first layout measures the real one, which is what the window then takes.
     static let initialSize = CGSize(width: width, height: 352)
 
@@ -210,7 +211,21 @@ struct OnboardingView: View {
                         .accessibilityLabel(String(localized: "Share daily usage count"))
                 }
             }
-            caption(String(localized: "You can change these anytime in Settings."))
+            HStack(alignment: .firstTextBaseline, spacing: Theme.Spacing.md) {
+                caption(String(localized: "You can change these anytime in Settings."))
+                Spacer(minLength: 0)
+                Link(destination: Self.privacyDetailsURL) {
+                    HStack(spacing: 3) {
+                        Text(String(localized: "Read privacy details"))
+                        Image(systemName: "arrow.up.right")
+                            .font(.caption2.weight(.semibold))
+                            .accessibilityHidden(true)
+                    }
+                    .font(.caption)
+                    .foregroundStyle(Theme.Colors.settingsAccent)
+                }
+                .padding(.trailing, Theme.Spacing.xs)
+            }
         }
     }
 
