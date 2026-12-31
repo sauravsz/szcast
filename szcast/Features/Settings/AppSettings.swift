@@ -1,115 +1,10 @@
 import EventKit
 import SwiftUI
 
-/// Delay before a closed palette pops to root; an unset key reads as `.immediately`.
-enum PopToRootTimeout: Int, CaseIterable, Identifiable, Sendable {
-    case immediately = 0
-    case afterFive = 5
-    case afterFifteen = 15
-    case afterThirty = 30
-    case afterSixty = 60
-    case afterNinety = 90
-
-    var id: Int { rawValue }
-
-    var title: String {
-        self == .immediately
-            ? String(localized: "Immediately") : String(localized: "After \(rawValue) seconds")
-    }
-
-    var interval: TimeInterval { TimeInterval(rawValue) }
-}
-
-/// How early the join card appears, and how long past the start it stays. See UpcomingWindow.
-enum JoinWindow: Int, CaseIterable, Identifiable, Sendable {
-    case one = 1
-    case two = 2
-    case five = 5
-    case ten = 10
-    case fifteen = 15
-
-    var id: Int { rawValue }
-
-    var title: String { String(localized: "\(rawValue) minutes") }
-}
-
-/// How early the calendar item picks the next event up. Zero, which `integer(forKey:)` also
-/// returns unset, keeps it for the rest of today.
-enum MenuBarEvents: Int, CaseIterable, Identifiable, Sendable {
-    case today = 0
-    case two = 2
-    case five = 5
-    case ten = 10
-    case thirty = 30
-
-    var id: Int { rawValue }
-
-    var title: String {
-        self == .today ? String(localized: "Today") : String(localized: "\(rawValue) minutes before")
-    }
-}
-
-/// The calendar's independent menu-bar presence. Zero matches an unset preference.
-enum CalendarMenuBarDisplay: Int, CaseIterable, Identifiable, Sendable {
-    case disabled = 0
-    case meetingIcon = 1
-    case meetingTitle = 2
-
-    var id: Int { rawValue }
-
-    var title: String {
-        switch self {
-        case .disabled: String(localized: "Disabled")
-        case .meetingIcon: String(localized: "Meeting Icon")
-        case .meetingTitle: String(localized: "Meeting Title")
-        }
-    }
-}
-
-enum CalendarLauncherLimit: Int, CaseIterable, Identifiable, Sendable {
-    case one = 1
-    case three = 3
-    case five = 5
-    case all = 0
-
-    var id: Int { rawValue }
-
-    var title: String {
-        switch self {
-        case .one, .three, .five: String(localized: "\(rawValue) next")
-        case .all: String(localized: "All")
-        }
-    }
-
-    var maximum: Int? { self == .all ? nil : rawValue }
-}
-
-/// Whether a started event remains in the menu bar long enough to show its time left.
-enum HideCurrentEvent: Int, CaseIterable, Identifiable, Sendable {
-    case dontHide = -1
-    case automatically = 0
-    case afterFive = 5
-    case afterTen = 10
-    case afterThirty = 30
-
-    var id: Int { rawValue }
-
-    var title: String {
-        switch self {
-        case .dontHide: String(localized: "Keep visible — show time left")
-        case .automatically: String(localized: "Automatically")
-        default: String(localized: "After \(rawValue) minutes")
-        }
-    }
-
-    var hidesAtStart: Bool { self == .automatically }
-    var minutes: Int? { rawValue > 0 ? rawValue : nil }
-}
-
 @MainActor
 @Observable
 final class AppSettings {
-    @ObservationIgnored private let defaults = UserDefaults.standard
+    @ObservationIgnored let defaults = UserDefaults.standard
     private typealias Key = AppSettingsKey
 
     /// What `AppIndex` scans, in scan order; editing it re-indexes, being observed.
@@ -308,13 +203,6 @@ final class AppSettings {
         }
     }
 
-    func applyFunThemeTypography() {
-        let jakarta = BundledFontDefaults.family
-        settingsFontFamily = jakarta
-        launcherFontFamily = jakarta
-        defaults.set(jakarta, forKey: Key.chatFontFamily.rawValue)
-    }
-
     /// Whether Stats system monitoring is enabled.
     var statsEnabled: Bool {
         didSet { defaults.set(statsEnabled, forKey: Key.statsEnabled.rawValue) }
@@ -440,15 +328,6 @@ final class AppSettings {
         }
     }
 
-    var paletteMetrics: InterfaceMetrics {
-        InterfaceMetrics(
-            scale: interfaceSize.scale,
-            rowTitleSize: launcherRowTitleFontSize,
-            rowSubtitleSize: launcherRowSubtitleFontSize,
-            fontFamily: launcherFontFamily
-        )
-    }
-
     /// Font size for search result titles in the launcher palette (default: 14pt).
     var launcherRowTitleFontSize: CGFloat {
         didSet { defaults.set(Double(launcherRowTitleFontSize), forKey: Key.launcherRowTitleFontSize.rawValue) }
@@ -533,23 +412,6 @@ final class AppSettings {
         }
     }
 
-    func palettePosition(on display: String) -> CGPoint? {
-        palettePositions[display].flatMap { $0.count == 2 ? CGPoint(x: $0[0], y: $0[1]) : nil }
-    }
-
-    func setPalettePosition(_ offset: CGPoint?, on display: String, expandedCenter: Bool) {
-        if offset != nil && expandedCenter {
-            paletteExpandedCenterDisplays.insert(display)
-        } else {
-            paletteExpandedCenterDisplays.remove(display)
-        }
-        guard let offset else {
-            palettePositions.removeValue(forKey: display)
-            return
-        }
-        palettePositions[display] = [offset.x, offset.y]
-    }
-
     // Feature switches, off out of the box, and off means fully off.
     var fileSearchEnabled: Bool {
         didSet { defaults.set(fileSearchEnabled, forKey: Key.fileSearchEnabled.rawValue) }
@@ -573,11 +435,6 @@ final class AppSettings {
                 fileSearchRemovedDefaultPatterns,
                 forKey: Key.fileSearchRemovedDefaultPatterns.rawValue)
         }
-    }
-
-    var fileSearchEffectiveIgnorePatterns: [String] {
-        FileSearchIgnoreList.patterns(
-            added: fileSearchIgnorePatterns, removedDefaults: fileSearchRemovedDefaultPatterns)
     }
 
     var fileSearchShowInLauncher: Bool {
@@ -670,15 +527,6 @@ final class AppSettings {
 
     var dictationAlwaysPolish: Bool {
         didSet { defaults.set(dictationAlwaysPolish, forKey: Key.dictationAlwaysPolish.rawValue) }
-    }
-
-    var dictationCleanupMode: DictationCleanupMode {
-        get { DictationCleanupMode.resolve(s1Enabled: dictationS1Enabled, alwaysPolish: dictationAlwaysPolish) }
-        set {
-            let flags = newValue.flags
-            dictationS1Enabled = flags.s1Enabled
-            dictationAlwaysPolish = flags.alwaysPolish
-        }
     }
 
     var dictationDeterministicBacktracks: Bool {
@@ -1370,19 +1218,6 @@ final class AppSettings {
         didSet { defaults.set(focusTimerShowsInMenuBar, forKey: Key.focusTimerShowsInMenuBar.rawValue) }
     }
 
-    /// With no per-app list the bundle follows macOS's languages, so this runs before any lookup.
-    static func pinLanguage() {
-        UserDefaults.standard.set([storedLanguage.rawValue], forKey: Key.language.rawValue)
-    }
-
-    /// The app's own domain only: a plain read falls through to the global list.
-    private static var storedLanguage: AppLanguage {
-        AppLanguage(
-            storedPreferences: Bundle.main.bundleIdentifier
-                .flatMap(UserDefaults.standard.persistentDomain(forName:))?[Key.language.rawValue]
-                as? [String], systemPreferences: SystemLanguages.preferred)
-    }
-
     private static func runExtendedFeaturesMigration(defaults: UserDefaults) {
         guard defaults.object(forKey: Key.extendedFeaturesV1Migrated.rawValue) == nil else { return }
 
@@ -1418,11 +1253,6 @@ final class AppSettings {
 
         // Mark migrated so future updates never overwrite user settings
         defaults.set(true, forKey: Key.extendedFeaturesV1Migrated.rawValue)
-    }
-
-    /// Parses integer defaults from plist `Int`, non-bool `NSNumber`, or `NSArgumentDomain` numeric strings.
-    static func storedInt(forKey key: String, in defaults: UserDefaults) -> Int? {
-        StoredDefaults.int(forKey: key, in: defaults)
     }
 
     init() {
@@ -1839,79 +1669,20 @@ final class AppSettings {
         notetakerUseFallbackProviders = defaults.object(forKey: Key.notetakerUseFallbackProviders.rawValue) == nil
             || defaults.bool(forKey: Key.notetakerUseFallbackProviders.rawValue)
 
-        let isTweaksEnabled = defaults.bool(forKey: Key.displayTweaksEnabled.rawValue)
-        displayTweaksEnabled = isTweaksEnabled
-        displayTweaksDisplayID =
-            StoredDefaults.uint32(forKey: Key.displayTweaksDisplayID.rawValue, in: defaults) ?? 0
-        let hasMigratedDisplayTweaks = defaults.bool(forKey: Key.displayTweaksV1Migrated.rawValue)
-        let rawRed = StoredDefaults.clampedDouble(
-            forKey: Key.displayTweaksRed.rawValue, in: defaults, range: -100...200, fallback: 50.0)
-        let rawGreen = StoredDefaults.clampedDouble(
-            forKey: Key.displayTweaksGreen.rawValue, in: defaults, range: -100...200, fallback: 50.0)
-        let rawBlue = StoredDefaults.clampedDouble(
-            forKey: Key.displayTweaksBlue.rawValue, in: defaults, range: -100...200, fallback: 50.0)
-        let rawBlacks = StoredDefaults.clampedDouble(
-            forKey: Key.displayTweaksBlacks.rawValue, in: defaults, range: -100...200, fallback: 0.0)
-        let rawShadows = StoredDefaults.clampedDouble(
-            forKey: Key.displayTweaksShadows.rawValue, in: defaults, range: -100...200, fallback: 50.0)
-        let rawHighlights = StoredDefaults.clampedDouble(
-            forKey: Key.displayTweaksHighlights.rawValue, in: defaults, range: -100...200, fallback: 50.0)
-        let rawWhites = StoredDefaults.clampedDouble(
-            forKey: Key.displayTweaksWhites.rawValue, in: defaults, range: -100...200, fallback: 100.0)
-        let rawContrast = StoredDefaults.clampedDouble(
-            forKey: Key.displayTweaksContrast.rawValue, in: defaults, range: -100...200, fallback: 50.0)
-        let rawBrightness = StoredDefaults.clampedDouble(
-            forKey: Key.displayTweaksBrightness.rawValue, in: defaults, range: -100...200, fallback: 50.0)
-        if hasMigratedDisplayTweaks {
-            displayTweaksRed = rawRed
-            displayTweaksGreen = rawGreen
-            displayTweaksBlue = rawBlue
-            displayTweaksBlacks = rawBlacks
-            displayTweaksShadows = rawShadows
-            displayTweaksHighlights = rawHighlights
-            displayTweaksWhites = rawWhites
-            displayTweaksContrast = rawContrast
-            displayTweaksBrightness = rawBrightness
-        } else {
-            let migratedRed = rawRed <= 2.0 ? 50.0 : rawRed
-            let migratedGreen = rawGreen <= 2.0 ? 50.0 : rawGreen
-            let migratedBlue = rawBlue <= 2.0 ? 50.0 : rawBlue
-            let migratedBlacks = rawBlacks <= 1.0 && rawBlacks > 0.0 ? rawBlacks * 100.0 : rawBlacks
-            let migratedShadows = rawShadows <= 1.0 && rawShadows >= -1.0 ? 50.0 + rawShadows * 50.0 : rawShadows
-            let migratedHighlights = rawHighlights <= 1.0 && rawHighlights >= -1.0 ? 50.0 + rawHighlights * 50.0 : rawHighlights
-            let migratedWhites = rawWhites <= 1.0 ? 100.0 : rawWhites
-            let migratedContrast = rawContrast <= 1.0 && rawContrast >= -1.0 ? 50.0 + rawContrast * 50.0 : rawContrast
-            let migratedBrightness = rawBrightness <= 1.0 && rawBrightness >= -1.0 ? 50.0 + rawBrightness * 50.0 : rawBrightness
-            displayTweaksRed = migratedRed
-            displayTweaksGreen = migratedGreen
-            displayTweaksBlue = migratedBlue
-            displayTweaksBlacks = migratedBlacks
-            displayTweaksShadows = migratedShadows
-            displayTweaksHighlights = migratedHighlights
-            displayTweaksWhites = migratedWhites
-            displayTweaksContrast = migratedContrast
-            displayTweaksBrightness = migratedBrightness
-            defaults.set(migratedRed, forKey: Key.displayTweaksRed.rawValue)
-            defaults.set(migratedGreen, forKey: Key.displayTweaksGreen.rawValue)
-            defaults.set(migratedBlue, forKey: Key.displayTweaksBlue.rawValue)
-            defaults.set(migratedBlacks, forKey: Key.displayTweaksBlacks.rawValue)
-            defaults.set(migratedShadows, forKey: Key.displayTweaksShadows.rawValue)
-            defaults.set(migratedHighlights, forKey: Key.displayTweaksHighlights.rawValue)
-            defaults.set(migratedWhites, forKey: Key.displayTweaksWhites.rawValue)
-            defaults.set(migratedContrast, forKey: Key.displayTweaksContrast.rawValue)
-            defaults.set(migratedBrightness, forKey: Key.displayTweaksBrightness.rawValue)
-            defaults.set(true, forKey: Key.displayTweaksV1Migrated.rawValue)
-        }
-        let savedPreset = defaults.string(forKey: Key.displayTweaksPreset.rawValue) ?? "Default"
-        displayTweaksPreset = savedPreset
-        if let data = defaults.data(forKey: Key.displayTweaksGammaSetData.rawValue),
-           let decoded = try? JSONDecoder().decode(DisplayTweaksService.GammaSetData.self, from: data) {
-            displayTweaksGammaSet = decoded
-        } else {
-            let preset = DisplayTweaksPreset(rawValue: savedPreset) ?? .gammaControl
-            displayTweaksGammaSet = DisplayTweaksService.GammaSetData.make(
-                for: preset == .neutral && isTweaksEnabled ? .gammaControl : preset)
-        }
+        let displayTweaks = Self.loadDisplayTweaks(from: defaults)
+        displayTweaksEnabled = displayTweaks.enabled
+        displayTweaksDisplayID = displayTweaks.displayID
+        displayTweaksRed = displayTweaks.red
+        displayTweaksGreen = displayTweaks.green
+        displayTweaksBlue = displayTweaks.blue
+        displayTweaksBlacks = displayTweaks.blacks
+        displayTweaksShadows = displayTweaks.shadows
+        displayTweaksHighlights = displayTweaks.highlights
+        displayTweaksWhites = displayTweaks.whites
+        displayTweaksContrast = displayTweaks.contrast
+        displayTweaksBrightness = displayTweaks.brightness
+        displayTweaksPreset = displayTweaks.preset
+        displayTweaksGammaSet = displayTweaks.gammaSet
         notesRendersMarkdown =
             defaults.object(forKey: Key.notesRendersMarkdown.rawValue) == nil
             || defaults.bool(forKey: Key.notesRendersMarkdown.rawValue)
