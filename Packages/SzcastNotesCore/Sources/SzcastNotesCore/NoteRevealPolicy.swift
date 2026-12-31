@@ -1,8 +1,8 @@
 import Foundation
 
 /// Obsidian Live Preview rules for which syntax markers reveal under focus and selection.
-enum NoteRevealPolicy {
-    static func revealedLines(
+public enum NoteRevealPolicy {
+    public static func revealedLines(
         selection: NSRange, markdown: NoteMarkdown, isFocused: Bool
     ) -> IndexSet {
         guard isFocused, selection.location != NSNotFound else { return IndexSet() }
@@ -16,7 +16,7 @@ enum NoteRevealPolicy {
     }
 
     /// Block decorations remain visually rendered while editing; only raw fence/frontmatter syntax reveals.
-    static func hidesMarker(of line: NoteMarkdown.Line, isRevealed: Bool) -> Bool {
+    public static func hidesMarker(of line: NoteMarkdown.Line, isRevealed: Bool) -> Bool {
         guard line.markerRange != nil else { return false }
         switch line.kind {
         case .bullet, .ordered, .task, .quote, .callout, .rule, .heading:
@@ -29,7 +29,7 @@ enum NoteRevealPolicy {
     }
 
     /// Token-level inline reveal: hide formatting syntax unless the caret touches that token.
-    static func hidesInlineMarkers(
+    public static func hidesInlineMarkers(
         of inline: NoteMarkdown.Inline, selection: NSRange, isFocused: Bool
     ) -> Bool {
         if case .image = inline.kind {
@@ -45,7 +45,7 @@ enum NoteRevealPolicy {
     }
 
     /// Never inside syntax its line hides: every spot there looks the same, and typing splits it.
-    static func restingCaret(
+    public static func restingCaret(
         _ proposed: Int, from previous: Int, steppingByCharacter: Bool, markdown: NoteMarkdown,
         revealed: IndexSet
     ) -> Int {
@@ -84,7 +84,7 @@ enum NoteRevealPolicy {
     }
 
     /// Carries a revealed set across an edit so stale lines can still be found and re-hidden.
-    static func shifted(
+    public static func shifted(
         _ revealed: IndexSet, editedOldLines: Range<Int>, editedNewLines: Range<Int>
     ) -> IndexSet {
         let delta = editedNewLines.count - editedOldLines.count

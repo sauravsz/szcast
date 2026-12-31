@@ -1,4 +1,7 @@
 import AppKit
+#if canImport(SzcastNotesCore)
+import SzcastNotesCore
+#endif
 
 /// Shared vector drawing and hit-test geometry helpers for Obsidian block bands, tables, and chrome.
 enum NoteBlockDrawingHelpers {

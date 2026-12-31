@@ -1,5 +1,8 @@
 import AppKit
 import SwiftUI
+#if canImport(SzcastNotesCore)
+import SzcastNotesCore
+#endif
 
 struct NoteEditorView: NSViewRepresentable {
     let input: NoteEditorInput

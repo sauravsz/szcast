@@ -1,6 +1,9 @@
 import CryptoKit
 import Darwin
 import Foundation
+#if canImport(SzcastNotesCore)
+import SzcastNotesCore
+#endif
 
 struct NotesRepository: Sendable {
     typealias TrashOperation = @Sendable (URL) throws -> Void

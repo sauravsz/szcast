@@ -1,6 +1,9 @@
 import AppKit
 import Darwin
 import os
+#if canImport(SzcastNotesCore)
+import SzcastNotesCore
+#endif
 
 /// Single owner of every long-lived manager. Wired up once from the app delegate.
 @MainActor

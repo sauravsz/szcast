@@ -1,4 +1,7 @@
 import Foundation
+#if canImport(SzcastNotesCore)
+import SzcastNotesCore
+#endif
 
 @MainActor
 @Observable

@@ -1,6 +1,9 @@
 import AppKit
 import SwiftUI
 import UniformTypeIdentifiers
+#if canImport(SzcastNotesCore)
+import SzcastNotesCore
+#endif
 
 @MainActor
 @Observable

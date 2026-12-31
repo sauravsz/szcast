@@ -1,6 +1,9 @@
 import AppKit
 import Carbon.HIToolbox
 import SwiftUI
+#if canImport(SzcastNotesCore)
+import SzcastNotesCore
+#endif
 
 @Observable
 @MainActor

@@ -1,13 +1,13 @@
 import Foundation
 
 /// Position of a line inside a multi-line Markdown band such as a callout, table, or math block.
-enum NoteBandEdge: Sendable, Equatable {
+public enum NoteBandEdge: Sendable, Equatable {
     case single
     case top
     case middle
     case bottom
 
-    static func at(index: Int, in count: Int) -> Self {
+    public static func at(index: Int, in count: Int) -> Self {
         if count <= 1 { return .single }
         if index == 0 { return .top }
         if index == count - 1 { return .bottom }
@@ -16,7 +16,7 @@ enum NoteBandEdge: Sendable, Equatable {
 }
 
 /// Obsidian-compatible callout categories parsed from `> [!TYPE]` quote headers.
-enum NoteCalloutKind: String, Sendable, Equatable, CaseIterable {
+public enum NoteCalloutKind: String, Sendable, Equatable, CaseIterable {
     case note
     case abstract
     case info
@@ -31,7 +31,7 @@ enum NoteCalloutKind: String, Sendable, Equatable, CaseIterable {
     case example
     case quote
 
-    init?(rawMarker: String) {
+    public init?(rawMarker: String) {
         let key = rawMarker.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         switch key {
         case "note": self = .note
@@ -51,7 +51,7 @@ enum NoteCalloutKind: String, Sendable, Equatable, CaseIterable {
         }
     }
 
-    var defaultTitle: String {
+    public var defaultTitle: String {
         switch self {
         case .note: "Note"
         case .abstract: "Summary"
@@ -69,7 +69,7 @@ enum NoteCalloutKind: String, Sendable, Equatable, CaseIterable {
         }
     }
 
-    var symbolName: String {
+    public var symbolName: String {
         switch self {
         case .note: "pencil"
         case .abstract: "doc.text"
@@ -89,26 +89,44 @@ enum NoteCalloutKind: String, Sendable, Equatable, CaseIterable {
 }
 
 /// Column alignment inside a GFM Markdown table.
-enum NoteTableAlignment: Sendable, Equatable {
+public enum NoteTableAlignment: Sendable, Equatable {
     case left
     case center
     case right
 }
 
 /// Layout and cell geometry derived from one parsed GFM table row.
-struct NoteTableLineInfo: Sendable, Equatable {
-    let position: NoteBandEdge
-    let isHeader: Bool
-    let isDelimiter: Bool
-    let alignments: [NoteTableAlignment]
-    let columnMaxChars: [Int]
-    let pipeRanges: [NSRange]
-    let cellRanges: [NSRange]
+public struct NoteTableLineInfo: Sendable, Equatable {
+    public let position: NoteBandEdge
+    public let isHeader: Bool
+    public let isDelimiter: Bool
+    public let alignments: [NoteTableAlignment]
+    public let columnMaxChars: [Int]
+    public let pipeRanges: [NSRange]
+    public let cellRanges: [NSRange]
+
+    public init(
+        position: NoteBandEdge,
+        isHeader: Bool,
+        isDelimiter: Bool,
+        alignments: [NoteTableAlignment],
+        columnMaxChars: [Int],
+        pipeRanges: [NSRange],
+        cellRanges: [NSRange]
+    ) {
+        self.position = position
+        self.isHeader = isHeader
+        self.isDelimiter = isDelimiter
+        self.alignments = alignments
+        self.columnMaxChars = columnMaxChars
+        self.pipeRanges = pipeRanges
+        self.cellRanges = cellRanges
+    }
 }
 
 /// Pure helpers that detect Obsidian block extensions and GFM table geometry without altering source.
-enum NoteObsidianBlockParser {
-    static func refine(
+public enum NoteObsidianBlockParser {
+    public static func refine(
         lines: inout [NoteMarkdown.Line], units: [UInt16]
     ) -> (tables: [Int: NoteTableLineInfo], quotes: [Int: NoteBandEdge]) {
         refineFrontmatter(lines: &lines, units: units)
@@ -419,19 +437,21 @@ enum NoteObsidianBlockParser {
 }
 
 /// Tracks collapsed headings and nested list sections per note without mutating disk Markdown.
-struct NoteFoldState: Sendable, Equatable {
+public struct NoteFoldState: Sendable, Equatable {
     private var foldedLineOffsetsByNote: [String: Set<Int>] = [:]
 
-    func foldedOffsets(for id: NoteID) -> Set<Int> {
+    public init() {}
+
+    public func foldedOffsets(for id: NoteID) -> Set<Int> {
         foldedLineOffsetsByNote[id.rawValue] ?? []
     }
 
-    func isFolded(lineIndex: Int, noteID: NoteID, in markdown: NoteMarkdown) -> Bool {
+    public func isFolded(lineIndex: Int, noteID: NoteID, in markdown: NoteMarkdown) -> Bool {
         guard markdown.lines.indices.contains(lineIndex) else { return false }
         return foldedOffsets(for: noteID).contains(markdown.lines[lineIndex].range.location)
     }
 
-    func foldableRange(startingAt lineIndex: Int, in markdown: NoteMarkdown) -> ClosedRange<Int>? {
+    public func foldableRange(startingAt lineIndex: Int, in markdown: NoteMarkdown) -> ClosedRange<Int>? {
         guard markdown.lines.indices.contains(lineIndex) else { return nil }
         let line = markdown.lines[lineIndex]
         switch line.kind {
@@ -465,7 +485,7 @@ struct NoteFoldState: Sendable, Equatable {
         }
     }
 
-    func hiddenLines(for noteID: NoteID, in markdown: NoteMarkdown) -> IndexSet {
+    public func hiddenLines(for noteID: NoteID, in markdown: NoteMarkdown) -> IndexSet {
         let offsets = foldedOffsets(for: noteID)
         guard !offsets.isEmpty else { return IndexSet() }
         var hidden = IndexSet()
@@ -477,7 +497,7 @@ struct NoteFoldState: Sendable, Equatable {
         return hidden
     }
 
-    mutating func toggle(lineIndex: Int, noteID: NoteID, in markdown: NoteMarkdown) -> Bool {
+    public mutating func toggle(lineIndex: Int, noteID: NoteID, in markdown: NoteMarkdown) -> Bool {
         guard markdown.lines.indices.contains(lineIndex),
             foldableRange(startingAt: lineIndex, in: markdown) != nil
         else { return false }
@@ -490,15 +510,15 @@ struct NoteFoldState: Sendable, Equatable {
         return true
     }
 
-    mutating func clear(noteID: NoteID) {
+    public mutating func clear(noteID: NoteID) {
         foldedLineOffsetsByNote.removeValue(forKey: noteID.rawValue)
     }
 
-    mutating func unfoldAll(for noteID: NoteID) {
+    public mutating func unfoldAll(for noteID: NoteID) {
         foldedLineOffsetsByNote.removeValue(forKey: noteID.rawValue)
     }
 
-    mutating func shift(noteID: NoteID, oldRange: NSRange, delta: Int) {
+    public mutating func shift(noteID: NoteID, oldRange: NSRange, delta: Int) {
         guard let offsets = foldedLineOffsetsByNote[noteID.rawValue], !offsets.isEmpty else { return }
         guard delta != 0 || oldRange.length > 0 else { return }
         let oldEnd = NSMaxRange(oldRange)
@@ -520,7 +540,7 @@ struct NoteFoldState: Sendable, Equatable {
 }
 
 /// Interactive slash commands invoked with `/` at line start or word boundary in Notes.
-enum NoteSlashCommand: String, CaseIterable, Identifiable, Sendable {
+public enum NoteSlashCommand: String, CaseIterable, Identifiable, Sendable {
     case heading1
     case heading2
     case heading3
@@ -537,9 +557,9 @@ enum NoteSlashCommand: String, CaseIterable, Identifiable, Sendable {
     case mathBlock
     case highlight
 
-    var id: String { rawValue }
+    public var id: String { rawValue }
 
-    var title: String {
+    public var title: String {
         switch self {
         case .heading1: "Heading 1"
         case .heading2: "Heading 2"
@@ -559,7 +579,7 @@ enum NoteSlashCommand: String, CaseIterable, Identifiable, Sendable {
         }
     }
 
-    var symbolName: String {
+    public var symbolName: String {
         switch self {
         case .heading1: "h.square"
         case .heading2: "h.square"
@@ -579,7 +599,7 @@ enum NoteSlashCommand: String, CaseIterable, Identifiable, Sendable {
         }
     }
 
-    var keywords: [String] {
+    public var keywords: [String] {
         switch self {
         case .heading1: ["h1", "title", "heading"]
         case .heading2: ["h2", "subtitle", "heading"]
@@ -599,7 +619,7 @@ enum NoteSlashCommand: String, CaseIterable, Identifiable, Sendable {
         }
     }
 
-    static func matching(_ query: String) -> [Self] {
+    public static func matching(_ query: String) -> [Self] {
         let needle = query.trimmingCharacters(in: .whitespaces).lowercased()
         guard !needle.isEmpty else { return Array(allCases) }
         return allCases.filter { cmd in
@@ -608,7 +628,7 @@ enum NoteSlashCommand: String, CaseIterable, Identifiable, Sendable {
         }
     }
 
-    var snippet: (text: String, caretOffset: Int) {
+    public var snippet: (text: String, caretOffset: Int) {
         switch self {
         case .heading1: ("# ", 2)
         case .heading2: ("## ", 3)
@@ -628,7 +648,7 @@ enum NoteSlashCommand: String, CaseIterable, Identifiable, Sendable {
         }
     }
 
-    func planReplacing(_ slashRange: NSRange) -> NoteEditPlan {
+    public func planReplacing(_ slashRange: NSRange) -> NoteEditPlan {
         let insertion = snippet
         return NoteEditPlan(
             range: slashRange,
@@ -638,7 +658,7 @@ enum NoteSlashCommand: String, CaseIterable, Identifiable, Sendable {
 }
 
 /// Pure auto-pair and selection-wrapping rules for Obsidian Live Preview typing.
-enum NoteAutoPair {
+public enum NoteAutoPair {
     private static let pairs: [String: String] = [
         "[": "]",
         "(": ")",
@@ -657,7 +677,7 @@ enum NoteAutoPair {
         "\"": "\""
     ]
 
-    static func planTyping(
+    public static func planTyping(
         _ typed: String, selection: NSRange, in units: [UInt16], markdown: NoteMarkdown
     ) -> NoteEditPlan? {
         guard typed.count == 1 else { return nil }
@@ -767,7 +787,7 @@ enum NoteAutoPair {
         Array("_".utf16)
     ]
 
-    static func planBackspace(selection: NSRange, in units: [UInt16]) -> NoteEditPlan? {
+    public static func planBackspace(selection: NSRange, in units: [UInt16]) -> NoteEditPlan? {
         guard selection.length == 0, selection.location > 0, selection.location < units.count else {
             return nil
         }

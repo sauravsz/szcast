@@ -1,4 +1,7 @@
 import AppKit
+#if canImport(SzcastNotesCore)
+import SzcastNotesCore
+#endif
 
 @MainActor
 final class NoteTextView: NSTextView, InjectableTextView {

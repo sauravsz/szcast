@@ -1,27 +1,29 @@
 import Foundation
 
-struct NoteSwitcherRenameState: Sendable, Equatable {
-    private(set) var id: NoteID?
-    private(set) var draft = ""
+public struct NoteSwitcherRenameState: Sendable, Equatable {
+    public private(set) var id: NoteID?
+    public private(set) var draft = ""
 
-    var isActive: Bool { id != nil }
+    public init() {}
 
-    mutating func begin(id: NoteID, title: String) {
+    public var isActive: Bool { id != nil }
+
+    public mutating func begin(id: NoteID, title: String) {
         self.id = id
         draft = title
     }
 
-    mutating func updateDraft(_ updated: String) {
+    public mutating func updateDraft(_ updated: String) {
         guard isActive else { return }
         draft = updated
     }
 
-    mutating func cancel() {
+    public mutating func cancel() {
         id = nil
         draft = ""
     }
 
-    mutating func commit() -> (id: NoteID, title: String)? {
+    public mutating func commit() -> (id: NoteID, title: String)? {
         guard let id else { return nil }
         let committed = (id, draft)
         cancel()
@@ -29,8 +31,8 @@ struct NoteSwitcherRenameState: Sendable, Equatable {
     }
 }
 
-enum NoteSwitcherSelection {
-    static func replacement(
+public enum NoteSwitcherSelection {
+    public static func replacement(
         afterRemoving removed: NoteID,
         from orderedIDs: [NoteID],
         fallback: NoteID?

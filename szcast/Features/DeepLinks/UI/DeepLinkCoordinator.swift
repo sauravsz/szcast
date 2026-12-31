@@ -1,5 +1,11 @@
 import AppKit
 import OSLog
+#if canImport(SzcastBrowserLinkCore)
+import SzcastBrowserLinkCore
+#endif
+#if canImport(SzcastNotesCore)
+import SzcastNotesCore
+#endif
 
 /// Runs built-in `szcast://` links, never extension ones. See docs/features/deeplinks.md.
 @MainActor

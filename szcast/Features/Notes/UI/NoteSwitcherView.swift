@@ -1,4 +1,7 @@
 import SwiftUI
+#if canImport(SzcastNotesCore)
+import SzcastNotesCore
+#endif
 
 struct NoteSwitcherView: View {
     let onContentHeight: (CGFloat) -> Void

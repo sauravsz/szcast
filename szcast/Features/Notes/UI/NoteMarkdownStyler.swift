@@ -1,5 +1,8 @@
 import AppKit
 import SwiftUI
+#if canImport(SzcastNotesCore)
+import SzcastNotesCore
+#endif
 
 /// Pure mapper from parsed Markdown lines to AppKit text attributes for Obsidian-style Live Preview.
 @MainActor

@@ -1,5 +1,8 @@
 import AppKit
 import SwiftUI
+#if canImport(SzcastNotesCore)
+import SzcastNotesCore
+#endif
 
 @MainActor
 final class NotesWindowController: NSObject, NSWindowDelegate {

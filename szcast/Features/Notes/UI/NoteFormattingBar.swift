@@ -1,4 +1,7 @@
 import SwiftUI
+#if canImport(SzcastNotesCore)
+import SzcastNotesCore
+#endif
 
 struct NoteFormattingBar: View {
     @Environment(NotesCoordinator.self) private var notes

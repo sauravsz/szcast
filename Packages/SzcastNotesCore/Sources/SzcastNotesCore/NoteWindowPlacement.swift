@@ -1,8 +1,8 @@
 import CoreGraphics
 
-enum NoteWindowPlacement {
+public enum NoteWindowPlacement {
     /// The top edge holds until the bottom would leave the visible frame, then the window moves up.
-    static func fitting(
+    public static func fitting(
         _ frame: CGRect, toHeight height: CGFloat, within heights: ClosedRange<CGFloat>,
         in visibleFrame: CGRect
     ) -> CGRect {
@@ -14,7 +14,7 @@ enum NoteWindowPlacement {
             height: height)
     }
 
-    static func topRight(_ frame: CGRect, in visibleFrame: CGRect, inset: CGFloat) -> CGRect {
+    public static func topRight(_ frame: CGRect, in visibleFrame: CGRect, inset: CGFloat) -> CGRect {
         let horizontalInset = min(inset, max(0, visibleFrame.width - frame.width))
         let verticalInset = min(inset, max(0, visibleFrame.height - frame.height))
         return CGRect(

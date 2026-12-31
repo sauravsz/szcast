@@ -1,8 +1,8 @@
 import Foundation
 
 /// Converts raw Markdown notes into plain text or standalone HTML without mutating source text.
-enum NoteMarkdownExport {
-    static func plainText(from source: String) -> String {
+public enum NoteMarkdownExport {
+    public static func plainText(from source: String) -> String {
         let markdown = NoteMarkdownParser.parse(source)
         let ns = source as NSString
         var output: [String] = []
@@ -34,7 +34,7 @@ enum NoteMarkdownExport {
         return output.joined(separator: "\n")
     }
 
-    static func html(title: String, from source: String) -> String {
+    public static func html(title: String, from source: String) -> String {
         let markdown = NoteMarkdownParser.parse(source)
         let ns = source as NSString
         var htmlLines: [String] = []

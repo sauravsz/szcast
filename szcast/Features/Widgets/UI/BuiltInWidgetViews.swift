@@ -1,5 +1,8 @@
 import AppKit
 import SwiftUI
+#if canImport(SzcastNotesCore)
+import SzcastNotesCore
+#endif
 
 /// Renders any of the 8 built-in Root Search widgets with adaptive span layouts and inline actions.
 struct BuiltInWidgetCardView: View {

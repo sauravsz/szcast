@@ -1,5 +1,8 @@
 import AppKit
 import Observation
+#if canImport(SzcastNotesCore)
+import SzcastNotesCore
+#endif
 
 /// The single funnel for every Quick Action, however it was started.
 @MainActor

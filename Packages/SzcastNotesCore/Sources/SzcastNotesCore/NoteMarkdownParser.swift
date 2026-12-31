@@ -1,12 +1,12 @@
 import Foundation
 
 /// Parses a note's source into ranged lines: the GFM subset Notes renders, everything else literal.
-enum NoteMarkdownParser {
-    static func parse(_ source: String) -> NoteMarkdown {
+public enum NoteMarkdownParser {
+    public static func parse(_ source: String) -> NoteMarkdown {
         parse(units: Array(source.utf16))
     }
 
-    static func parse(units: [UInt16]) -> NoteMarkdown {
+    public static func parse(units: [UInt16]) -> NoteMarkdown {
         var lines: [NoteMarkdown.Line] = []
         var indents: [Int] = []
         var fenceBlocks: [ClosedRange<Int>] = []

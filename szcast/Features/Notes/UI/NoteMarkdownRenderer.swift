@@ -1,4 +1,7 @@
 import AppKit
+#if canImport(SzcastNotesCore)
+import SzcastNotesCore
+#endif
 
 /// Keeps a note's parse and reveal state in step with its text view, restyling only what changed.
 @MainActor

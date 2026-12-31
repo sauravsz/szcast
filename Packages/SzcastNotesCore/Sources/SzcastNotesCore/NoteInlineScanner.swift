@@ -1,19 +1,23 @@
 import Foundation
 
 /// Finds the inline spans of one line's content; the parser never hands it more than one line.
-struct NoteInlineScanner {
-    let units: [UInt16]
+public struct NoteInlineScanner {
+    public let units: [UInt16]
+
+    public init(units: [UInt16]) {
+        self.units = units
+    }
 
     private typealias Unit = NoteMarkdownParser.Unit
 
     /// A bare URL is recognised only when it states its scheme, never from a bare domain.
-    static let webPrefixes = ["https://", "http://"]
+    public static let webPrefixes = ["https://", "http://"]
 
     /// GFM's trailing punctuation that never belongs to a bare URL.
     private static let autolinkTrailing: Set<UInt16> = Set(".,;:!?*_~".utf16)
 
     /// Sorted by location, outer spans before inner ones.
-    func inlines(in content: Range<Int>) -> [NoteMarkdown.Inline] {
+    public func inlines(in content: Range<Int>) -> [NoteMarkdown.Inline] {
         guard units[content].contains(where: Self.mayStartInline) else { return [] }
         return scan(content, inLabel: false).sorted {
             ($0.range.location, -$0.range.length) < ($1.range.location, -$1.range.length)

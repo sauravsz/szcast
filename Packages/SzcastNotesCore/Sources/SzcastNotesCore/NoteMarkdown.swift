@@ -1,9 +1,9 @@
 import Foundation
 
 /// A note's Markdown as ranged lines; one line is one TextKit paragraph and one restyle unit.
-struct NoteMarkdown: Sendable, Equatable {
-    struct Line: Sendable, Equatable {
-        enum Kind: Sendable, Equatable {
+public struct NoteMarkdown: Sendable, Equatable {
+    public struct Line: Sendable, Equatable {
+        public enum Kind: Sendable, Equatable {
             case blank
             case paragraph
             case heading(level: Int)
@@ -21,14 +21,14 @@ struct NoteMarkdown: Sendable, Equatable {
             /// A row of a GFM table, which stays literal: no inline spans, no block syntax.
             case table
 
-            var isList: Bool {
+            public var isList: Bool {
                 switch self {
                 case .bullet, .ordered, .task: true
                 default: false
                 }
             }
 
-            var isFenced: Bool {
+            public var isFenced: Bool {
                 switch self {
                 case .fenceOpen, .fenceClose, .code: true
                 default: false
@@ -36,21 +36,37 @@ struct NoteMarkdown: Sendable, Equatable {
             }
         }
 
-        let kind: Kind
+        public let kind: Kind
         /// The whole line including its terminator, so ranges tile the source with no gaps.
-        let range: NSRange
+        public let range: NSRange
         /// The line without leading block syntax and without its terminator.
-        let contentRange: NSRange
+        public let contentRange: NSRange
         /// Leading indentation plus block marker plus the space after it; nil when there is none.
-        let markerRange: NSRange?
+        public let markerRange: NSRange?
         /// The three characters `[ ]` or `[x]` of a task; nil otherwise.
-        let checkboxRange: NSRange?
+        public let checkboxRange: NSRange?
         /// List nesting depth from the indent stack, 0 for top level and for non-list lines.
-        let level: Int
+        public let level: Int
+
+        public init(
+            kind: Kind,
+            range: NSRange,
+            contentRange: NSRange,
+            markerRange: NSRange?,
+            checkboxRange: NSRange?,
+            level: Int
+        ) {
+            self.kind = kind
+            self.range = range
+            self.contentRange = contentRange
+            self.markerRange = markerRange
+            self.checkboxRange = checkboxRange
+            self.level = level
+        }
     }
 
-    struct Inline: Sendable, Equatable {
-        enum Kind: Sendable, Equatable {
+    public struct Inline: Sendable, Equatable {
+        public enum Kind: Sendable, Equatable {
             case strong, emphasis, strongEmphasis, strikethrough, code, highlight, math
             case link(destination: String)
             case wikilink(target: String, alias: String?)
@@ -58,25 +74,32 @@ struct NoteMarkdown: Sendable, Equatable {
             case image(destination: String, alt: String)
         }
 
-        let kind: Kind
-        let range: NSRange
-        let contentRange: NSRange
+        public let kind: Kind
+        public let range: NSRange
+        public let contentRange: NSRange
         /// Every syntax run to hide: opening and closing delimiters, and `](url)` for a link.
-        let markerRanges: [NSRange]
+        public let markerRanges: [NSRange]
+
+        public init(kind: Kind, range: NSRange, contentRange: NSRange, markerRanges: [NSRange]) {
+            self.kind = kind
+            self.range = range
+            self.contentRange = contentRange
+            self.markerRanges = markerRanges
+        }
     }
 
     /// The source the lines were parsed from; line shapes alone do not identify a note.
-    let units: [UInt16]
-    let lines: [Line]
+    public let units: [UInt16]
+    public let lines: [Line]
     /// Line index ranges of fenced blocks, open line through close line (or last line if unclosed).
-    let fenceBlocks: [ClosedRange<Int>]
-    let tableLines: [Int: NoteTableLineInfo]
-    let quoteBands: [Int: NoteBandEdge]
+    public let fenceBlocks: [ClosedRange<Int>]
+    public let tableLines: [Int: NoteTableLineInfo]
+    public let quoteBands: [Int: NoteBandEdge]
 
-    static let empty = NoteMarkdown(
+    public static let empty = NoteMarkdown(
         units: [], lines: [], fenceBlocks: [], tableLines: [:], quoteBands: [:])
 
-    init(
+    public init(
         units: [UInt16],
         lines: [Line],
         fenceBlocks: [ClosedRange<Int>],
@@ -91,7 +114,7 @@ struct NoteMarkdown: Sendable, Equatable {
     }
 
     /// Scanned on demand: every consumer wants one line, and storing all of them costs more.
-    func inlines(of line: Line) -> [Inline] {
+    public func inlines(of line: Line) -> [Inline] {
         switch line.kind {
         case .paragraph, .heading, .quote, .bullet, .ordered, .task:
             return NoteInlineScanner(units: units)
@@ -107,7 +130,7 @@ struct NoteMarkdown: Sendable, Equatable {
     }
 
     /// Binary search; the parser's trailing empty line is what a caret at the very end lands on.
-    func lineIndex(at location: Int) -> Int? {
+    public func lineIndex(at location: Int) -> Int? {
         guard let last = lines.last, 0...NSMaxRange(last.range) ~= location else { return nil }
         var low = 0
         var high = lines.count - 1
@@ -123,7 +146,7 @@ struct NoteMarkdown: Sendable, Equatable {
     }
 
     /// An empty range touches its own line; a range ending at a line start does not reach it.
-    func lineIndexes(intersecting range: NSRange) -> Range<Int> {
+    public func lineIndexes(intersecting range: NSRange) -> Range<Int> {
         guard let first = lineIndex(at: range.location) else { return 0..<0 }
         guard range.length > 0, let last = lineIndex(at: NSMaxRange(range) - 1) else {
             return first..<(first + 1)

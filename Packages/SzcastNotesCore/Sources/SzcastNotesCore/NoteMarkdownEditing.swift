@@ -1,9 +1,9 @@
 import Foundation
 
 /// Plans Markdown-aware edits as pure replacements, so every gesture is testable without AppKit.
-enum NoteMarkdownEditing {
+public enum NoteMarkdownEditing {
     /// Nil means "not mine": the caller falls through to AppKit's native behaviour.
-    static func plan(
+    public static func plan(
         _ action: NoteEditAction, source: String, selection: NSRange, markdown: NoteMarkdown
     ) -> NoteEditPlan? {
         let text = source as NSString
@@ -39,7 +39,7 @@ enum NoteMarkdownEditing {
     }
 
     /// Decided by the same span and line rules the toggles use, so a lit button always undoes.
-    static func formatting(source: String, selection: NSRange, markdown: NoteMarkdown) -> NoteFormatting {
+    public static func formatting(source: String, selection: NSRange, markdown: NoteMarkdown) -> NoteFormatting {
         let text = source as NSString
         guard selection.location != NSNotFound, NSMaxRange(selection) <= text.length else { return .plain }
         return Document(text: text, markdown: markdown).formatting(of: selection)

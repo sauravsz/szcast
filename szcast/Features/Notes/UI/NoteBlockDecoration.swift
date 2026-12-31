@@ -1,4 +1,7 @@
 import AppKit
+#if canImport(SzcastNotesCore)
+import SzcastNotesCore
+#endif
 
 extension NSAttributedString.Key {
     /// Set over a whole line so the paragraph TextKit vends carries it at index 0.

@@ -1,22 +1,22 @@
 import Foundation
 
 /// A note's title is its filename; one the user has not named yet borrows its first line to show.
-enum NoteTitle {
-    static let untitled = "Untitled"
+public enum NoteTitle {
+    public static let untitled = "Untitled"
 
-    static func displayName(_ title: String) -> String {
+    public static func displayName(_ title: String) -> String {
         guard isUnnamed(title) else { return title }
         return String(localized: "Untitled") + title.dropFirst(untitled.count)
     }
 
     /// Wide enough that the scanned prefix is covered even where every character is four bytes.
-    static let headByteCount = 4096
+    public static let headByteCount = 4096
 
     private static let scanLimit = 1024
     private static let displayLimit = 120
 
     /// True only for the names `create` claims — `Untitled`, `Untitled 2`, … — never a typed one.
-    static func isUnnamed(_ title: String) -> Bool {
+    public static func isUnnamed(_ title: String) -> Bool {
         guard title.hasPrefix(untitled) else { return false }
         let suffix = title.dropFirst(untitled.count)
         guard !suffix.isEmpty else { return true }
@@ -26,7 +26,7 @@ enum NoteTitle {
     }
 
     /// The first line carrying visible text, without its Markdown markers and capped to one row.
-    static func firstLine(of source: String) -> String? {
+    public static func firstLine(of source: String) -> String? {
         let head = String(source.prefix(scanLimit))
         let text = head as NSString
         let markdown = NoteMarkdownParser.parse(head)

@@ -1,8 +1,8 @@
 import Foundation
 
-enum NoteEditAction: Sendable, Equatable {
-    enum InlineStyle: Sendable, CaseIterable { case bold, italic, strikethrough, code, highlight }
-    enum ListStyle: Sendable { case bullet, ordered, task }
+public enum NoteEditAction: Sendable, Equatable {
+    public enum InlineStyle: Sendable, CaseIterable { case bold, italic, strikethrough, code, highlight }
+    public enum ListStyle: Sendable { case bullet, ordered, task }
 
     case newline
     case deleteBackward

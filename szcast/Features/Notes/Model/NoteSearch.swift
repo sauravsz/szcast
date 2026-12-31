@@ -1,4 +1,7 @@
 import Foundation
+#if canImport(SzcastNotesCore)
+import SzcastNotesCore
+#endif
 
 enum NoteSearch {
     struct Query: Sendable {
