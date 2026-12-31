@@ -1,4 +1,7 @@
 import SwiftUI
+#if canImport(SzcastCalcCore)
+import SzcastCalcCore
+#endif
 
 extension AppCore {
     /// Reads both observables, so a changed setting or region re-renders every calculator surface.

@@ -1,4 +1,7 @@
 import Foundation
+#if canImport(SzcastCalcCore)
+import SzcastCalcCore
+#endif
 
 /// One past calculation, recorded when the user copies an answer.
 struct CalcHistoryEntry: Identifiable, Codable, Hashable, Sendable {

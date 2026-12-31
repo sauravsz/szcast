@@ -1,4 +1,7 @@
 import SwiftUI
+#if canImport(SzcastCalcCore)
+import SzcastCalcCore
+#endif
 
 /// Past calculations, shaped like `ClipboardList`; both sides per row, so no preview pane.
 struct CalculatorHistoryList: View {

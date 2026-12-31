@@ -1,4 +1,7 @@
 import Foundation
+#if canImport(SzcastCalcCore)
+import SzcastCalcCore
+#endif
 
 /// The cacheless exchange-rate fetcher. See docs/features/calculator.md#exchange-rates.
 @MainActor

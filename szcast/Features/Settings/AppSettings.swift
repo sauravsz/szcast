@@ -1,5 +1,8 @@
 import EventKit
 import SwiftUI
+#if canImport(SzcastCalcCore)
+import SzcastCalcCore
+#endif
 
 @MainActor
 @Observable

@@ -1,4 +1,7 @@
 import SwiftUI
+#if canImport(SzcastCalcCore)
+import SzcastCalcCore
+#endif
 
 /// The root search: favorites, meetings, suggestions, then one section per kind, led by any card.
 struct LauncherScreen: PaletteScreen {

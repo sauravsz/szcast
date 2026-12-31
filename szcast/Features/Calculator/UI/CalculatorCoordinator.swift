@@ -1,4 +1,7 @@
 import AppKit
+#if canImport(SzcastCalcCore)
+import SzcastCalcCore
+#endif
 
 /// Owns copying a calculation out: the inline card records history, a history row never re-records.
 @MainActor

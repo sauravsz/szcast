@@ -1,13 +1,13 @@
 import Foundation
 
 /// Whether the calculator follows the Mac's number format or always reads and writes English.
-enum CalcNumberStyle: String, CaseIterable, Identifiable, Sendable {
+public enum CalcNumberStyle: String, CaseIterable, Identifiable, Sendable {
     case system
     case english
 
-    var id: String { rawValue }
+    public var id: String { rawValue }
 
-    var title: String {
+    public var title: String {
         switch self {
         case .system: String(localized: "System")
         case .english: String(localized: "English")
@@ -16,15 +16,15 @@ enum CalcNumberStyle: String, CaseIterable, Identifiable, Sendable {
 }
 
 /// Separators the user writes; the engine only reads English. See docs/features/calculator.md.
-struct CalcNumberFormat: Equatable, Sendable {
-    let decimalSeparator: Unicode.Scalar
+public struct CalcNumberFormat: Equatable, Sendable {
+    public let decimalSeparator: Unicode.Scalar
     /// nil when numbers are written without grouping.
-    let groupingSeparator: Unicode.Scalar?
+    public let groupingSeparator: Unicode.Scalar?
     /// Digits in the rightmost group, then in each group left of it: 3 + 2 writes `1,00,000`.
-    let primaryGrouping: Int
-    let secondaryGrouping: Int?
+    public let primaryGrouping: Int
+    public let secondaryGrouping: Int?
 
-    static let english = CalcNumberFormat(decimal: ".", grouping: ",", primary: 3, secondary: nil)
+    public static let english = CalcNumberFormat(decimal: ".", grouping: ",", primary: 3, secondary: nil)
 
     /// Separators macOS offers that can never be mistaken for calculator syntax.
     private static let groupingScalars: Set<Unicode.Scalar> = [
@@ -39,7 +39,7 @@ struct CalcNumberFormat: Equatable, Sendable {
     }
 
     /// nil for a decimal separator canonical syntax can't express, such as the Arabic `٫`.
-    init?(
+    public init?(
         decimalSeparator: String, groupingSeparator: String?, primaryGrouping: Int = 3,
         secondaryGrouping: Int? = nil
     ) {
@@ -64,7 +64,7 @@ struct CalcNumberFormat: Equatable, Sendable {
     }
 
     /// A decimal comma can't also split arguments, so `;` does, as in spreadsheets.
-    var argumentSeparator: Character { decimalSeparator == "," ? ";" : "," }
+    public var argumentSeparator: Character { decimalSeparator == "," ? ";" : "," }
 
     private var usesDecimalComma: Bool { decimalSeparator == "," }
 
@@ -76,7 +76,7 @@ struct CalcNumberFormat: Equatable, Sendable {
     // MARK: - Input
 
     /// The query in canonical syntax, or nil when a number in it has no single reading.
-    func canonical(_ query: String) -> String? {
+    public func canonical(_ query: String) -> String? {
         guard !readsCanonicalSeparators else { return query }
         let scalars = Array(query.unicodeScalars)
         var output = String.UnicodeScalarView()
@@ -154,16 +154,16 @@ struct CalcNumberFormat: Equatable, Sendable {
     // MARK: - Output
 
     /// An answer's numbers in this format; any other text, commas included, is left as written.
-    func localized(_ text: String) -> String {
+    public func localized(_ text: String) -> String {
         rewrite(text, separatingArguments: false)
     }
 
     /// An echoed expression, whose canonical argument commas also take this format's separator.
-    func localizedExpression(_ text: String) -> String {
+    public func localizedExpression(_ text: String) -> String {
         rewrite(text, separatingArguments: true)
     }
 
-    func localized(_ result: CalcResult) -> CalcResult {
+    public func localized(_ result: CalcResult) -> CalcResult {
         guard self != .english else { return result }
         let payload: CalcResult.Payload
         switch result.payload {

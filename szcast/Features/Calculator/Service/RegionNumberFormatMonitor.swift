@@ -1,4 +1,7 @@
 import Foundation
+#if canImport(SzcastCalcCore)
+import SzcastCalcCore
+#endif
 
 /// Follows Language & Region's number format, so a change there applies without a relaunch.
 @MainActor

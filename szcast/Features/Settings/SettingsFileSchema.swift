@@ -1,4 +1,7 @@
 import Foundation
+#if canImport(SzcastCalcCore)
+import SzcastCalcCore
+#endif
 
 /// Where each settings.json key lives; exhaustive, so a new key fails to build until it is bound.
 @MainActor

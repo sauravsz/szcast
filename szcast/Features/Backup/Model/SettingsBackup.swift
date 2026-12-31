@@ -1,4 +1,7 @@
 import Foundation
+#if canImport(SzcastCalcCore)
+import SzcastCalcCore
+#endif
 
 /// A readable configuration snapshot; every field is optional, so an import merges.
 struct SettingsBackup: Codable {

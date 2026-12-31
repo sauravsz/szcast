@@ -1,4 +1,7 @@
 import SwiftUI
+#if canImport(SzcastCalcCore)
+import SzcastCalcCore
+#endif
 
 struct LauncherList: View {
 

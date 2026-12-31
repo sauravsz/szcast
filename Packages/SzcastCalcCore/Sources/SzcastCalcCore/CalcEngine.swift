@@ -1,7 +1,7 @@
 import Foundation
 
-struct CalcResult: Equatable, Sendable {
-    enum Payload: Equatable, Sendable {
+public struct CalcResult: Equatable, Sendable {
+    public enum Payload: Equatable, Sendable {
         /// `display` is grouped ("1,234,567"); `copyText` is the same answer, ungrouped.
         case value(display: String, copyText: String)
         /// A friendly error, only for a clear conversion attempt — never a half-typed expression.
@@ -36,16 +36,16 @@ struct CalcResult: Equatable, Sendable {
     }
 
     /// Normalized echo of what was evaluated, shown on the card's left side ("3×3", "10 km").
-    let expression: String
+    public let expression: String
     /// Optional word-name pills beneath each side; nil for plain arithmetic.
-    let sourceBadge: String?
-    let targetBadge: String?
-    let payload: Payload
+    public let sourceBadge: String?
+    public let targetBadge: String?
+    public let payload: Payload
     /// False when the copy text, typed back as a query, is not this answer: dates, times, booleans.
-    let canChain: Bool
-    let isCurrency: Bool
+    public let canChain: Bool
+    public let isCurrency: Bool
 
-    init(
+    public init(
         expression: String, sourceBadge: String? = nil, targetBadge: String? = nil, payload: Payload,
         canChain: Bool = true, isCurrency: Bool = false
     ) {
@@ -68,15 +68,15 @@ struct CalcResult: Equatable, Sendable {
     }
 
     /// True only for a copyable value; an error card has no primary action and no actions menu.
-    var isActionable: Bool {
+    public var isActionable: Bool {
         if case .value = payload { return true }
         return false
     }
 }
 
-enum CalcEngine {
+public enum CalcEngine {
     /// Every environment fact is injected; the answer is canonical, for `format` to localize.
-    static func evaluate(
+    public static func evaluate(
         _ raw: String, now: Date, calendar: Calendar, rates: CurrencyRates? = nil,
         region: String? = nil, format: CalcNumberFormat = .english
     ) -> CalcResult? {

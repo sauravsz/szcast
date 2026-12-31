@@ -1,15 +1,15 @@
 import Foundation
 
 /// Hand-rolled, locale-independent number formatting, so every locale renders identically.
-enum CalcFormatter {
-    static func expression(_ query: String) -> String {
+public enum CalcFormatter {
+    public static func expression(_ query: String) -> String {
         query.split(whereSeparator: \.isWhitespace).joined(separator: " ")
             .replacingOccurrences(of: "*", with: "×")
             .replacingOccurrences(of: "/", with: "÷")
     }
 
     /// Human-facing: ≤10 significant digits, trailing zeros trimmed, thousands separators.
-    static func display(_ value: Double) -> String {
+    public static func display(_ value: Double) -> String {
         grouped(copyText(value))
     }
 
@@ -17,7 +17,7 @@ enum CalcFormatter {
     private static let maxExactInteger = 9_007_199_254_740_992.0
 
     /// Same rounding, no grouping — what lands on the pasteboard.
-    static func copyText(_ value: Double) -> String {
+    public static func copyText(_ value: Double) -> String {
         let v = value == 0 ? 0 : value  // normalize -0
         // Past 2^53 the precision is genuinely gone, so exponent form is the honest answer there.
         if v.rounded() == v && abs(v) <= maxExactInteger {
@@ -27,7 +27,7 @@ enum CalcFormatter {
     }
 
     /// Money: 2 decimals, widening below a cent. Never `%g`. docs/features/calculator.md
-    static func currency(_ value: Double) -> String {
+    public static func currency(_ value: Double) -> String {
         let magnitude = abs(value)
         // Below ~1e-9 the digits are noise, and a literal "0.00" avoids `%.2f`'s "-0.00".
         guard magnitude >= 1e-9 else { return "0.00" }
@@ -38,7 +38,7 @@ enum CalcFormatter {
     }
 
     /// Whole feet + remaining inches, for the bare metric-length auto-conversion only.
-    static func compoundFeetInches(_ feet: Double) -> String {
+    public static func compoundFeetInches(_ feet: Double) -> String {
         let sign = feet < 0 ? "-" : ""
         let magnitude = abs(feet)
         let wholeFeet = magnitude.rounded(.towardZero)
@@ -52,7 +52,7 @@ enum CalcFormatter {
     }
 
     /// Seconds as the largest units that fit: `8,700` → `2 hr 25 min`.
-    static func timespan(_ seconds: Double) -> String {
+    public static func timespan(_ seconds: Double) -> String {
         guard seconds.isFinite else { return display(seconds) }
         let sign = seconds < 0 ? "-" : ""
         var remainder = abs(seconds).rounded()
@@ -73,7 +73,7 @@ enum CalcFormatter {
     ]
 
     /// Insert `,` every three integer digits. Exponent-form strings pass through untouched.
-    static func grouped(_ text: String) -> String {
+    public static func grouped(_ text: String) -> String {
         guard !text.contains("e"), !text.contains("E") else { return text }
         let isNegative = text.hasPrefix("-")
         let rawDigits = isNegative ? String(text.dropFirst()) : text

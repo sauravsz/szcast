@@ -1,8 +1,11 @@
 import CryptoKit
 import Foundation
+#if canImport(SzcastURLCore)
+import SzcastURLCore
+#endif
 
-enum CalcDataTransformers {
-    static func evaluate(query: String) -> CalcResult? {
+public enum CalcDataTransformers {
+    public static func evaluate(query: String) -> CalcResult? {
         let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return nil }
 

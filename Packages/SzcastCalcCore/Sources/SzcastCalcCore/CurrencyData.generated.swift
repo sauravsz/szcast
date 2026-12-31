@@ -2,9 +2,9 @@
 // Codes from the fiat rate feed (as of 2026-08-13), minus those Unicode CLDR records as retired;
 // names, signs and nouns from CLDR (en). Ambiguous signs and nouns are deliberately absent,
 // and so is crypto — CalcCurrency.swift decides both.
-enum CurrencyData {
+public enum CurrencyData {
     /// Every fiat currency the rate feed prices, as (ISO 4217 code, display name).
-    static let all: [(code: String, name: String)] = [
+    public static let all: [(code: String, name: String)] = [
         ("AED", "UAE Dirham"),
         ("AFN", "Afghan Afghani"),
         ("ALL", "Albanian Lek"),
@@ -168,7 +168,7 @@ enum CurrencyData {
 
     /// Currency sign → ISO code, lowercased to match the tokenizer's ident form. Only signs CLDR
     /// assigns to exactly one currency, so `$` is USD and `¥` is JPY without any guessing here.
-    static let signs: [Character: String] = [
+    public static let signs: [Character: String] = [
         "؋": "afn",
         "֏": "amd",
         "₼": "azn",
@@ -199,7 +199,7 @@ enum CurrencyData {
 
     /// Currency noun → ISO code, for nouns exactly one currency uses. Contested ones
     /// (`dollars`, `pounds`, `francs`…) are absent by design; CalcCurrency assigns those.
-    static let aliases: [String: String] = [
+    public static let aliases: [String: String] = [
         "afghani": "AFN",
         "afghanis": "AFN",
         "ariaries": "MGA",

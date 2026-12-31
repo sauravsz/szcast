@@ -1,7 +1,7 @@
 import Foundation
 
 /// Decodes the rate feeds into one snapshot. Pure, so the harness covers it; the store does the IO.
-enum CurrencyFeed {
+public enum CurrencyFeed {
     /// Direct open CC0 feed: {"date": "...", "usd": {"eur": 0.907, "btc": 0.000015, ...}}
     private struct OpenApiPayload: Decodable {
         let date: String?
@@ -23,7 +23,7 @@ enum CurrencyFeed {
     }
 
     /// One units-per-base table from the open CC0 exchange-api daily snapshot.
-    static func snapshot(
+    public static func snapshot(
         openApi data: Data, now: Date
     ) throws -> (rates: CurrencyRates, complete: Bool) {
         let payload = try JSONDecoder().decode(OpenApiPayload.self, from: data)
@@ -44,7 +44,7 @@ enum CurrencyFeed {
     }
 
     /// One units-per-base table from both feeds; `complete` is false when the coins didn't land.
-    static func snapshot(
+    public static func snapshot(
         fiat: Data, crypto: Data?, now: Date
     ) throws -> (rates: CurrencyRates, complete: Bool) {
         if let openSnapshot = try? snapshot(openApi: fiat, now: now) {
@@ -79,7 +79,7 @@ enum CurrencyFeed {
     }
 
     /// Only whole snapshots are persisted, so a cached one pricing no coin predates them entirely.
-    static func pricesCoins(_ snapshot: CurrencyRates) -> Bool {
+    public static func pricesCoins(_ snapshot: CurrencyRates) -> Bool {
         CalcCurrency.cryptoCodes.contains { snapshot.rates[$0] != nil }
     }
 

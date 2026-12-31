@@ -1,19 +1,30 @@
 import Foundation
 
 /// One currency: the ISO 4217 code shown by the amount, plus the long label used as a card badge.
-struct CurrencyDef: Equatable, Sendable {
-    let code: String
-    let name: String
+public struct CurrencyDef: Equatable, Sendable {
+    public let code: String
+    public let name: String
+
+    public init(code: String, name: String) {
+        self.code = code
+        self.name = name
+    }
 }
 
 /// A rate snapshot in units per 1 `base`. `CurrencyRateStore` fetches; the engine never does.
-struct CurrencyRates: Codable, Equatable, Sendable {
-    let base: String
-    let rates: [String: Double]
+public struct CurrencyRates: Codable, Equatable, Sendable {
+    public let base: String
+    public let rates: [String: Double]
     /// When this was downloaded: drives staleness, and doubles as the memo key in `CalcMemo`.
-    let fetchedAt: Date
+    public let fetchedAt: Date
 
-    func rate(for code: String) -> Double? {
+    public init(base: String, rates: [String: Double], fetchedAt: Date) {
+        self.base = base
+        self.rates = rates
+        self.fetchedAt = fetchedAt
+    }
+
+    public func rate(for code: String) -> Double? {
         if code == CalcCurrency.satoshi.code {
             return rate(for: "BTC").map { $0 * CalcCurrency.satoshisPerBitcoin }
         }
@@ -22,14 +33,14 @@ struct CurrencyRates: Codable, Equatable, Sendable {
     }
 
     /// Cross-rate through the base currency.
-    func convert(_ amount: Double, from: String, to: String) -> Double? {
+    public func convert(_ amount: Double, from: String, to: String) -> Double? {
         guard let source = rate(for: from), let target = rate(for: to) else { return nil }
         let output = amount / source * target
         return output.isFinite ? output : nil
     }
 }
 
-enum CalcCurrency {
+public enum CalcCurrency {
     enum ConversionParse: Equatable {
         case value(input: Double, from: CurrencyDef, to: CurrencyDef, output: Double)
         /// One side is a currency, the other a measurement unit — `10 usd to kg`.
@@ -40,7 +51,7 @@ enum CalcCurrency {
         case unavailable
     }
 
-    static let categoryName = String(localized: "Currency")
+    public static let categoryName = String(localized: "Currency")
 
     /// `expr currency [to|in|->] currency`, shaped like `CalcUnits.parseConversion`, run after it.
     static func parseConversion(_ tokens: [CalcToken], rates: CurrencyRates?) -> ConversionParse? {
@@ -186,11 +197,11 @@ enum CalcCurrency {
     ]
 
     /// `CurrencyRateStore` builds its request from this, so the two lists cannot drift apart.
-    static let cryptoCodes: [String] = crypto.map(\.code)
+    public static let cryptoCodes: [String] = crypto.map(\.code)
 
     /// A fixed split of BTC, so it is priced off that rate and never fetched as a coin of its own.
-    static let satoshi = CurrencyDef(code: "SATS", name: "Satoshi")
-    static let satoshisPerBitcoin = 100_000_000.0
+    public static let satoshi = CurrencyDef(code: "SATS", name: "Satoshi")
+    public static let satoshisPerBitcoin = 100_000_000.0
 
     /// Lookup by lowercased ident, generated data first so the hand-written tables above win.
     static let byName: [String: CurrencyDef] = {

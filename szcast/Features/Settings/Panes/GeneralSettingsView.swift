@@ -1,4 +1,7 @@
 import SwiftUI
+#if canImport(SzcastCalcCore)
+import SzcastCalcCore
+#endif
 
 struct GeneralSettingsView: View {
     @Environment(AppCore.self) private var core
