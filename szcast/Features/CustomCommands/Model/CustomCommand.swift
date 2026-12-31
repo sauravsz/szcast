@@ -32,6 +32,7 @@ struct CustomCommandArgument: Codable, Hashable, Sendable {
 struct WorkflowStep: Identifiable, Codable, Hashable, Sendable {
     enum Kind: String, Codable, CaseIterable, Sendable {
         case text, command, application, web, shortcut, delay, condition, otherwise, end
+        case quicklink, snippet, quickAction, windowManagement, ai
 
         var title: String {
             switch self {
@@ -44,11 +45,25 @@ struct WorkflowStep: Identifiable, Codable, Hashable, Sendable {
             case .condition: String(localized: "If")
             case .otherwise: String(localized: "Otherwise")
             case .end: String(localized: "End If")
+            case .quicklink: String(localized: "Open Quicklink")
+            case .snippet: String(localized: "Expand Snippet")
+            case .quickAction: String(localized: "Run Quick Action")
+            case .windowManagement: String(localized: "Arrange Window")
+            case .ai: String(localized: "Ask AI")
             }
         }
 
-        var producesValue: Bool { self == .text || self == .command || self == .shortcut }
-        var isAction: Bool { producesValue || self == .application || self == .web }
+        var producesValue: Bool {
+            switch self {
+            case .text, .command, .shortcut, .snippet, .quickAction, .ai: true
+            case .application, .web, .delay, .condition, .otherwise, .end, .quicklink, .windowManagement: false
+            }
+        }
+
+        var isAction: Bool {
+            producesValue || self == .application || self == .web
+                || self == .quicklink || self == .windowManagement
+        }
     }
 
     enum Comparison: String, Codable, CaseIterable, Sendable {

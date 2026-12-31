@@ -278,6 +278,11 @@ private struct WorkflowStepFields: View {
                 Text("Enable Apple Shortcuts and check that a shortcut is available.").font(.caption)
             }
         case .delay: TextField("Seconds (1–3600)", text: $step.value)
+        case .quicklink: TextField("Quicklink ID", text: $step.value)
+        case .snippet: TextField("Snippet ID", text: $step.value)
+        case .quickAction: TextField("Quick Action ID", text: $step.value)
+        case .windowManagement: TextField("Window action or layout ID", text: $step.value)
+        case .ai: TextField("Prompt or {{variable}}", text: $step.value)
         case .condition:
             HStack {
                 TextField("Value", text: $step.value)
