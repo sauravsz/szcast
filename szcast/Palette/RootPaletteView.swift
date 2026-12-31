@@ -730,30 +730,8 @@ struct RootPaletteView: View {
         _ content: some View, snapshotInput: PaletteSnapshotInput, selection sel: Int
     ) -> some View {
         let observed = emojiObservers(content)
-            .onChange(of: snapshotInput) { _, _ in
-                let previousMenuGen = snapshotCoordinator.menuSnapshotGeneration
-                let resolution = reconcileSnapshot(screen: screen)
-                let isStampedOpenWith: Bool
-                if case .openWith = openMenu, snapshotCoordinator.menuActionStamp != nil {
-                    isStampedOpenWith = true
-                } else {
-                    isStampedOpenWith = false
-                }
-                let shouldCloseMenu = (openMenu == .actions && selectedWidgetSlot == nil) || isStampedOpenWith
-                if shouldCloseMenu, previousMenuGen != resolution.snapshot.generation {
-                    closeMenus()
-                }
-                vm.disarmHoverHighlight(pointerAt: NSEvent.mouseLocation)
-            }
-            .onChange(of: vm.selection) { _, newSelection in
-                let input = self.snapshotInput(for: screen)
-                let committed = snapshotCoordinator.tracker.current
-                if input.mode == committed.mode, input.query == committed.query,
-                   input.filter == committed.filter, input.rowIDs == committed.rowIDs
-                {
-                    snapshotCoordinator.tracker.noteSelection(index: newSelection)
-                }
-            }
+            .onChange(of: snapshotInput) { _, _ in handleSnapshotInputChange() }
+            .onChange(of: vm.selection) { _, newSelection in handleSelectionChange(newSelection) }
             // Every show bumps focusToken so the search field refocuses.
             .onChange(of: vm.focusToken) {
                 if menuOpen, !vm.menuOpen { closeMenus() }
@@ -777,47 +755,7 @@ struct RootPaletteView: View {
             }
             // A preserved screen re-summons as it was left, so a menu must end with the palette.
             .modifier(PaletteHideObserver { if menuOpen || vm.menuOpen { closeMenus() } })
-            .onChange(of: vm.query) {
-                resetCompactSelection()
-                if !vm.query.trimmingCharacters(in: .whitespaces).isEmpty,
-                    vm.selectedWidgetIndex != nil
-                {
-                    vm.selectedWidgetIndex = nil
-                }
-                if vm.collapseQueryLineBreaks() { return }
-                // Alfred's quick search: a leading space opens the file search screen.
-                if vm.mode == .launcher,
-                    let term = FileSearchQuery.spaceTerm(vm.query),
-                    settings.fileSearchEnabled
-                {
-                    // The space is a marker, not text: clearing it keeps the back step from
-                    // restoring a space-prefixed query and re-entering at once.
-                    vm.query = ""
-                    core.fileSearchCoordinator.show(query: term)
-                    return
-                }
-                // Alias + Space: typing an alias followed by Space opens the command/action set.
-                if vm.mode == .launcher,
-                    let trigger = AliasTrigger.parse(vm.query, registeredAliases: core.aliases.allAliases)
-                {
-                    if let entry = appIndex.entry(matchingAlias: trigger.alias) {
-                        vm.query = ""
-                        core.launcherCoordinator.launch(entry, searchQuery: trigger.remainder)
-                        return
-                    }
-                }
-                if vm.mode == .emoji { scheduleEmojiAISearch() }
-                if vm.mode == .fileSearch { fileSearch.search(vm.query, filter: vm.fileSearchFilter) }
-                if vm.mode == .launcher { core.fileSearchCoordinator.searchFromLauncher(vm.query) }
-                if vm.mode == .dictionary { dictionary.lookUp(vm.query) }
-                if vm.mode == .menuSearch { menuSearch.filter(vm.query) }
-                if vm.mode == .switchWindows { windowSwitch.filter(vm.query) }
-                // A command that took over the search text filters its own list.
-                if vm.mode == .extensionCommand, let handler = extensionScreen.searchTextHandler {
-                    extensions.dispatch(handler: handler, arguments: [vm.query])
-                }
-                land(restoringSelection: true)
-            }
+            .onChange(of: vm.query) { handleQueryChange() }
             // Anything typed while the command was still starting predates its handler.
             .onChange(of: extensionScreen.searchTextHandler) { previous, handler in
                 guard previous == nil, let handler, !vm.query.isEmpty else { return }
@@ -832,46 +770,116 @@ struct RootPaletteView: View {
                 fileSearch.search(vm.query, filter: vm.fileSearchFilter)
                 land()
             }
-            .onChange(of: vm.mode) {
-                vm.clipboardFilter = .all
-                vm.fileSearchFilter = .all
-                vm.emojiCategoryFilter = .all
-                if vm.mode != .emoji { vm.emojiShowingAIResults = false }
-                vm.emojiGridColumnsOverride = nil
-                if menuOpen { closeMenus() }
-                if argumentFocused != nil { argumentFocused = nil }
-                searchFocused = !screen.hidesSearchField
-                if vm.mode != .uninstall { uninstall.cancel() }
-                // Entering with no query is the blank screen's own request for recents.
-                if vm.mode == .fileSearch {
-                    fileSearch.search(vm.query, filter: vm.fileSearchFilter)
-                } else if vm.mode == .launcher {
-                    core.fileSearchCoordinator.searchFromLauncher(vm.query)
-                } else {
-                    fileSearch.cancel()
-                }
-                if vm.mode == .dictionary {
-                    dictionary.refreshScopes()
-                    dictionary.lookUp(vm.query)
-                } else {
-                    dictionary.reset()
-                }
-                if vm.mode == .emoji {
-                    scheduleEmojiAISearch()
-                } else {
-                    emojiAISearch.cancel()
-                }
-                if vm.mode != .menuSearch { menuSearch.reset() }
-                if vm.mode != .switchWindows { windowSwitch.reset() }
-                if vm.mode != .meetingDetails { calendarStore.clearDetails() }
-                if vm.mode != .rooms, vm.mode != .roomWindows { core.roomCoordinator.screensDidClose() }
-                // Leaving the screen any other way than Escape still ends the command's session.
-                if vm.mode != .extensionCommand, extensions.running != nil {
-                    Task { await extensions.stop() }
-                }
-                land(restoringSelection: true)
-            }
+            .onChange(of: vm.mode) { handleModeChange() }
         return lifecycleObservers(observed)
+    }
+
+    private func handleSnapshotInputChange() {
+        let previousMenuGen = snapshotCoordinator.menuSnapshotGeneration
+        let resolution = reconcileSnapshot(screen: screen)
+        let isStampedOpenWith: Bool
+        if case .openWith = openMenu, snapshotCoordinator.menuActionStamp != nil {
+            isStampedOpenWith = true
+        } else {
+            isStampedOpenWith = false
+        }
+        let shouldCloseMenu = (openMenu == .actions && selectedWidgetSlot == nil) || isStampedOpenWith
+        if shouldCloseMenu, previousMenuGen != resolution.snapshot.generation {
+            closeMenus()
+        }
+        vm.disarmHoverHighlight(pointerAt: NSEvent.mouseLocation)
+    }
+
+    private func handleSelectionChange(_ newSelection: Int) {
+        let input = self.snapshotInput(for: screen)
+        let committed = snapshotCoordinator.tracker.current
+        if input.mode == committed.mode, input.query == committed.query,
+           input.filter == committed.filter, input.rowIDs == committed.rowIDs
+        {
+            snapshotCoordinator.tracker.noteSelection(index: newSelection)
+        }
+    }
+
+    private func handleQueryChange() {
+        resetCompactSelection()
+        if !vm.query.trimmingCharacters(in: .whitespaces).isEmpty,
+            vm.selectedWidgetIndex != nil
+        {
+            vm.selectedWidgetIndex = nil
+        }
+        if vm.collapseQueryLineBreaks() { return }
+        // Alfred's quick search: a leading space opens the file search screen.
+        if vm.mode == .launcher,
+            let term = FileSearchQuery.spaceTerm(vm.query),
+            settings.fileSearchEnabled
+        {
+            // The space is a marker, not text: clearing it keeps the back step from
+            // restoring a space-prefixed query and re-entering at once.
+            vm.query = ""
+            core.fileSearchCoordinator.show(query: term)
+            return
+        }
+        // Alias + Space: typing an alias followed by Space opens the command/action set.
+        if vm.mode == .launcher,
+            let trigger = AliasTrigger.parse(vm.query, registeredAliases: core.aliases.allAliases)
+        {
+            if let entry = appIndex.entry(matchingAlias: trigger.alias) {
+                vm.query = ""
+                core.launcherCoordinator.launch(entry, searchQuery: trigger.remainder)
+                return
+            }
+        }
+        if vm.mode == .emoji { scheduleEmojiAISearch() }
+        if vm.mode == .fileSearch { fileSearch.search(vm.query, filter: vm.fileSearchFilter) }
+        if vm.mode == .launcher { core.fileSearchCoordinator.searchFromLauncher(vm.query) }
+        if vm.mode == .dictionary { dictionary.lookUp(vm.query) }
+        if vm.mode == .menuSearch { menuSearch.filter(vm.query) }
+        if vm.mode == .switchWindows { windowSwitch.filter(vm.query) }
+        // A command that took over the search text filters its own list.
+        if vm.mode == .extensionCommand, let handler = extensionScreen.searchTextHandler {
+            extensions.dispatch(handler: handler, arguments: [vm.query])
+        }
+        land(restoringSelection: true)
+    }
+
+    private func handleModeChange() {
+        vm.clipboardFilter = .all
+        vm.fileSearchFilter = .all
+        vm.emojiCategoryFilter = .all
+        if vm.mode != .emoji { vm.emojiShowingAIResults = false }
+        vm.emojiGridColumnsOverride = nil
+        if menuOpen { closeMenus() }
+        if argumentFocused != nil { argumentFocused = nil }
+        searchFocused = !screen.hidesSearchField
+        if vm.mode != .uninstall { uninstall.cancel() }
+        // Entering with no query is the blank screen's own request for recents.
+        if vm.mode == .fileSearch {
+            fileSearch.search(vm.query, filter: vm.fileSearchFilter)
+        } else if vm.mode == .launcher {
+            core.fileSearchCoordinator.searchFromLauncher(vm.query)
+        } else {
+            fileSearch.cancel()
+        }
+        if vm.mode == .dictionary {
+            dictionary.refreshScopes()
+            dictionary.lookUp(vm.query)
+        } else {
+            dictionary.reset()
+        }
+        if vm.mode == .emoji {
+            scheduleEmojiAISearch()
+        } else {
+            emojiAISearch.cancel()
+        }
+        if vm.mode != .menuSearch { menuSearch.reset() }
+        if vm.mode != .switchWindows { windowSwitch.reset() }
+        if vm.mode != .meetingDetails { calendarStore.clearDetails() }
+        if vm.mode != .rooms, vm.mode != .roomWindows { core.roomCoordinator.screensDidClose() }
+        // Leaving the screen any other way than Escape still ends the command's session.
+        if vm.mode != .extensionCommand, extensions.running != nil {
+            Task { await extensions.stop() }
+        }
+        land(restoringSelection: true)
     }
 
     /// Split from `stateObservers` so Xcode 26.6's type-checker stays under its expression limit.
