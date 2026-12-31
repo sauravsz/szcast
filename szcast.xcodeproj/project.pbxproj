@@ -385,6 +385,7 @@
 		4BE5A891778F5994079BA5C9 /* ExtensionHostBridge.swift in Sources */ = {isa = PBXBuildFile; fileRef = 81A3C07CBE3BF9AB169AD596 /* ExtensionHostBridge.swift */; };
 		4C24E73FD11C519D698605B0 /* NotesPanel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 49EABC9D0DE8A326B66C5E63 /* NotesPanel.swift */; };
 		4C76CA72C8D2B0484B1F7EB3 /* SystemActionCoordinator.swift in Sources */ = {isa = PBXBuildFile; fileRef = BD5F15486C6CC0EC006BE1C0 /* SystemActionCoordinator.swift */; };
+		4C7A325D3F1CD1774C60B18E /* CompletionRemoteSession.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8B6B3DCBA6F8951898729021 /* CompletionRemoteSession.swift */; };
 		4CBA803C61F030839851C95F /* UninstallSession.swift in Sources */ = {isa = PBXBuildFile; fileRef = 738274D6A0FE6E177CFE5F5A /* UninstallSession.swift */; };
 		4CF463FC5738F2444203266B /* AIRequestHeaders.swift in Sources */ = {isa = PBXBuildFile; fileRef = D5866FB23B5249718758DDF8 /* AIRequestHeaders.swift */; };
 		4CFE637172B6A9BF93B5B9C1 /* FileSearchPolicy.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3DD306B6C71FFC0E0FF03200 /* FileSearchPolicy.swift */; };
@@ -1109,6 +1110,7 @@
 		E4C7FFEC92F75A62FD302448 /* BackupActions.swift in Sources */ = {isa = PBXBuildFile; fileRef = E445A64B8FCE0BC58B0A1248 /* BackupActions.swift */; };
 		E4EF51D6AF7BABCAC2E4AAD1 /* NoteSwitcherWindowController.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0D80BC1D3919DFF2A4BB926 /* NoteSwitcherWindowController.swift */; };
 		E4F53ECDD1E4D03C7DF069AE /* WindowLayoutEditorPanel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5957EAE3BA3B71ED4B331112 /* WindowLayoutEditorPanel.swift */; };
+		E4F7CD4405FE579CC7F9F164 /* CompletionRemoteProtocol.swift in Sources */ = {isa = PBXBuildFile; fileRef = EEA0164E564D2B921B1AEB02 /* CompletionRemoteProtocol.swift */; };
 		E50971F49B8F0198758CCDDD /* RaycastRuntime.generated.js in Resources */ = {isa = PBXBuildFile; fileRef = 5943A84987347A995921FA1A /* RaycastRuntime.generated.js */; };
 		E51779780D3969B0A9DDE47B /* HUDPresenter.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA75178CD78BDA9C56142746 /* HUDPresenter.swift */; };
 		E52381EC7A8381ED993CDEB9 /* EyeBreakSchedule.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4D7DF18D3A99FFDE573DD497 /* EyeBreakSchedule.swift */; };
@@ -1988,6 +1990,7 @@
 		8AA9CA96FAF7212E8C5F6ACD /* RaycastScriptImport.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RaycastScriptImport.swift; sourceTree = "<group>"; };
 		8AFDB921079654B71DF465FA /* NoteMarkdownTypography.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NoteMarkdownTypography.swift; sourceTree = "<group>"; };
 		8B292D1F85F640549D66014B /* CustomWordsCSV.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CustomWordsCSV.swift; sourceTree = "<group>"; };
+		8B6B3DCBA6F8951898729021 /* CompletionRemoteSession.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CompletionRemoteSession.swift; sourceTree = "<group>"; };
 		8BC2088FFDCCEA59C545E5FB /* DictationHistoryItem.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DictationHistoryItem.swift; sourceTree = "<group>"; };
 		8C0CA6920A74DBF66851D30B /* CommandCatalog.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CommandCatalog.swift; sourceTree = "<group>"; };
 		8CB4EA969011EAFE8329A72B /* CalcPitch.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CalcPitch.swift; sourceTree = "<group>"; };
@@ -2444,6 +2447,7 @@
 		EDE39497B35CEADC9C6765E7 /* CustomWindowSize.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CustomWindowSize.swift; sourceTree = "<group>"; };
 		EDFFB6435782005615B71B6C /* WindowInventory.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WindowInventory.swift; sourceTree = "<group>"; };
 		EE619A1B03D7E8F1FD7715D0 /* FileIndexSnapshot.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FileIndexSnapshot.swift; sourceTree = "<group>"; };
+		EEA0164E564D2B921B1AEB02 /* CompletionRemoteProtocol.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CompletionRemoteProtocol.swift; sourceTree = "<group>"; };
 		EECACC09F4C3C1A3D5176747 /* MediaFetchService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MediaFetchService.swift; sourceTree = "<group>"; };
 		EEE03FBA60405E9B1E60C50D /* CalcDateFormatters.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CalcDateFormatters.swift; sourceTree = "<group>"; };
 		EEE0AC7F60AF250FF3275B77 /* PinnedEmojiStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PinnedEmojiStore.swift; sourceTree = "<group>"; };
@@ -2579,6 +2583,7 @@
 				91B65003E76B8ED2617ACA45 /* CompletionPathMatcher.swift */,
 				1815251B640B09488B6AE39E /* CompletionProviderSpec.swift */,
 				427ECA2AAC8E9CC0B6705158 /* CompletionQuery.swift */,
+				EEA0164E564D2B921B1AEB02 /* CompletionRemoteProtocol.swift */,
 				15A764237FD476D9B26E9A9C /* CompletionTemplate.swift */,
 				FE5D08811B340D2C3BC15087 /* CompletionTOMLParser.swift */,
 			);
@@ -5085,6 +5090,7 @@
 				99A804F1C8BEBD0ED3E681E4 /* CompletionCustomRunner.swift */,
 				35792D61FED76F561A41C831 /* CompletionPathService.swift */,
 				FAF68661BCA45EF5F70CEE7E /* CompletionProjectScanner.swift */,
+				8B6B3DCBA6F8951898729021 /* CompletionRemoteSession.swift */,
 				BD1B1DA007654F45AA5C9FA6 /* CompletionTriggerTap.swift */,
 				5E6C19F8A94DEDD2DD6D9728 /* TerminalContextResolver.swift */,
 			);
@@ -6247,6 +6253,8 @@
 				D31E1D3574C49A066E375349 /* CompletionProjectScanner.swift in Sources */,
 				90EF9C3014F83AD47C268F1B /* CompletionProviderSpec.swift in Sources */,
 				543E1D624AE423DB2F4E7EFE /* CompletionQuery.swift in Sources */,
+				E4F7CD4405FE579CC7F9F164 /* CompletionRemoteProtocol.swift in Sources */,
+				4C7A325D3F1CD1774C60B18E /* CompletionRemoteSession.swift in Sources */,
 				51ADCFC3CD787316558E811F /* CompletionTOMLParser.swift in Sources */,
 				E0720563BB0A612E5A3F59D0 /* CompletionTemplate.swift in Sources */,
 				290BA65B0267AE05889B82FC /* CompletionTriggerTap.swift in Sources */,

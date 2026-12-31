@@ -1796,6 +1796,11 @@ run completion-provider-test szcast/Features/Snippets/Model/Snippet.swift \
                            szcast/Features/Completion/Model/CompletionConfig.swift \
                            szcast/Features/Completion/Model/CompletionProviderSpec.swift \
                            szcast/Features/Completion/Service/CompletionCustomRunner.swift
+run completion-remote-test szcast/Features/Completion/Model/CompletionItem.swift \
+                           szcast/Features/Completion/Model/CompletionQuery.swift \
+                           szcast/Features/Completion/Model/CompletionPathMatcher.swift \
+                           szcast/Features/Completion/Model/CompletionRemoteProtocol.swift \
+                           szcast/Features/Completion/Service/CompletionRemoteSession.swift
 run web-search-test        szcast/Features/AI/Model/WebSearchModel.swift \
                            szcast/Features/AI/Service/WebSearchService.swift
 run widgets-test           Szcast/Features/Widgets/Model/RootWidgetModels.swift

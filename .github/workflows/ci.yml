@@ -121,6 +121,7 @@ jobs:
             completion-path-test \
             completion-project-test \
             completion-provider-test \
+            completion-remote-test \
             llama-server-orphan-test \
             language-test \
             localized-resource-test \
