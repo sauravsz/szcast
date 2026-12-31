@@ -381,52 +381,140 @@ enum CommandWorkflow {
         }
     }
 
-    private struct Branch {
-        let parentActive: Bool
-        let matches: Bool
-        var inAlternative = false
-        var active: Bool { parentActive && matches != inAlternative }
+    private enum BlockFrame: Equatable {
+        case condition(hasOtherwise: Bool, startIndex: Int)
+        case repeatLoop(startIndex: Int)
+        case forEach(startIndex: Int)
+    }
+
+    private struct BlockMap {
+        var otherwiseByCondition: [Int: Int] = [:]
+        var endByOtherwise: [Int: Int] = [:]
+        var endByStart: [Int: Int] = [:]
+    }
+
+    private struct LoopFrame {
+        let startIndex: Int
+        let kind: WorkflowStep.Kind
+        let items: [String]?
+        let totalCount: Int
+        let itemVariable: String?
+        var currentIndex: Int
+        let savedIndexValue: String?
+        let hadIndexValue: Bool
+        let savedItemValue: String?
+        let hadItemValue: Bool
+        let recordIndex: Int?
+        let startedAt: Date
+        var failureCount = 0
     }
 
     static let maxSteps = 64
     static let maxBytes = 16_384
     static let delayRange = 1...3_600
+    static let maxLoopIterations = 50
+    static let repeatRange = 1...maxLoopIterations
+    static let maxExecutedSteps = 500
 
     static func validate(_ steps: [WorkflowStep]) throws {
+        _ = try validateAndMap(steps)
+    }
+
+    private static func validateAndMap(_ steps: [WorkflowStep]) throws -> BlockMap {
         guard (1...maxSteps).contains(steps.count), Set(steps.map(\.id)).count == steps.count else {
             throw Failure(String(localized: "Use between 1 and 64 distinct steps."))
         }
-        var branches = [Bool]()
+        var frames = [BlockFrame]()
+        var map = BlockMap()
         for (index, step) in steps.enumerated() {
             do {
-                try validate(step, branches: &branches)
+                try validate(step, index: index, frames: &frames, map: &map)
             } catch {
                 throw Failure(String(localized: "Step \(index + 1): \(error.localizedDescription)"))
             }
         }
-        guard branches.isEmpty else { throw Failure(String(localized: "Add End If to close the branch.")) }
+        if let unclosed = frames.last {
+            switch unclosed {
+            case .condition:
+                throw Failure(String(localized: "Add End If to close the branch."))
+            case .repeatLoop:
+                throw Failure(String(localized: "Add End Repeat to close the loop."))
+            case .forEach:
+                throw Failure(String(localized: "Add End For Each to close the loop."))
+            }
+        }
         guard steps.contains(where: { $0.kind.isAction }) else {
             throw Failure(String(localized: "Add an action to the workflow."))
         }
+        return map
     }
 
-    private static func validate(_ step: WorkflowStep, branches: inout [Bool]) throws {
+    private static func validate(
+        _ step: WorkflowStep,
+        index: Int,
+        frames: inout [BlockFrame],
+        map: inout BlockMap
+    ) throws {
         guard step.arguments.count <= CustomCommandArgument.limit,
             ([step.value, step.expected] + step.arguments).allSatisfy({ $0.utf8.count <= 4096 && !$0.contains("\0") })
         else { throw Failure(String(localized: "Use shorter text and at most three command arguments.")) }
-        if !step.output.isEmpty {
-            guard step.kind.producesValue, validName(step.output), !["last", "status"].contains(step.output) else {
-                throw Failure(String(localized: "Use a variable name like result. last and status are reserved."))
+        switch step.kind {
+        case .forEach:
+            guard !step.output.isEmpty, validName(step.output),
+                !["last", "status", "index"].contains(step.output)
+            else {
+                throw Failure(
+                    String(localized: "Use an item variable name like item. last, status and index are reserved."))
+            }
+        case .repeatLoop:
+            if !step.output.isEmpty {
+                guard validName(step.output), !["last", "status", "index"].contains(step.output) else {
+                    throw Failure(
+                        String(localized: "Use a variable name like counter. last, status and index are reserved."))
+                }
+            }
+        default:
+            if !step.output.isEmpty {
+                guard step.kind.producesValue, validName(step.output), !["last", "status"].contains(step.output) else {
+                    throw Failure(String(localized: "Use a variable name like result. last and status are reserved."))
+                }
             }
         }
         switch step.kind {
         case .condition:
-            branches.append(false)
+            frames.append(.condition(hasOtherwise: false, startIndex: index))
         case .otherwise:
-            guard branches.last == false else { throw Failure(String(localized: "Otherwise needs an open If.")) }
-            branches[branches.count - 1] = true
+            guard case .condition(hasOtherwise: false, startIndex: let condIdx) = frames.last else {
+                throw Failure(String(localized: "Otherwise needs an open If."))
+            }
+            frames[frames.count - 1] = .condition(hasOtherwise: true, startIndex: condIdx)
+            map.otherwiseByCondition[condIdx] = index
         case .end:
-            guard branches.popLast() != nil else { throw Failure(String(localized: "End If needs an open If.")) }
+            guard case .condition(hasOtherwise: _, startIndex: let condIdx) = frames.popLast() else {
+                throw Failure(String(localized: "End If needs an open If."))
+            }
+            map.endByStart[condIdx] = index
+            if let otherwiseIdx = map.otherwiseByCondition[condIdx] {
+                map.endByOtherwise[otherwiseIdx] = index
+            }
+        case .repeatLoop:
+            let trimmed = step.value.trimmingCharacters(in: .whitespacesAndNewlines)
+            if !trimmed.contains("{{") {
+                _ = try parseRepeatCount(trimmed)
+            }
+            frames.append(.repeatLoop(startIndex: index))
+        case .endRepeat:
+            guard case .repeatLoop(startIndex: let loopIdx) = frames.popLast() else {
+                throw Failure(String(localized: "End Repeat needs an open Repeat."))
+            }
+            map.endByStart[loopIdx] = index
+        case .forEach:
+            frames.append(.forEach(startIndex: index))
+        case .endForEach:
+            guard case .forEach(startIndex: let loopIdx) = frames.popLast() else {
+                throw Failure(String(localized: "End For Each needs an open For Each."))
+            }
+            map.endByStart[loopIdx] = index
         case .delay:
             guard let seconds = Int(step.value), delayRange.contains(seconds) else {
                 throw Failure(String(localized: "Wait for 1 to 3600 seconds."))
@@ -459,6 +547,61 @@ enum CommandWorkflow {
         }
         for template in [step.value, step.expected] + step.arguments where template.contains("{{") {
             _ = try expand(template, variables: nil)
+        }
+    }
+
+    private static func parseRepeatCount(_ raw: String) throws -> Int {
+        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let count = Int(trimmed), repeatRange.contains(count) else {
+            throw Failure(String(localized: "Repeat between 1 and 50 times."))
+        }
+        return count
+    }
+
+    private static func splitItems(_ raw: String, delimiter: WorkflowStep.Delimiter) throws -> [String] {
+        let parts: [String]
+        switch delimiter {
+        case .newline:
+            parts = raw.components(separatedBy: .newlines)
+        case .comma:
+            parts = raw.split(separator: ",", omittingEmptySubsequences: false).map(String.init)
+        }
+        let items = parts
+            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .filter { !$0.isEmpty }
+        guard items.count <= maxLoopIterations else {
+            throw Failure(String(localized: "Loop at most 50 items."))
+        }
+        return items
+    }
+
+    private static func loopSummary(
+        kind: WorkflowStep.Kind,
+        count: Int,
+        failureCount: Int
+    ) -> String {
+        if kind == .repeatLoop {
+            return failureCount > 0
+                ? String(localized: "\(count) iterations, \(failureCount) errors")
+                : String(localized: "\(count) iterations")
+        }
+        return failureCount > 0
+            ? String(localized: "\(count) items, \(failureCount) errors")
+            : String(localized: "\(count) items")
+    }
+
+    private static func restoreLoopVariables(_ frame: LoopFrame, variables: inout [String: String]) {
+        if frame.hadIndexValue {
+            variables["index"] = frame.savedIndexValue
+        } else {
+            variables.removeValue(forKey: "index")
+        }
+        if let itemVar = frame.itemVariable {
+            if frame.hadItemValue {
+                variables[itemVar] = frame.savedItemValue
+            } else {
+                variables.removeValue(forKey: itemVar)
+            }
         }
     }
 
@@ -538,6 +681,13 @@ enum CommandWorkflow {
     ) async throws -> Int {
         let runStarted = clock()
         var stepRecords = [WorkflowStepRecord]()
+        func appendRecord(_ record: WorkflowStepRecord, forceTailOnLimit: Bool = false) {
+            if stepRecords.count < maxSteps {
+                stepRecords.append(record)
+            } else if forceTailOnLimit, !stepRecords.isEmpty {
+                stepRecords[stepRecords.count - 1] = record
+            }
+        }
         func persistRun(_ outcome: WorkflowRunOutcome, failures: Int, summary: String? = nil) {
             guard let historyStore else { return }
             let record = WorkflowRunRecord(
@@ -552,60 +702,232 @@ enum CommandWorkflow {
             try? historyStore.record(record)
         }
 
+        let blockMap: BlockMap
         do {
-            try validate(steps)
+            blockMap = try validateAndMap(steps)
         } catch {
             persistRun(.failed, failures: 1, summary: error.localizedDescription)
             throw error
         }
 
         var variables = ["last": "", "status": "ok"]
-        var branches = [Branch]()
+        var loopStack = [LoopFrame]()
+        var executedSteps = 0
         var failures = 0
-        for (index, step) in steps.enumerated() {
+        var pc = 0
+
+        func finalizeOuterLoop(status: WorkflowStepStatus? = nil) {
+            guard let outer = loopStack.first, let recordIndex = outer.recordIndex,
+                stepRecords.indices.contains(recordIndex)
+            else { return }
+            let duration = Int((clock().timeIntervalSince(outer.startedAt) * 1_000).rounded())
+            let finalStatus = status ?? (outer.failureCount > 0 ? .failed : .succeeded)
+            let message = loopSummary(
+                kind: outer.kind, count: outer.totalCount, failureCount: outer.failureCount)
+            stepRecords[recordIndex] = WorkflowStepRecord(
+                index: outer.startIndex + 1, kind: outer.kind, status: finalStatus,
+                durationMilliseconds: duration, message: message)
+        }
+
+        func recordFatal(_ error: Error, index: Int, kind: WorkflowStep.Kind, startedAt: Date) -> Error {
+            let duration = Int((clock().timeIntervalSince(startedAt) * 1_000).rounded())
+            if isCancelled(cancellation, error: error) {
+                finalizeOuterLoop(status: .cancelled)
+                appendRecord(
+                    WorkflowStepRecord(
+                        index: index + 1, kind: kind, status: .cancelled,
+                        durationMilliseconds: duration, message: String(localized: "Cancelled")),
+                    forceTailOnLimit: true)
+                persistRun(.cancelled, failures: failures, summary: String(localized: "Cancelled"))
+                return CancellationError()
+            }
+            finalizeOuterLoop(status: .failed)
+            appendRecord(
+                WorkflowStepRecord(
+                    index: index + 1, kind: kind, status: .failed,
+                    durationMilliseconds: duration, message: error.localizedDescription),
+                forceTailOnLimit: true)
+            persistRun(.failed, failures: failures + 1, summary: error.localizedDescription)
+            return error
+        }
+
+        func consumeStepBudget() throws {
+            executedSteps += 1
+            guard executedSteps <= maxExecutedSteps else {
+                throw Failure(String(localized: "Workflow exceeded 500 executed steps."))
+            }
+        }
+
+        while pc < steps.count {
+            let step = steps[pc]
+            let stepStarted = clock()
             do {
                 try checkCancellation(cancellation)
             } catch {
-                stepRecords.append(
-                    WorkflowStepRecord(
-                        index: index + 1, kind: step.kind, status: .cancelled,
-                        durationMilliseconds: 0, message: String(localized: "Cancelled")))
-                persistRun(.cancelled, failures: failures, summary: String(localized: "Cancelled"))
-                throw CancellationError()
+                throw recordFatal(error, index: pc, kind: step.kind, startedAt: stepStarted)
             }
-            let active = branches.last?.active ?? true
+
             switch step.kind {
             case .condition:
-                let stepStarted = clock()
-                if active { progress(index + 1) }
                 do {
-                    let matched = try active && matches(step, variables: variables)
-                    branches.append(Branch(parentActive: active, matches: matched))
-                    if active {
+                    try consumeStepBudget()
+                    progress(pc + 1)
+                    let matched = try matches(step, variables: variables)
+                    if loopStack.isEmpty {
                         let duration = Int((clock().timeIntervalSince(stepStarted) * 1_000).rounded())
-                        stepRecords.append(
+                        appendRecord(
                             WorkflowStepRecord(
-                                index: index + 1, kind: step.kind, status: .succeeded,
+                                index: pc + 1, kind: step.kind, status: .succeeded,
                                 durationMilliseconds: duration))
                     }
+                    if matched {
+                        pc += 1
+                    } else if let otherwiseIdx = blockMap.otherwiseByCondition[pc] {
+                        pc = otherwiseIdx + 1
+                    } else if let endIdx = blockMap.endByStart[pc] {
+                        pc = endIdx + 1
+                    } else {
+                        pc += 1
+                    }
                 } catch {
-                    let duration = Int((clock().timeIntervalSince(stepStarted) * 1_000).rounded())
-                    stepRecords.append(
-                        WorkflowStepRecord(
-                            index: index + 1, kind: step.kind, status: .failed,
-                            durationMilliseconds: duration, message: error.localizedDescription))
-                    persistRun(.failed, failures: failures + 1, summary: error.localizedDescription)
-                    throw error
+                    throw recordFatal(error, index: pc, kind: step.kind, startedAt: stepStarted)
                 }
             case .otherwise:
-                branches[branches.count - 1].inAlternative = true
+                if let endIdx = blockMap.endByOtherwise[pc] {
+                    pc = endIdx + 1
+                } else {
+                    pc += 1
+                }
             case .end:
-                branches.removeLast()
-            default:
-                guard active else { continue }
-                let stepStarted = clock()
-                progress(index + 1)
+                pc += 1
+            case .repeatLoop:
                 do {
+                    try consumeStepBudget()
+                    progress(pc + 1)
+                    let rawCount = try expand(step.value, variables: variables)
+                    let count = try parseRepeatCount(rawCount)
+                    let itemVar = step.output.isEmpty ? nil : step.output
+                    let recordIndex: Int?
+                    if loopStack.isEmpty, stepRecords.count < maxSteps {
+                        recordIndex = stepRecords.count
+                        appendRecord(
+                            WorkflowStepRecord(
+                                index: pc + 1, kind: step.kind, status: .succeeded,
+                                durationMilliseconds: 0,
+                                message: loopSummary(kind: .repeatLoop, count: count, failureCount: 0)))
+                    } else {
+                        recordIndex = nil
+                    }
+                    let frame = LoopFrame(
+                        startIndex: pc,
+                        kind: .repeatLoop,
+                        items: nil,
+                        totalCount: count,
+                        itemVariable: itemVar,
+                        currentIndex: 1,
+                        savedIndexValue: variables["index"],
+                        hadIndexValue: variables["index"] != nil,
+                        savedItemValue: itemVar.flatMap { variables[$0] },
+                        hadItemValue: itemVar.map { variables[$0] != nil } ?? false,
+                        recordIndex: recordIndex,
+                        startedAt: stepStarted)
+                    loopStack.append(frame)
+                    variables["index"] = "1"
+                    if let itemVar { variables[itemVar] = "1" }
+                    pc += 1
+                } catch {
+                    throw recordFatal(error, index: pc, kind: step.kind, startedAt: stepStarted)
+                }
+            case .forEach:
+                do {
+                    try consumeStepBudget()
+                    progress(pc + 1)
+                    let rawItems = try expand(step.value, variables: variables)
+                    let items = try splitItems(rawItems, delimiter: step.delimiter)
+                    if items.isEmpty {
+                        if loopStack.isEmpty {
+                            let duration = Int((clock().timeIntervalSince(stepStarted) * 1_000).rounded())
+                            appendRecord(
+                                WorkflowStepRecord(
+                                    index: pc + 1, kind: step.kind, status: .skipped,
+                                    durationMilliseconds: duration, message: String(localized: "0 items")))
+                        }
+                        if let endIdx = blockMap.endByStart[pc] {
+                            pc = endIdx + 1
+                        } else {
+                            pc += 1
+                        }
+                        continue
+                    }
+                    let itemVar = step.output
+                    let recordIndex: Int?
+                    if loopStack.isEmpty, stepRecords.count < maxSteps {
+                        recordIndex = stepRecords.count
+                        appendRecord(
+                            WorkflowStepRecord(
+                                index: pc + 1, kind: step.kind, status: .succeeded,
+                                durationMilliseconds: 0,
+                                message: loopSummary(kind: .forEach, count: items.count, failureCount: 0)))
+                    } else {
+                        recordIndex = nil
+                    }
+                    let frame = LoopFrame(
+                        startIndex: pc,
+                        kind: .forEach,
+                        items: items,
+                        totalCount: items.count,
+                        itemVariable: itemVar,
+                        currentIndex: 1,
+                        savedIndexValue: variables["index"],
+                        hadIndexValue: variables["index"] != nil,
+                        savedItemValue: variables[itemVar],
+                        hadItemValue: variables[itemVar] != nil,
+                        recordIndex: recordIndex,
+                        startedAt: stepStarted)
+                    loopStack.append(frame)
+                    variables["index"] = "1"
+                    variables[itemVar] = items[0]
+                    pc += 1
+                } catch {
+                    throw recordFatal(error, index: pc, kind: step.kind, startedAt: stepStarted)
+                }
+            case .endRepeat, .endForEach:
+                do {
+                    try consumeStepBudget()
+                    let topIndex = loopStack.count - 1
+                    if loopStack[topIndex].currentIndex < loopStack[topIndex].totalCount {
+                        loopStack[topIndex].currentIndex += 1
+                        let next = loopStack[topIndex].currentIndex
+                        let frame = loopStack[topIndex]
+                        variables["index"] = String(next)
+                        if let items = frame.items, let itemVar = frame.itemVariable {
+                            variables[itemVar] = items[next - 1]
+                        } else if let itemVar = frame.itemVariable {
+                            variables[itemVar] = String(next)
+                        }
+                        pc = frame.startIndex + 1
+                    } else {
+                        let finished = loopStack.removeLast()
+                        restoreLoopVariables(finished, variables: &variables)
+                        if let recordIndex = finished.recordIndex, stepRecords.indices.contains(recordIndex) {
+                            let duration = Int((clock().timeIntervalSince(finished.startedAt) * 1_000).rounded())
+                            let status: WorkflowStepStatus = finished.failureCount > 0 ? .failed : .succeeded
+                            let message = loopSummary(
+                                kind: finished.kind, count: finished.totalCount,
+                                failureCount: finished.failureCount)
+                            stepRecords[recordIndex] = WorkflowStepRecord(
+                                index: finished.startIndex + 1, kind: finished.kind, status: status,
+                                durationMilliseconds: duration, message: message)
+                        }
+                        pc += 1
+                    }
+                } catch {
+                    throw recordFatal(error, index: pc, kind: step.kind, startedAt: stepStarted)
+                }
+            default:
+                do {
+                    try consumeStepBudget()
+                    progress(pc + 1)
                     let output = try await execute(
                         step, variables: variables, handlers: handlers,
                         cancellation: cancellation, perform: perform)
@@ -618,33 +940,32 @@ enum CommandWorkflow {
                         if !step.output.isEmpty { variables[step.output] = output }
                     }
                     variables["status"] = "ok"
-                    let duration = Int((clock().timeIntervalSince(stepStarted) * 1_000).rounded())
-                    stepRecords.append(
-                        WorkflowStepRecord(
-                            index: index + 1, kind: step.kind, status: .succeeded,
-                            durationMilliseconds: duration))
-                } catch {
-                    let duration = Int((clock().timeIntervalSince(stepStarted) * 1_000).rounded())
-                    if isCancelled(cancellation, error: error) {
-                        stepRecords.append(
+                    if loopStack.isEmpty {
+                        let duration = Int((clock().timeIntervalSince(stepStarted) * 1_000).rounded())
+                        appendRecord(
                             WorkflowStepRecord(
-                                index: index + 1, kind: step.kind, status: .cancelled,
-                                durationMilliseconds: duration, message: String(localized: "Cancelled")))
-                        persistRun(.cancelled, failures: failures, summary: String(localized: "Cancelled"))
-                        throw CancellationError()
+                                index: pc + 1, kind: step.kind, status: .succeeded,
+                                durationMilliseconds: duration))
                     }
-                    stepRecords.append(
-                        WorkflowStepRecord(
-                            index: index + 1, kind: step.kind, status: .failed,
-                            durationMilliseconds: duration, message: error.localizedDescription))
-                    guard step.continueOnError else {
-                        persistRun(.failed, failures: failures + 1, summary: error.localizedDescription)
-                        throw error
+                    pc += 1
+                } catch {
+                    if isCancelled(cancellation, error: error) || !step.continueOnError {
+                        throw recordFatal(error, index: pc, kind: step.kind, startedAt: stepStarted)
+                    }
+                    let duration = Int((clock().timeIntervalSince(stepStarted) * 1_000).rounded())
+                    if loopStack.isEmpty {
+                        appendRecord(
+                            WorkflowStepRecord(
+                                index: pc + 1, kind: step.kind, status: .failed,
+                                durationMilliseconds: duration, message: error.localizedDescription))
+                    } else {
+                        loopStack[0].failureCount += 1
                     }
                     failures += 1
                     variables["status"] = "error"
                     variables["last"] = ""
                     if !step.output.isEmpty { variables[step.output] = "" }
+                    pc += 1
                 }
             }
         }

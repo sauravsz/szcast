@@ -23,6 +23,12 @@ struct CommandWorkflowTest {
         try await cancellationTokenEdgeCases()
         try await historyStore()
         try await historyStoreEdgeCases()
+        try await repeatLoops()
+        try await forEachLoops()
+        try await nestedLoopsAndSafetyCap()
+        try await loopValidation()
+        try await loopCancellationAndHistory()
+        try loopCodableRoundTrip()
         print("Command workflows: \(passed) checks passed")
     }
 
@@ -611,5 +617,429 @@ struct CommandWorkflowTest {
         check(redactionStore.entries.isEmpty, "clear empties in-memory entries")
         let afterClear = WorkflowRunHistoryStore(fileURL: redactionFile)
         check(afterClear.entries.isEmpty, "clear persists empty entries to disk")
+    }
+
+    static func repeatLoops() async throws {
+        // Fixed repeat count with {{index}} substitution.
+        var seen = [String]()
+        let fixedSteps: [Step] = [
+            Step(kind: .repeatLoop, value: "3"),
+            Step(kind: .ai, value: "pass-{{index}}"),
+            Step(kind: .endRepeat)
+        ]
+        let fixedFailures = try await CommandWorkflow.run(
+            fixedSteps,
+            progress: { _ in },
+            handlers: .init(ai: { step in
+                seen.append(step.value)
+                return step.value
+            })
+        ) { _ in "" }
+        check(fixedFailures == 0 && seen == ["pass-1", "pass-2", "pass-3"], "repeat fixed count binds 1-based index")
+
+        // Variable count with whitespace, custom index variable, snapshot semantics, and outer restoration.
+        seen = []
+        var afterCheck = ""
+        let varSteps: [Step] = [
+            Step(kind: .text, value: "outer", output: "pass"),
+            Step(kind: .text, value: " 3\n", output: "count"),
+            Step(kind: .repeatLoop, value: "{{count}}", output: "pass"),
+            Step(kind: .text, value: "1", output: "count"),
+            Step(kind: .ai, value: "{{pass}}:{{index}}"),
+            Step(kind: .endRepeat),
+            Step(kind: .ai, value: "after:{{pass}}")
+        ]
+        _ = try await CommandWorkflow.run(
+            varSteps,
+            progress: { _ in },
+            handlers: .init(ai: { step in
+                if step.value.hasPrefix("after:") {
+                    afterCheck = step.value
+                } else {
+                    seen.append(step.value)
+                }
+                return "ok"
+            })
+        ) { _ in "" }
+        check(seen == ["1:1", "2:2", "3:3"], "repeat variable count snapshots bound and binds custom index var")
+        check(afterCheck == "after:outer", "repeat restores outer variable after exit")
+
+        // Outer {{index}} is unset after loop finishes when it was not bound before.
+        do {
+            _ = try await CommandWorkflow.run(
+                [
+                    Step(kind: .repeatLoop, value: "1"),
+                    Step(kind: .text, value: "{{index}}"),
+                    Step(kind: .endRepeat),
+                    Step(kind: .text, value: "{{index}}")
+                ],
+                progress: { _ in }
+            ) { _ in "" }
+            fatalError("index leaked outside repeat loop")
+        } catch is CommandWorkflow.Failure { passed += 1 }
+
+        // Dynamic repeat counts <= 0, > 50, or non-integer fail at runtime.
+        for badCount in ["0", "-2", "51", "nope", "3.5"] {
+            do {
+                _ = try await CommandWorkflow.run(
+                    [
+                        Step(kind: .text, value: badCount, output: "n"),
+                        Step(kind: .repeatLoop, value: "{{n}}"),
+                        Step(kind: .text, value: "x"),
+                        Step(kind: .endRepeat)
+                    ],
+                    progress: { _ in }
+                ) { _ in "" }
+                fatalError("accepted bad dynamic repeat count \(badCount)")
+            } catch is CommandWorkflow.Failure { passed += 1 }
+        }
+    }
+
+    static func forEachLoops() async throws {
+        // Newline splitting trims whitespace, handles CRLF, and skips empty lines.
+        var newlineSeen = [String]()
+        let newlineSteps: [Step] = [
+            Step(kind: .text, value: "  alpha \r\n\n beta\r\n   \ngamma  ", output: "raw"),
+            Step(kind: .forEach, value: "{{raw}}", output: "item", delimiter: .newline),
+            Step(kind: .ai, value: "{{index}}:{{item}}"),
+            Step(kind: .endForEach)
+        ]
+        _ = try await CommandWorkflow.run(
+            newlineSteps,
+            progress: { _ in },
+            handlers: .init(ai: { step in
+                newlineSeen.append(step.value)
+                return "overwritten"
+            })
+        ) { _ in "" }
+        check(newlineSeen == ["1:alpha", "2:beta", "3:gamma"], "forEach splits newlines, trims, and skips blanks")
+
+        // Comma splitting with custom item variable, snapshot of {{last}}, and outer restoration.
+        var commaSeen = [String]()
+        var restored = ""
+        let commaSteps: [Step] = [
+            Step(kind: .text, value: "keep", output: "target"),
+            Step(kind: .text, value: " one , , two , three, "),
+            Step(kind: .forEach, value: "{{last}}", output: "target", delimiter: .comma),
+            Step(kind: .ai, value: "{{index}}={{target}}"),
+            Step(kind: .endForEach),
+            Step(kind: .ai, value: "post={{target}}")
+        ]
+        _ = try await CommandWorkflow.run(
+            commaSteps,
+            progress: { _ in },
+            handlers: .init(ai: { step in
+                if step.value.hasPrefix("post=") {
+                    restored = step.value
+                } else {
+                    commaSeen.append(step.value)
+                }
+                return "changed"
+            })
+        ) { _ in "" }
+        check(commaSeen == ["1=one", "2=two", "3=three"], "forEach splits commas and snapshots {{last}}")
+        check(restored == "post=keep", "forEach restores outer custom variable")
+
+        // Empty list after trimming skips body cleanly and logs skipped status.
+        let tempDir = try makeTempDir("szcast-wf-foreach-empty")
+        defer { try? FileManager.default.removeItem(at: tempDir) }
+        let history = WorkflowRunHistoryStore(fileURL: tempDir.appendingPathComponent("history.json"))
+        var ranBody = false
+        let emptySteps: [Step] = [
+            Step(kind: .forEach, value: " , \n , ", output: "item", delimiter: .comma),
+            Step(kind: .ai, value: "{{item}}"),
+            Step(kind: .endForEach)
+        ]
+        _ = try await CommandWorkflow.run(
+            emptySteps,
+            progress: { _ in },
+            handlers: .init(ai: { _ in
+                ranBody = true
+                return ""
+            }),
+            workflowName: "EmptyForEach",
+            historyStore: history
+        ) { _ in "" }
+        check(!ranBody, "forEach skips body when item list is empty")
+        check(history.entries.first?.steps.first?.status == .skipped, "empty forEach logs skipped status")
+
+        // Exact 50 items succeeds.
+        let fifty = (1...50).map { "i\($0)" }.joined(separator: ",")
+        var count50 = 0
+        _ = try await CommandWorkflow.run(
+            [
+                Step(kind: .forEach, value: fifty, output: "item", delimiter: .comma),
+                Step(kind: .ai, value: "{{item}}"),
+                Step(kind: .endForEach)
+            ],
+            progress: { _ in },
+            handlers: .init(ai: { _ in
+                count50 += 1
+                return ""
+            })
+        ) { _ in "" }
+        check(count50 == 50, "forEach permits exactly 50 items")
+
+        // >50 items rejected for both newline and comma delimiters.
+        for (delimiter, sep) in [(WorkflowStep.Delimiter.newline, "\n"), (.comma, ",")] {
+            let fiftyOne = (1...51).map { "i\($0)" }.joined(separator: sep)
+            do {
+                _ = try await CommandWorkflow.run(
+                    [
+                        Step(kind: .forEach, value: fiftyOne, output: "item", delimiter: delimiter),
+                        Step(kind: .text, value: "{{item}}"),
+                        Step(kind: .endForEach)
+                    ],
+                    progress: { _ in }
+                ) { _ in "" }
+                fatalError("forEach accepted 51 items for \(delimiter)")
+            } catch is CommandWorkflow.Failure { passed += 1 }
+        }
+    }
+
+    static func nestedLoopsAndSafetyCap() async throws {
+        // Nested For Each sharing the same variable name restores outer {{item}} and {{index}}.
+        var trace = [String]()
+        let sameVarNested: [Step] = [
+            Step(kind: .forEach, value: "A,B", output: "item", delimiter: .comma),
+            Step(kind: .forEach, value: "x,y", output: "item", delimiter: .comma),
+            Step(kind: .ai, value: "inner:{{item}}:{{index}}"),
+            Step(kind: .endForEach),
+            Step(kind: .ai, value: "outer:{{item}}:{{index}}"),
+            Step(kind: .endForEach)
+        ]
+        _ = try await CommandWorkflow.run(
+            sameVarNested,
+            progress: { _ in },
+            handlers: .init(ai: { step in
+                trace.append(step.value)
+                return ""
+            })
+        ) { _ in "" }
+        check(
+            trace == [
+                "inner:x:1", "inner:y:2", "outer:A:1",
+                "inner:x:1", "inner:y:2", "outer:B:2"
+            ],
+            "nested forEach preserves outer item and index")
+
+        // If/Otherwise inside loop and loop inside If/Otherwise (inactive loop skipped safely).
+        var branchTrace = [String]()
+        let comboSteps: [Step] = [
+            Step(kind: .condition, value: "yes", comparison: .equals, expected: "yes"),
+            Step(kind: .repeatLoop, value: "3"),
+            Step(kind: .condition, value: "{{index}}", comparison: .equals, expected: "2"),
+            Step(kind: .ai, value: "hit-{{index}}"),
+            Step(kind: .otherwise),
+            Step(kind: .ai, value: "miss-{{index}}"),
+            Step(kind: .end),
+            Step(kind: .endRepeat),
+            Step(kind: .otherwise),
+            Step(kind: .forEach, value: "{{missing}}", output: "item"),
+            Step(kind: .ai, value: "never"),
+            Step(kind: .endForEach),
+            Step(kind: .end)
+        ]
+        _ = try await CommandWorkflow.run(
+            comboSteps,
+            progress: { _ in },
+            handlers: .init(ai: { step in
+                branchTrace.append(step.value)
+                return ""
+            })
+        ) { _ in "" }
+        check(branchTrace == ["miss-1", "hit-2", "miss-3"], "If inside Repeat and inactive ForEach skipped")
+
+        // Nested 50 x 50 Repeat hits maxExecutedSteps (500) cleanly.
+        let tempDir = try makeTempDir("szcast-wf-cap")
+        defer { try? FileManager.default.removeItem(at: tempDir) }
+        let history = WorkflowRunHistoryStore(fileURL: tempDir.appendingPathComponent("history.json"))
+        var executed = 0
+        let runaway: [Step] = [
+            Step(kind: .repeatLoop, value: "50"),
+            Step(kind: .repeatLoop, value: "50"),
+            Step(kind: .ai, value: "tick"),
+            Step(kind: .endRepeat),
+            Step(kind: .endRepeat)
+        ]
+        do {
+            _ = try await CommandWorkflow.run(
+                runaway,
+                progress: { _ in },
+                handlers: .init(ai: { _ in
+                    executed += 1
+                    return ""
+                }),
+                workflowName: "Runaway",
+                historyStore: history
+            ) { _ in "" }
+            fatalError("50x50 loop bypassed maxExecutedSteps")
+        } catch is CommandWorkflow.Failure { passed += 1 }
+        check(executed > 0 && executed < 500, "maxExecutedSteps halts nested 50x50 loop well before 2500")
+        check(history.entries.first?.outcome == .failed, "runaway loop records failed outcome")
+
+        // Even empty nested 50 x 50 loops hit maxExecutedSteps instead of spinning.
+        do {
+            _ = try await CommandWorkflow.run(
+                [
+                    Step(kind: .repeatLoop, value: "50"),
+                    Step(kind: .repeatLoop, value: "50"),
+                    Step(kind: .endRepeat),
+                    Step(kind: .endRepeat),
+                    Step(kind: .text, value: "after")
+                ],
+                progress: { _ in }
+            ) { _ in "" }
+            fatalError("empty 50x50 loop bypassed maxExecutedSteps")
+        } catch is CommandWorkflow.Failure { passed += 1 }
+    }
+
+    static func loopValidation() async throws {
+        let action = Step(kind: .text, value: "ok")
+        let invalidWorkflows: [[Step]] = [
+            [Step(kind: .repeatLoop, value: "2"), action],
+            [Step(kind: .endRepeat), action],
+            [Step(kind: .forEach, value: "a,b", output: "item"), action],
+            [Step(kind: .endForEach), action],
+            [Step(kind: .condition), Step(kind: .repeatLoop, value: "2"), action,
+             Step(kind: .end), Step(kind: .endRepeat)],
+            [Step(kind: .repeatLoop, value: "2"), Step(kind: .condition), action,
+             Step(kind: .endRepeat), Step(kind: .end)],
+            [Step(kind: .forEach, value: "a", output: "item"), action, Step(kind: .endRepeat)],
+            [Step(kind: .repeatLoop, value: "2"), action, Step(kind: .otherwise),
+             Step(kind: .end), Step(kind: .endRepeat)],
+            [Step(kind: .repeatLoop, value: "2"), Step(kind: .endRepeat)],
+            [Step(kind: .forEach, value: "a", output: "item"), Step(kind: .endForEach)],
+            [Step(kind: .repeatLoop, value: "0"), action, Step(kind: .endRepeat)],
+            [Step(kind: .repeatLoop, value: "-1"), action, Step(kind: .endRepeat)],
+            [Step(kind: .repeatLoop, value: "51"), action, Step(kind: .endRepeat)],
+            [Step(kind: .repeatLoop, value: "abc"), action, Step(kind: .endRepeat)],
+            [Step(kind: .repeatLoop, value: "3.5"), action, Step(kind: .endRepeat)],
+            [Step(kind: .repeatLoop, value: ""), action, Step(kind: .endRepeat)],
+            [Step(kind: .repeatLoop, value: "2", output: "index"), action, Step(kind: .endRepeat)],
+            [Step(kind: .repeatLoop, value: "2", output: "last"), action, Step(kind: .endRepeat)],
+            [Step(kind: .repeatLoop, value: "2", output: "status"), action, Step(kind: .endRepeat)],
+            [Step(kind: .repeatLoop, value: "2", output: "1bad"), action, Step(kind: .endRepeat)],
+            [Step(kind: .forEach, value: "a,b", output: ""), action, Step(kind: .endForEach)],
+            [Step(kind: .forEach, value: "a,b", output: "   "), action, Step(kind: .endForEach)],
+            [Step(kind: .forEach, value: "a,b", output: "last"), action, Step(kind: .endForEach)],
+            [Step(kind: .forEach, value: "a,b", output: "status"), action, Step(kind: .endForEach)],
+            [Step(kind: .forEach, value: "a,b", output: "index"), action, Step(kind: .endForEach)],
+            [Step(kind: .forEach, value: "a,b", output: "1item"), action, Step(kind: .endForEach)]
+        ]
+        for steps in invalidWorkflows {
+            do {
+                try CommandWorkflow.validate(steps)
+                fatalError("accepted invalid loop workflow: \(steps.map(\.kind))")
+            } catch is CommandWorkflow.Failure { passed += 1 }
+        }
+    }
+
+    static func loopCancellationAndHistory() async throws {
+        let tempDir = try makeTempDir("szcast-wf-loop-history")
+        defer { try? FileManager.default.removeItem(at: tempDir) }
+        let historyFile = tempDir.appendingPathComponent("history.json")
+        let history = WorkflowRunHistoryStore(fileURL: historyFile)
+
+        // Mid-loop Stop cancels before next iteration even with continueOnError = true.
+        let token = WorkflowCancellationToken()
+        var ranIterations = 0
+        var ranAfter = false
+        let cancelSteps: [Step] = [
+            Step(kind: .repeatLoop, value: "10"),
+            Step(kind: .ai, value: "{{index}}", continueOnError: true),
+            Step(kind: .endRepeat),
+            Step(kind: .ai, value: "after")
+        ]
+        do {
+            _ = try await CommandWorkflow.run(
+                cancelSteps,
+                progress: { _ in },
+                handlers: .init(ai: { step in
+                    if step.value == "after" {
+                        ranAfter = true
+                    } else {
+                        ranIterations += 1
+                        if ranIterations == 2 { token.cancel() }
+                    }
+                    return ""
+                }),
+                cancellation: token,
+                workflowName: "LoopCancel",
+                historyStore: history
+            ) { _ in "" }
+            fatalError("loop ignored cancellation token")
+        } catch is CancellationError { passed += 1 }
+        check(ranIterations == 2 && !ranAfter, "loop stops immediately on cancellation token")
+        check(history.entries.first?.outcome == .cancelled, "cancelled loop logs cancelled outcome")
+        check(history.entries.first?.steps.first?.status == .cancelled, "outer loop record marked cancelled")
+
+        // 50-iteration loop produces 1 summary record (no flooding) and never leaks secret item values.
+        let secret1 = "sk-1234567890abcdef1234"
+        let secret2 = "password=supersecretval"
+        let secretSteps: [Step] = [
+            Step(kind: .forEach, value: "\(secret1),\(secret2)", output: "item", delimiter: .comma),
+            Step(kind: .ai, value: "use {{item}}"),
+            Step(kind: .endForEach)
+        ]
+        _ = try await CommandWorkflow.run(
+            secretSteps,
+            progress: { _ in },
+            handlers: .init(ai: { _ in "ok" }),
+            workflowName: "SecretLoop",
+            historyStore: history
+        ) { _ in "" }
+        let rawHistory = try String(contentsOf: historyFile, encoding: .utf8)
+        check(!rawHistory.contains(secret1) && !rawHistory.contains(secret2),
+              "loop history never leaks item values")
+        check(history.entries.first?.steps.count == 1, "forEach emits single summary record")
+        check(history.entries.first?.steps.first?.message == "2 items", "forEach summary reports item count only")
+
+        // Repeat 50 with continueOnError counts failures without flooding history.
+        let repeatErrSteps: [Step] = [
+            Step(kind: .repeatLoop, value: "50"),
+            Step(kind: .ai, value: "{{index}}", continueOnError: true),
+            Step(kind: .endRepeat)
+        ]
+        let failCount = try await CommandWorkflow.run(
+            repeatErrSteps,
+            progress: { _ in },
+            handlers: .init(ai: { step in
+                if step.value == "5" || step.value == "12" { throw CommandWorkflow.Failure("boom") }
+                return "ok"
+            }),
+            workflowName: "RepeatErrors",
+            historyStore: history
+        ) { _ in "" }
+        check(failCount == 2, "continued errors inside repeat accumulate accurately")
+        check(history.entries.first?.steps.count == 1, "50-iteration repeat emits single summary record")
+        check(history.entries.first?.steps.first?.status == .failed, "repeat summary marks failed when errors occur")
+        check(history.entries.first?.steps.first?.message == "50 iterations, 2 errors",
+              "repeat summary reports iteration and error counts")
+    }
+
+    static func loopCodableRoundTrip() throws {
+        // Legacy step JSON without delimiter decodes with default .newline.
+        let legacyStepJSON = """
+        {"id":"\(UUID().uuidString)","kind":"text","value":"hi","arguments":[],
+         "comparison":"equals","expected":"","output":"","continueOnError":false}
+        """
+        let legacyStep = try JSONDecoder().decode(Step.self, from: Data(legacyStepJSON.utf8))
+        check(legacyStep.delimiter == .newline, "legacy step JSON defaults delimiter to newline")
+
+        // Full loop workflow round-trips cleanly.
+        var command = CustomCommand(name: "Loops", command: "")
+        command.workflow = [
+            Step(kind: .repeatLoop, value: "2", output: "outer"),
+            Step(kind: .forEach, value: "a, b", output: "elem", delimiter: .comma),
+            Step(kind: .text, value: "{{outer}}-{{elem}}-{{index}}"),
+            Step(kind: .endForEach),
+            Step(kind: .endRepeat)
+        ]
+        check(command.isShortcutWorkflow, "loop workflow is valid shortcut workflow")
+        let encoded = try JSONEncoder().encode(command)
+        let decoded = try JSONDecoder().decode(CustomCommand.self, from: encoded)
+        check(decoded == command, "loop workflow round-trips via Codable")
+        check(decoded.workflow?[1].delimiter == .comma, "forEach comma delimiter preserved")
     }
 }

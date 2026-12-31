@@ -188,10 +188,14 @@ private struct WorkflowEditor: View {
     private func depth(at index: Int) -> Int {
         var depth = 0
         for step in steps.prefix(index) {
-            if step.kind == .condition { depth += 1 }
-            if step.kind == .end { depth = max(0, depth - 1) }
+            if [.condition, .repeatLoop, .forEach].contains(step.kind) { depth += 1 }
+            if [.end, .endRepeat, .endForEach].contains(step.kind) { depth = max(0, depth - 1) }
         }
-        if steps.indices.contains(index), [.otherwise, .end].contains(steps[index].kind) { depth -= 1 }
+        if steps.indices.contains(index),
+            [.otherwise, .end, .endRepeat, .endForEach].contains(steps[index].kind)
+        {
+            depth -= 1
+        }
         return min(6, max(0, depth))
     }
 
@@ -200,10 +204,18 @@ private struct WorkflowEditor: View {
         steps.swapAt(index, index + offset)
     }
 
+    private func insertionSize(for kind: WorkflowStep.Kind) -> Int {
+        switch kind {
+        case .condition: 3
+        case .repeatLoop, .forEach: 2
+        default: 1
+        }
+    }
+
     private func stepChoices(at position: Int) -> some View {
         ForEach(WorkflowStep.Kind.allCases, id: \.self) { kind in
             Button(kind.title) { add(kind, at: position) }
-                .disabled(steps.count + (kind == .condition ? 3 : 1) > CommandWorkflow.maxSteps)
+                .disabled(steps.count + insertionSize(for: kind) > CommandWorkflow.maxSteps)
         }
     }
 
@@ -213,12 +225,23 @@ private struct WorkflowEditor: View {
         case .delay: step.value = "1"
         case .web: step.value = "https://"
         case .condition: step.value = "{{last}}"
+        case .repeatLoop: step.value = "3"
+        case .forEach:
+            step.value = "{{last}}"
+            step.output = "item"
+            step.delimiter = .newline
         default: break
         }
         var insertion = [step]
-        if kind == .condition {
+        switch kind {
+        case .condition:
             insertion.append(WorkflowStep(kind: .otherwise))
             insertion.append(WorkflowStep(kind: .end))
+        case .repeatLoop:
+            insertion.append(WorkflowStep(kind: .endRepeat))
+        case .forEach:
+            insertion.append(WorkflowStep(kind: .endForEach))
+        default: break
         }
         steps.insert(contentsOf: insertion, at: min(position, steps.count))
     }
@@ -312,7 +335,29 @@ private struct WorkflowStepFields: View {
                 }.labelsHidden().fixedSize()
                 if step.comparison != .empty { TextField("Compare with", text: $step.expected) }
             }
-        case .otherwise, .end: EmptyView()
+        case .repeatLoop:
+            HStack {
+                TextField("Times (1–50 or {{variable}})", text: $step.value)
+                TextField("Index variable (optional)", text: $step.output)
+            }
+            Text("Use {{index}} inside the loop for the current pass (1-based).")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+        case .forEach:
+            TextField("Items or {{variable}}", text: $step.value)
+            HStack {
+                Picker("Split by", selection: $step.delimiter) {
+                    ForEach(WorkflowStep.Delimiter.allCases, id: \.self) { delimiter in
+                        Text(delimiter.title).tag(delimiter)
+                    }
+                }
+                .fixedSize()
+                TextField("Item variable", text: $step.output)
+            }
+            Text("Use {{index}} and your item variable inside the loop (max 50 items).")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+        case .otherwise, .end, .endRepeat, .endForEach: EmptyView()
         }
     }
 

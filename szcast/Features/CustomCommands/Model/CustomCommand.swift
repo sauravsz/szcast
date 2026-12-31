@@ -32,6 +32,7 @@ struct CustomCommandArgument: Codable, Hashable, Sendable {
 struct WorkflowStep: Identifiable, Codable, Hashable, Sendable {
     enum Kind: String, Codable, CaseIterable, Sendable {
         case text, command, application, web, shortcut, delay, condition, otherwise, end
+        case repeatLoop, endRepeat, forEach, endForEach
         case quicklink, snippet, quickAction, windowManagement, ai
 
         var title: String {
@@ -45,6 +46,10 @@ struct WorkflowStep: Identifiable, Codable, Hashable, Sendable {
             case .condition: String(localized: "If")
             case .otherwise: String(localized: "Otherwise")
             case .end: String(localized: "End If")
+            case .repeatLoop: String(localized: "Repeat")
+            case .endRepeat: String(localized: "End Repeat")
+            case .forEach: String(localized: "For Each")
+            case .endForEach: String(localized: "End For Each")
             case .quicklink: String(localized: "Open Quicklink")
             case .snippet: String(localized: "Expand Snippet")
             case .quickAction: String(localized: "Run Quick Action")
@@ -56,7 +61,8 @@ struct WorkflowStep: Identifiable, Codable, Hashable, Sendable {
         var producesValue: Bool {
             switch self {
             case .text, .command, .shortcut, .snippet, .quickAction, .ai: true
-            case .application, .web, .delay, .condition, .otherwise, .end, .quicklink, .windowManagement: false
+            case .application, .web, .delay, .condition, .otherwise, .end,
+                 .repeatLoop, .endRepeat, .forEach, .endForEach, .quicklink, .windowManagement: false
             }
         }
 
@@ -70,6 +76,17 @@ struct WorkflowStep: Identifiable, Codable, Hashable, Sendable {
         case equals, differs, contains, empty
     }
 
+    enum Delimiter: String, Codable, CaseIterable, Sendable {
+        case newline, comma
+
+        var title: String {
+            switch self {
+            case .newline: String(localized: "New lines")
+            case .comma: String(localized: "Commas")
+            }
+        }
+    }
+
     var id = UUID()
     var kind: Kind
     var value = ""
@@ -78,6 +95,46 @@ struct WorkflowStep: Identifiable, Codable, Hashable, Sendable {
     var expected = ""
     var output = ""
     var continueOnError = false
+    var delimiter: Delimiter = .newline
+
+    init(
+        id: UUID = UUID(),
+        kind: Kind,
+        value: String = "",
+        arguments: [String] = [],
+        comparison: Comparison = .equals,
+        expected: String = "",
+        output: String = "",
+        continueOnError: Bool = false,
+        delimiter: Delimiter = .newline
+    ) {
+        self.id = id
+        self.kind = kind
+        self.value = value
+        self.arguments = arguments
+        self.comparison = comparison
+        self.expected = expected
+        self.output = output
+        self.continueOnError = continueOnError
+        self.delimiter = delimiter
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case id, kind, value, arguments, comparison, expected, output, continueOnError, delimiter
+    }
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        id = try container.decode(UUID.self, forKey: .id)
+        kind = try container.decode(Kind.self, forKey: .kind)
+        value = try container.decodeIfPresent(String.self, forKey: .value) ?? ""
+        arguments = try container.decodeIfPresent([String].self, forKey: .arguments) ?? []
+        comparison = try container.decodeIfPresent(Comparison.self, forKey: .comparison) ?? .equals
+        expected = try container.decodeIfPresent(String.self, forKey: .expected) ?? ""
+        output = try container.decodeIfPresent(String.self, forKey: .output) ?? ""
+        continueOnError = try container.decodeIfPresent(Bool.self, forKey: .continueOnError) ?? false
+        delimiter = try container.decodeIfPresent(Delimiter.self, forKey: .delimiter) ?? .newline
+    }
 }
 
 struct CustomCommand: Codable, Hashable, Identifiable, Sendable {
