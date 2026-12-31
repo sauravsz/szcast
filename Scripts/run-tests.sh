@@ -1362,6 +1362,7 @@ run hotkey-dispatch-test   Szcast/Features/HotKeys/Model/DefaultHotKeys.swift \
                            Szcast/Features/HotKeys/Service/HotKeyManager.swift \
                            Szcast/Platform/ASCIIKeyboardLayout.swift \
                            Tests/hotkey-dispatch-fixtures.swift
+run app-paths-test         Szcast/Platform/AppPaths.swift
 run settings-file-test     Szcast/Features/Settings/Model/*.swift \
                            Szcast/Features/Settings/Service/SettingsFileMonitor.swift \
                            Szcast/Features/Settings/Service/SettingsFileRepository.swift \

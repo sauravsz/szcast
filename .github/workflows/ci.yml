@@ -85,6 +85,7 @@ jobs:
           for test in \
             usage-day-test \
             settings-backup-test \
+            app-paths-test \
             settings-file-test \
             launcher-settings-file-test \
             backup-archive-test \
