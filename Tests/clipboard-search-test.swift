@@ -568,7 +568,10 @@ struct ClipboardSearchTests {
         var locker: OpaquePointer?
         precondition(sqlite3_open_v2(lockedURL.path, &locker, SQLITE_OPEN_READWRITE | SQLITE_OPEN_CREATE, nil) == SQLITE_OK)
         defer { sqlite3_close_v2(locker) }
-        precondition(sqlite3_exec(locker, "PRAGMA journal_mode=DELETE; CREATE TABLE items(id TEXT, kind TEXT, text TEXT, image_path TEXT, created_at REAL, source_app TEXT, pinned_at REAL);", nil, nil, nil) == SQLITE_OK)
+        let createSQL = "PRAGMA journal_mode=DELETE; "
+            + "CREATE TABLE items(id TEXT, kind TEXT, text TEXT, image_path TEXT, "
+            + "created_at REAL, source_app TEXT, pinned_at REAL);"
+        precondition(sqlite3_exec(locker, createSQL, nil, nil, nil) == SQLITE_OK)
         precondition(sqlite3_exec(locker, "BEGIN EXCLUSIVE", nil, nil, nil) == SQLITE_OK)
 
         var threwOnBusy = false

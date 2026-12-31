@@ -2576,7 +2576,8 @@ struct DictationFieldTest {
             "validateSelectedWord accepts valid words and short phrases"
         )
 
-        // 3. Coordinator addSelectedWordToDictionary guards: disabled, secure input, sensitive app, AX-first, fallback, re-entrancy.
+        // 3. Coordinator addSelectedWordToDictionary guards:
+        // disabled, secure input, sensitive app, AX-first, fallback, re-entrancy.
         let blockedMessage = String(localized: "Cannot add text from a protected field or app")
         do {
             let fixture = Fixture()

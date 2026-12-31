@@ -411,20 +411,48 @@ struct SettingsFileTest {
         check("uint32 rejects overflow", StoredDefaults.uint32(forKey: "hugeU32", in: defaults) == nil)
         check("uint32 accepts valid", StoredDefaults.uint32(forKey: "validU32", in: defaults) == 42)
         check("uint32 rejects bool", StoredDefaults.uint32(forKey: "bool", in: defaults) == nil)
-        check("clampedDouble rejects NaN", StoredDefaults.clampedDouble(forKey: "nan", in: defaults, range: 0.25...60, fallback: 1.0) == 1.0)
-        check("clampedDouble rejects Inf", StoredDefaults.clampedDouble(forKey: "inf", in: defaults, range: 0.25...60, fallback: 1.0) == 1.0)
-        check("clampedDouble rejects bool", StoredDefaults.clampedDouble(forKey: "bool", in: defaults, range: 0.25...60, fallback: 1.0) == 1.0)
-        check("clampedDouble clamps tiny", StoredDefaults.clampedDouble(forKey: "tiny", in: defaults, range: 0.25...60, fallback: 1.0, requirePositive: true) == 0.25)
-        check("clampedDouble zero falls back when requirePositive", StoredDefaults.clampedDouble(forKey: "zero", in: defaults, range: 0.25...60, fallback: 1.0, requirePositive: true) == 1.0)
-        check("clampedDouble parses string", StoredDefaults.clampedDouble(forKey: "strNum", in: defaults, range: 0.25...60, fallback: 1.0) == 12.5)
-        check("clampedInt clamps Int.max", StoredDefaults.clampedInt(forKey: "intMax", in: defaults, range: 0...64, fallback: 0) == 64)
+        check(
+            "clampedDouble rejects NaN",
+            StoredDefaults.clampedDouble(forKey: "nan", in: defaults, range: 0.25...60, fallback: 1.0) == 1.0
+        )
+        check(
+            "clampedDouble rejects Inf",
+            StoredDefaults.clampedDouble(forKey: "inf", in: defaults, range: 0.25...60, fallback: 1.0) == 1.0
+        )
+        check(
+            "clampedDouble rejects bool",
+            StoredDefaults.clampedDouble(forKey: "bool", in: defaults, range: 0.25...60, fallback: 1.0) == 1.0
+        )
+        check(
+            "clampedDouble clamps tiny",
+            StoredDefaults.clampedDouble(
+                forKey: "tiny", in: defaults, range: 0.25...60, fallback: 1.0, requirePositive: true
+            ) == 0.25
+        )
+        check(
+            "clampedDouble zero falls back when requirePositive",
+            StoredDefaults.clampedDouble(
+                forKey: "zero", in: defaults, range: 0.25...60, fallback: 1.0, requirePositive: true
+            ) == 1.0
+        )
+        check(
+            "clampedDouble parses string",
+            StoredDefaults.clampedDouble(forKey: "strNum", in: defaults, range: 0.25...60, fallback: 1.0) == 12.5
+        )
+        check(
+            "clampedInt clamps Int.max",
+            StoredDefaults.clampedInt(forKey: "intMax", in: defaults, range: 0...64, fallback: 0) == 64
+        )
         let retiredJSON = Data(#"{"dictation":{"liveInsertion":false}}"#.utf8)
         let retiredParsed = try? SettingsFileFormat.parse(retiredJSON)
         check(
             "retired dictation.liveInsertion key is silently ignored on upgrade",
             retiredParsed?.issues.isEmpty == true
         )
-        check("clampedInt clamps negative", StoredDefaults.clampedInt(forKey: "neg", in: defaults, range: 0...64, fallback: 0) == 0)
+        check(
+            "clampedInt clamps negative",
+            StoredDefaults.clampedInt(forKey: "neg", in: defaults, range: 0...64, fallback: 0) == 0
+        )
 
         let dir = scratchFolder()
         defer { try? FileManager.default.removeItem(at: dir) }

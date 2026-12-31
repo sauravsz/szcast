@@ -74,25 +74,40 @@ struct SystemsReaderTests {
     }
 
     static func testNonFiniteTimestamps() {
-        let gistly = Data(#"{"content":[{"offset":1e30,"text":"bad offset"},{"start":1e30,"text":"bad start"},{"start":12.4,"text":"ok cue"}]}"#.utf8)
+        let gistly = Data(
+            (#"{"content":[{"offset":1e30,"text":"bad offset"},"#
+                + #"{"start":1e30,"text":"bad start"},{"start":12.4,"text":"ok cue"}]}"#).utf8
+        )
         let gistlyCues = SystemsReaderYouTubeExtractor.parseGistlyPayload(gistly, chapters: [])
         expect(gistlyCues.count == 1 && gistlyCues.first?.startSec == 12, "parseGistlyPayload skips non-finite/huge timestamps")
 
         let ytdlp = Data(#"{"chapters":[{"title":"Bad","start_time":1e30},{"title":"Good","start_time":42.2}]}"#.utf8)
         let meta = SystemsReaderYouTubeExtractor.parseYtDlpMetadata(ytdlp)
-        expect(meta?.chapters.count == 1 && meta?.chapters.first?.startSec == 42, "parseYtDlpMetadata skips non-finite/huge chapter timestamps")
+        expect(
+            meta?.chapters.count == 1 && meta?.chapters.first?.startSec == 42,
+            "parseYtDlpMetadata skips non-finite/huge chapter timestamps"
+        )
 
         let json3 = Data(#"{"events":[{"tStartMs":1e25,"segs":[{"utf8":"bad"}]},{"tStartMs":5000,"segs":[{"utf8":"ok"}]}]}"#.utf8)
         let json3Cues = SystemsReaderYouTubeExtractor.parseTimedTextPayload(json3, chapters: [])
         expect(json3Cues.count == 1 && json3Cues.first?.startSec == 5, "parseJSON3Cues skips huge timestamps")
 
-        let xmlText = Data(#"<transcript><text start="1e30">bad</text><text start="inf">bad2</text><text start="7.6">ok</text></transcript>"#.utf8)
+        let xmlText = Data(
+            (#"<transcript><text start="1e30">bad</text><text start="inf">bad2</text>"#
+                + #"<text start="7.6">ok</text></transcript>"#).utf8
+        )
         let xmlCues = SystemsReaderYouTubeExtractor.parseTimedTextPayload(xmlText, chapters: [])
         expect(xmlCues.count == 1 && xmlCues.first?.startSec == 8, "parseXMLCues skips non-finite/huge text start timestamps")
 
-        let ttml = Data(#"<tt><body><div><p begin="1e20ms">bad</p><p begin="1e30s">bad2</p><p begin="inf">bad3</p><p begin="9500ms">ok</p></div></body></tt>"#.utf8)
+        let ttml = Data(
+            (#"<tt><body><div><p begin="1e20ms">bad</p><p begin="1e30s">bad2</p>"#
+                + #"<p begin="inf">bad3</p><p begin="9500ms">ok</p></div></body></tt>"#).utf8
+        )
         let ttmlCues = SystemsReaderYouTubeExtractor.parseTimedTextPayload(ttml, chapters: [])
-        expect(ttmlCues.count == 1 && ttmlCues.first?.startSec == 10, "parseTimedTextPayload skips non-finite/huge TTML timestamps")
+        expect(
+            ttmlCues.count == 1 && ttmlCues.first?.startSec == 10,
+            "parseTimedTextPayload skips non-finite/huge TTML timestamps"
+        )
     }
 
     static func testURLParsingAndNormalization() {
