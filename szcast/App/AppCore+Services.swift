@@ -190,4 +190,39 @@ extension AppCore {
         await dialogs.configureSnippetFolder(
             isCreating: isCreating, parentPath: parentPath, folder: folder)
     }
+
+    func runWorkflowAIPrompt(_ prompt: String) async throws -> String {
+        guard settings.aiEnabled else {
+            throw AIProviderError.unavailable(
+                String(localized: "AI is turned off. Enable it in szcast Settings."))
+        }
+        aiSettings.resolveDefaultModel()
+        guard let selection = aiSettings.defaultModel else {
+            throw AIProviderError.unavailable(
+                String(localized: "No default text model configured."))
+        }
+        let provider = try AIProviderFactory.make(
+            selection: selection,
+            settings: aiSettings,
+            subscription: chatGPTSubscription,
+            installedAI: installedAI,
+            guardrails: .permissiveContentTransformations
+        )
+        let req = AIRequest(
+            instructions: "Respond concisely with only the requested output.",
+            messages: [AIMessage(role: .user, text: prompt)],
+            maxOutputTokens: AIRequest.defaultMaxOutputTokens,
+            timeoutInterval: 30
+        )
+        var text = ""
+        for try await event in provider.stream(req) {
+            try Task.checkCancellation()
+            if case .text(let chunk) = event { text += chunk }
+        }
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else {
+            throw AIProviderError.responseFailed(String(localized: "The model returned nothing."))
+        }
+        return trimmed
+    }
 }

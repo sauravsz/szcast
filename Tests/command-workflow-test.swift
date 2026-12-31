@@ -17,9 +17,12 @@ struct CommandWorkflowTest {
         try await branches()
         try await failures()
         try await newStepKinds()
+        try await handlerEdgeCases()
         try await validation()
         try await cancellation()
+        try await cancellationTokenEdgeCases()
         try await historyStore()
+        try await historyStoreEdgeCases()
         print("Command workflows: \(passed) checks passed")
     }
 
@@ -254,6 +257,65 @@ struct CommandWorkflowTest {
         }
     }
 
+    static func handlerEdgeCases() async throws {
+        // Single-pass variable substitution prevents prompt injection via {{last}}.
+        var seenPrompt = ""
+        let injectionSteps = [
+            Step(kind: .snippet, value: "untrusted.md", output: "untrusted"),
+            Step(kind: .ai, value: "Summarize: {{untrusted}}", output: "summary")
+        ]
+        let injectionFailed = try await CommandWorkflow.run(
+            injectionSteps,
+            progress: { _ in },
+            handlers: .init(
+                snippet: { _ in "{{secret}}" },
+                ai: { step in
+                    seenPrompt = step.value
+                    return "clean"
+                })
+        ) { _ in fatalError("unexpected perform fallback") }
+        check(injectionFailed == 0, "single-pass AI variable expansion succeeds")
+        check(seenPrompt == "Summarize: {{secret}}", "AI prompt never double-expands untrusted variables")
+
+        // continueOnError on new step kinds clears stale output and lets workflow branch on status=error.
+        var branchArg = ""
+        let fallbackSteps = [
+            Step(kind: .text, value: "stale", output: "saved"),
+            Step(kind: .quickAction, value: "fix-grammar", output: "saved", continueOnError: true),
+            Step(kind: .condition, value: "{{status}}", comparison: .equals, expected: "error"),
+            Step(kind: .snippet, value: "fallback.md", arguments: ["{{saved}}"], output: "result"),
+            Step(kind: .end)
+        ]
+        let fallbackFailures = try await CommandWorkflow.run(
+            fallbackSteps,
+            progress: { _ in },
+            handlers: .init(
+                snippet: { step in
+                    branchArg = step.arguments.first ?? "missing"
+                    return "recovered"
+                },
+                quickAction: { _ in throw CommandWorkflow.Failure("boom") })
+        ) { _ in fatalError("unexpected perform fallback") }
+        check(fallbackFailures == 1, "continued quickAction error increments failure count")
+        check(branchArg == "", "continued quickAction error clears stale saved variable")
+
+        // Oversized outputs from .ai, .snippet, and .quickAction are rejected under continueOnError=false.
+        let oversizedPayload = String(repeating: "z", count: CommandWorkflow.maxBytes + 1)
+        let oversizedKinds: [(Step, CommandWorkflow.StepHandlers)] = [
+            (Step(kind: .ai, value: "hi"), .init(ai: { _ in oversizedPayload })),
+            (Step(kind: .snippet, value: "s.md"), .init(snippet: { _ in oversizedPayload })),
+            (Step(kind: .quickAction, value: "rewrite"), .init(quickAction: { _ in oversizedPayload }))
+        ]
+        for (step, handlers) in oversizedKinds {
+            do {
+                _ = try await CommandWorkflow.run([step], progress: { _ in }, handlers: handlers) { _ in "" }
+                fatalError("oversized output accepted for \(step.kind)")
+            } catch is CommandWorkflow.Failure {
+                passed += 1
+            }
+        }
+    }
+
     static func validation() async throws {
         let first = Step(kind: .application, value: "valid")
         let invalid = [
@@ -350,6 +412,49 @@ struct CommandWorkflowTest {
             _ = try await task.value
             fatalError("delay ignored cancel")
         } catch is CancellationError { passed += 1 }
+    }
+
+    static func cancellationTokenEdgeCases() async throws {
+        // Pre-cancelled token prevents step 1 from executing and records cancellation.
+        let tempDir = try makeTempDir("szcast-wf-pre-cancel")
+        defer { try? FileManager.default.removeItem(at: tempDir) }
+        let history = WorkflowRunHistoryStore(fileURL: tempDir.appendingPathComponent("history.json"))
+        let preCancelled = WorkflowCancellationToken()
+        preCancelled.cancel()
+        var ran = false
+        do {
+            _ = try await CommandWorkflow.run(
+                [Step(kind: .text, value: "never")],
+                progress: { _ in ran = true },
+                cancellation: preCancelled,
+                workflowName: "PreCancelled",
+                historyStore: history
+            ) { _ in fatalError("pre-cancelled step ran") }
+            fatalError("pre-cancelled token did not throw")
+        } catch is CancellationError { passed += 1 }
+        check(!ran, "pre-cancelled token prevents step 1 progress")
+        check(history.entries.first?.outcome == .cancelled, "pre-cancelled run logs cancelled outcome")
+
+        // onCancel fires exactly once across repeated cancel() calls, and removeHandler suppresses callbacks.
+        final class Counter: @unchecked Sendable {
+            private let lock = NSLock()
+            private var value = 0
+            func inc() { lock.withLock { value += 1 } }
+            var current: Int { lock.withLock { value } }
+        }
+        let token = WorkflowCancellationToken()
+        let fired = Counter()
+        let suppressed = Counter()
+        _ = token.onCancel { fired.inc() }
+        let removableID = token.onCancel { suppressed.inc() }
+        token.removeHandler(removableID)
+        token.cancel()
+        token.cancel()
+        check(fired.current == 1, "onCancel fires once across repeated cancel calls")
+        check(suppressed.current == 0, "removed onCancel handler is not invoked")
+        let lateFired = Counter()
+        _ = token.onCancel { lateFired.inc() }
+        check(lateFired.current == 1, "onCancel on already-cancelled token fires immediately")
     }
 
     static func historyStore() async throws {
@@ -456,5 +561,55 @@ struct CommandWorkflowTest {
         check(!rawHistory.contains(secret), "raw step outputs are never written to history JSON")
         check(runStore.entries.first?.outcome == .succeeded, "run outcome persisted as succeeded")
         check(runStore.entries.first?.steps.map(\.kind) == [.text, .ai], "step kinds persisted")
+    }
+
+    static func historyStoreEdgeCases() async throws {
+        let tempDir = try makeTempDir("szcast-wf-history-edge")
+        defer { try? FileManager.default.removeItem(at: tempDir) }
+        let base = Date(timeIntervalSince1970: 1_700_000_000)
+
+        // Symlink history file is quarantined without overwriting target.
+        let outsideTarget = tempDir.appendingPathComponent("outside.json")
+        try Data("KEEP_ME".utf8).write(to: outsideTarget)
+        let linkFile = tempDir.appendingPathComponent("link-history.json")
+        try FileManager.default.createSymbolicLink(at: linkFile, withDestinationURL: outsideTarget)
+        let linkStore = WorkflowRunHistoryStore(fileURL: linkFile)
+        check(linkStore.entries.isEmpty, "symlink history file yields empty store")
+        check(linkStore.lastQuarantinedURL != nil, "symlink history file quarantined")
+        check(try String(contentsOf: outsideTarget, encoding: .utf8) == "KEEP_ME",
+              "symlink target untouched")
+
+        // Oversized history file (> maxFileBytes) is quarantined cleanly.
+        let bigFile = tempDir.appendingPathComponent("big-history.json")
+        try Data(repeating: 0x41, count: WorkflowRunHistoryStore.maxFileBytes + 1).write(to: bigFile)
+        let bigStore = WorkflowRunHistoryStore(fileURL: bigFile)
+        check(bigStore.entries.isEmpty && bigStore.lastQuarantinedURL != nil,
+              "oversized history file quarantined")
+
+        // Additional secret patterns (ghp_, xoxb-) and name truncation/control stripping.
+        let longName = "Flow\t" + String(repeating: "N", count: WorkflowRunHistoryStore.maxNameLength + 20)
+        let redactionFile = tempDir.appendingPathComponent("redaction.json")
+        let redactionStore = WorkflowRunHistoryStore(fileURL: redactionFile)
+        try redactionStore.record(
+            WorkflowRunRecord(
+                workflowName: longName,
+                startedAt: base,
+                finishedAt: base,
+                outcome: .failed,
+                failureCount: 1,
+                summary: "ghp_1234567890abcdefghij xoxb-1234567890abcdef",
+                steps: []))
+        let stored = try WorkflowRunHistoryStore(fileURL: redactionFile).entries[0]
+        check(stored.workflowName.count == WorkflowRunHistoryStore.maxNameLength,
+              "workflowName truncated to maxNameLength")
+        check(!stored.workflowName.contains("\t"), "control tab stripped from workflowName")
+        check(stored.summary?.contains("ghp_") == false && stored.summary?.contains("xoxb-") == false,
+              "ghp_ and xoxb- tokens redacted")
+
+        // clear() persists empty list across reload.
+        try redactionStore.clear()
+        check(redactionStore.entries.isEmpty, "clear empties in-memory entries")
+        let afterClear = WorkflowRunHistoryStore(fileURL: redactionFile)
+        check(afterClear.entries.isEmpty, "clear persists empty entries to disk")
     }
 }

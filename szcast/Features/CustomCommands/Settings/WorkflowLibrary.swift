@@ -44,13 +44,13 @@ struct WorkflowLibrary: View {
             Text("In Apple Shortcuts, add Run szcast Workflow and choose an enabled workflow.")
                 .font(.caption).foregroundStyle(.secondary)
             if !coordinator.workflowHistory.isEmpty {
-                DisclosureGroup("Recent runs this session") {
+                DisclosureGroup("Recent runs") {
                     ForEach(coordinator.workflowHistory) { run in
                         HStack {
-                            Text(run.date, style: .time).monospacedDigit().foregroundStyle(.secondary)
-                            Text(run.name).lineLimit(1)
+                            Text(run.startedAt, style: .time).monospacedDigit().foregroundStyle(.secondary)
+                            Text(run.workflowName).lineLimit(1)
                             Spacer()
-                            Text(run.result).foregroundStyle(.secondary)
+                            Text(runSummary(run)).foregroundStyle(.secondary).lineLimit(1)
                         }
                     }
                 }
@@ -59,6 +59,18 @@ struct WorkflowLibrary: View {
         .settingsEnabled(settings.customCommandsEnabled)
         .sheet(item: $coordinator.workflowDraft) { draft in
             WorkflowEditor(draft: draft)
+        }
+    }
+
+    private func runSummary(_ run: WorkflowRunRecord) -> String {
+        switch run.outcome {
+        case .succeeded:
+            return String(localized: "Completed")
+        case .cancelled:
+            return String(localized: "Cancelled")
+        case .failed:
+            if let summary = run.summary, !summary.isEmpty { return summary }
+            return String(localized: "Finished with errors: \(run.failureCount)")
         }
     }
 }
@@ -89,6 +101,7 @@ private struct WorkflowEditor: View {
     @Environment(AppSettings.self) private var settings
     @State private var name: String
     @State private var confirm: Bool
+    @State private var showsOutput: Bool
     @State private var steps: [WorkflowStep]
     @State private var failure: String?
     private let original: CustomCommand
@@ -99,6 +112,7 @@ private struct WorkflowEditor: View {
         creating = draft.workflow?.isEmpty == true
         _name = State(initialValue: draft.name)
         _confirm = State(initialValue: draft.requiresConfirmation)
+        _showsOutput = State(initialValue: draft.showsOutput)
         _steps = State(initialValue: draft.workflow ?? [])
     }
 
@@ -107,7 +121,10 @@ private struct WorkflowEditor: View {
             (creating ? Text("New Workflow") : Text("Edit Workflow"))
                 .font(.title2.bold())
             TextField("Workflow name", text: $name).textFieldStyle(.roundedBorder)
-            Toggle("Ask before running", isOn: $confirm)
+            HStack(spacing: 18) {
+                Toggle("Ask before running", isOn: $confirm)
+                Toggle("Show output", isOn: $showsOutput)
+            }
             Text("Use {{last}} for the last output, {{status}} for ok or error, or {{name}} for a saved value.")
                 .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             List {
@@ -224,6 +241,7 @@ private struct WorkflowEditor: View {
             draft.name = name
             draft.workflow = steps
             draft.requiresConfirmation = confirm
+            draft.showsOutput = showsOutput
             if creating {
                 _ = try coordinator.addCustomCommand(draft)
             } else {
@@ -278,10 +296,10 @@ private struct WorkflowStepFields: View {
                 Text("Enable Apple Shortcuts and check that a shortcut is available.").font(.caption)
             }
         case .delay: TextField("Seconds (1–3600)", text: $step.value)
-        case .quicklink: TextField("Quicklink ID", text: $step.value)
-        case .snippet: TextField("Snippet ID", text: $step.value)
-        case .quickAction: TextField("Quick Action ID", text: $step.value)
-        case .windowManagement: TextField("Window action or layout ID", text: $step.value)
+        case .quicklink: quicklinkFields
+        case .snippet: snippetFields
+        case .quickAction: quickActionFields
+        case .windowManagement: windowManagementFields
         case .ai: TextField("Prompt or {{variable}}", text: $step.value)
         case .condition:
             HStack {
@@ -324,6 +342,132 @@ private struct WorkflowStepFields: View {
             if command.arguments.count != step.arguments.count {
                 Text("Inputs changed. Choose the command again.").foregroundStyle(.secondary)
             }
+        }
+    }
+
+    @ViewBuilder private var quicklinkFields: some View {
+        let available = core.quicklinks.quicklinks.filter(\.isEnabled)
+        Picker("Quicklink", selection: Binding(
+            get: { step.value },
+            set: { id in
+                step.value = id
+                let count = available.first { $0.id.uuidString == id }
+                    .map { min(CustomCommandArgument.limit, SnippetTemplateEngine.declaredArguments(in: $0.link).count) }
+                    ?? 0
+                step.arguments = Array(repeating: "", count: count)
+            })
+        ) {
+            Text("Choose a quicklink.").tag("")
+            if !step.value.isEmpty, !available.contains(where: { $0.id.uuidString == step.value }) {
+                Text(step.value).tag(step.value)
+            }
+            ForEach(available) { quicklink in
+                Text(quicklink.name).tag(quicklink.id.uuidString)
+            }
+        }
+        if let quicklink = available.first(where: { $0.id.uuidString == step.value }) {
+            let declared = Array(
+                SnippetTemplateEngine.declaredArguments(in: quicklink.link).prefix(CustomCommandArgument.limit))
+            argumentFields(names: declared.map(\.name))
+        }
+    }
+
+    @ViewBuilder private var snippetFields: some View {
+        let root = core.snippetsStore.snippetsDirectory
+        let available = core.snippetsStore.snippets.filter { $0.snippet.isEnabled }
+        let items = available.map { (key: CustomCommandCoordinator.snippetRelativePath(for: $0, root: root), record: $0) }
+        Picker("Snippet", selection: Binding(
+            get: { step.value },
+            set: { key in
+                step.value = key
+                let count = items.first { $0.key == key }
+                    .map {
+                        min(
+                            CustomCommandArgument.limit,
+                            SnippetTemplateEngine.declaredArguments(in: $0.record.snippet.text).count)
+                    } ?? 0
+                step.arguments = Array(repeating: "", count: count)
+            })
+        ) {
+            Text("Choose a snippet.").tag("")
+            if !step.value.isEmpty, !items.contains(where: { $0.key == step.value }) {
+                Text(step.value).tag(step.value)
+            }
+            ForEach(items, id: \.key) { item in
+                Text(item.record.snippet.name).tag(item.key)
+            }
+        }
+        if let selected = items.first(where: { $0.key == step.value }) {
+            let declared = Array(
+                SnippetTemplateEngine.declaredArguments(in: selected.record.snippet.text)
+                    .prefix(CustomCommandArgument.limit))
+            argumentFields(names: declared.map(\.name))
+        }
+    }
+
+    @ViewBuilder private var quickActionFields: some View {
+        let builtIns = BuiltInQuickAction.allCases
+        let customs = core.customQuickActions.actions
+        let known = Set(builtIns.map(\.rawValue) + customs.map(\.id.uuidString))
+        Picker("Quick Action", selection: $step.value) {
+            Text("Choose a quick action.").tag("")
+            if !step.value.isEmpty, !known.contains(step.value) {
+                Text(step.value).tag(step.value)
+            }
+            ForEach(builtIns) { action in
+                Text(action.title).tag(action.rawValue)
+            }
+            if !customs.isEmpty {
+                Divider()
+                ForEach(customs) { action in
+                    Text(action.name).tag(action.id.uuidString)
+                }
+            }
+        }
+        TextField("Input", text: Binding(
+            get: { step.arguments.first ?? "" },
+            set: { value in step.arguments = value.isEmpty ? [] : [value] }))
+    }
+
+    @ViewBuilder private var windowManagementFields: some View {
+        let commands = WindowCommandCatalog.all
+        let layouts = core.windowLayouts.layouts
+        let sizes = core.customWindowSizes.sizes
+        let known = Set(
+            commands.map(\.id.rawValue) + layouts.map(\.id.uuidString) + sizes.map(\.id.uuidString))
+        Picker("Window Action", selection: $step.value) {
+            Text("Choose a window action.").tag("")
+            if !step.value.isEmpty, !known.contains(step.value) {
+                Text(step.value).tag(step.value)
+            }
+            ForEach(commands) { command in
+                Text(command.name).tag(command.id.rawValue)
+            }
+            if !layouts.isEmpty {
+                Divider()
+                ForEach(layouts) { layout in
+                    Text(layout.name).tag(layout.id.uuidString)
+                }
+            }
+            if !sizes.isEmpty {
+                Divider()
+                ForEach(sizes) { size in
+                    Text(size.name).tag(size.id.uuidString)
+                }
+            }
+        }
+    }
+
+    @ViewBuilder private func argumentFields(names: [String]) -> some View {
+        ForEach(names.indices, id: \.self) { position in
+            TextField(names[position], text: Binding(
+                get: { step.arguments.indices.contains(position) ? step.arguments[position] : "" },
+                set: { value in
+                    if step.arguments.count <= position {
+                        step.arguments += Array(repeating: "", count: position - step.arguments.count + 1)
+                    }
+                    step.arguments[position] = value
+                }))
         }
     }
 }

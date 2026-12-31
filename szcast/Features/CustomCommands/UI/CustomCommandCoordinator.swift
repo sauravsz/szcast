@@ -9,15 +9,11 @@ final class CustomCommandCoordinator {
     var workflowDraft: CustomCommand?
     private(set) var runningWorkflow: CustomCommand?
     private(set) var workflowStep = 0
-    private(set) var workflowHistory: [WorkflowRun] = []
+    private(set) var workflowHistory: [WorkflowRunRecord]
+    @ObservationIgnored private let historyStore: WorkflowRunHistoryStore
     @ObservationIgnored private var workflowTask: Task<Bool, Never>?
-
-    struct WorkflowRun: Identifiable {
-        let id = UUID()
-        let date = Date()
-        let name: String
-        let result: String
-    }
+    @ObservationIgnored private var workflowCancellation: WorkflowCancellationToken?
+    @ObservationIgnored private var workflowOutputRunID: UUID?
     private let store: CustomCommandStore
     private let settings: AppSettings
     private let appIndex: AppIndex
@@ -54,7 +50,8 @@ final class CustomCommandCoordinator {
         ranking: LauncherRankingStore,
         aliases: AliasStore,
         activationPolicy: ActivationPolicy,
-        core: AppCore
+        core: AppCore,
+        historyStore: WorkflowRunHistoryStore? = nil
     ) {
         self.store = store
         self.settings = settings
@@ -68,6 +65,10 @@ final class CustomCommandCoordinator {
         self.aliases = aliases
         self.activationPolicy = activationPolicy
         self.core = core
+        let resolvedHistory = historyStore ?? WorkflowRunHistoryStore(
+            fileURL: AppPaths.applicationSupport().appendingPathComponent("workflow-history.json"))
+        self.historyStore = resolvedHistory
+        self.workflowHistory = resolvedHistory.entries
     }
 
     // MARK: - Feature presence
@@ -326,7 +327,23 @@ final class CustomCommandCoordinator {
     }
 
     func cancelWorkflow() {
+        workflowCancellation?.cancel()
         workflowTask?.cancel()
+    }
+
+    func clearWorkflowHistory() {
+        try? historyStore.clear()
+        workflowHistory = historyStore.entries
+    }
+
+    static func snippetRelativePath(for record: StoredSnippet, root: URL) -> String {
+        let rootPath = root.resolvingSymlinksInPath().standardizedFileURL.path
+        let prefix = rootPath.hasSuffix("/") ? rootPath : rootPath + "/"
+        let filePath = record.fileURL.resolvingSymlinksInPath().standardizedFileURL.path
+        if filePath.hasPrefix(prefix) {
+            return String(filePath.dropFirst(prefix.count))
+        }
+        return record.fileURL.lastPathComponent
     }
 
     private func startWorkflow(_ command: CustomCommand, steps: [WorkflowStep]) {
@@ -335,52 +352,310 @@ final class CustomCommandCoordinator {
             core.showMessage(String(localized: "A workflow is already running. See Settings → Commands."), tone: .neutral)
             return
         }
+        let cancellation = WorkflowCancellationToken()
         runningWorkflow = command
         workflowStep = 0
+        workflowCancellation = cancellation
         workflowTask = Task { [weak self] in
             guard let self else { return false }
+            var outputRunID: UUID?
             defer {
                 runningWorkflow = nil
                 workflowTask = nil
+                workflowCancellation = nil
+                if let outputRunID {
+                    if liveRun?.id == outputRunID { liveRun = nil }
+                    if workflowOutputRunID == outputRunID { workflowOutputRunID = nil }
+                }
             }
             do {
-                try Task.checkCancellation()
+                try cancellation.checkCancellation()
                 if command.requiresConfirmation {
                     guard await core.confirm(
                         title: command.name, message: String(localized: "Run this workflow?"),
                         symbol: command.symbol, confirmTitle: String(localized: "Run"), tone: .neutral, confirmRole: .standard
                     ) else { throw CancellationError() }
                 }
-                let failures = try await CommandWorkflow.run(steps, progress: { self.workflowStep = $0 }) { step in
-                    try await self.performWorkflowStep(step)
+                try cancellation.checkCancellation()
+                if command.showsOutput {
+                    let runID = outputPresenter.begin(
+                        commandID: command.id,
+                        name: command.name,
+                        commandText: String(localized: "Workflow · \(steps.count) steps"),
+                        symbol: command.symbol)
+                    outputRunID = runID
+                    workflowOutputRunID = runID
+                    liveRun = (runID, { cancellation.cancel() })
                 }
-                try Task.checkCancellation()
+                core.showProgress(command.name, onCancel: { [weak self] in self?.cancelWorkflow() })
+                let handlers = makeWorkflowStepHandlers(cancellation: cancellation)
+                let failures = try await CommandWorkflow.run(
+                    steps,
+                    progress: { [weak self] stepNumber in
+                        guard let self else { return }
+                        self.workflowStep = stepNumber
+                        if let outputRunID, steps.indices.contains(stepNumber - 1) {
+                            let step = steps[stepNumber - 1]
+                            self.outputPresenter.append("\(stepNumber). \(step.kind.title)\n", to: outputRunID)
+                        }
+                    },
+                    handlers: handlers,
+                    cancellation: cancellation,
+                    workflowID: command.id,
+                    workflowName: command.name,
+                    historyStore: historyStore
+                ) { step in
+                    try await self.performWorkflowStep(step, cancellation: cancellation)
+                }
+                try cancellation.checkCancellation()
                 let summary = failures == 0
                     ? String(localized: "Completed") : String(localized: "Finished with errors: \(failures)")
-                finishWorkflow(command, summary, success: failures == 0)
+                finishWorkflow(command, summary, success: failures == 0, outputRunID: outputRunID)
                 return failures == 0
             } catch {
-                let summary = Task.isCancelled || error is CancellationError
+                let cancelled = Task.isCancelled || cancellation.isCancelled || error is CancellationError
+                let summary = cancelled
                     ? String(localized: "Cancelled")
                     : String(localized: "Stopped at step \(workflowStep): \(error.localizedDescription)")
-                finishWorkflow(command, summary, success: false)
+                finishWorkflow(command, summary, success: false, outputRunID: outputRunID)
                 return false
             }
         }
     }
 
-    private func finishWorkflow(_ command: CustomCommand, _ summary: String, success: Bool) {
-        workflowHistory.insert(WorkflowRun(name: command.name, result: summary), at: 0)
-        workflowHistory = Array(workflowHistory.prefix(30))
+    private func finishWorkflow(
+        _ command: CustomCommand, _ summary: String, success: Bool, outputRunID: UUID?
+    ) {
+        workflowHistory = historyStore.entries
+        if let outputRunID {
+            outputPresenter.finish(
+                CommandOutcome(summary: summary, hint: nil, succeeded: success, finishedAt: Date()),
+                for: outputRunID)
+        }
+        core.hideProgress()
         core.showMessage("\(command.name): \(summary)", tone: success ? .success : .neutral)
     }
 
-    private func performWorkflowStep(_ step: WorkflowStep) async throws -> String {
-        try Task.checkCancellation()
+    private func makeWorkflowStepHandlers(
+        cancellation: WorkflowCancellationToken
+    ) -> CommandWorkflow.StepHandlers {
+        CommandWorkflow.StepHandlers(
+            quicklink: { [weak self] step in
+                guard let self else { throw CancellationError() }
+                return try await self.runWorkflowQuicklink(step, cancellation: cancellation)
+            },
+            snippet: { [weak self] step in
+                guard let self else { throw CancellationError() }
+                return try self.runWorkflowSnippet(step, cancellation: cancellation)
+            },
+            quickAction: { [weak self] step in
+                guard let self else { throw CancellationError() }
+                return try await self.runWorkflowQuickAction(step, cancellation: cancellation)
+            },
+            windowManagement: { [weak self] step in
+                guard let self else { throw CancellationError() }
+                return try self.runWorkflowWindowManagement(step, cancellation: cancellation)
+            },
+            ai: { [weak self] step in
+                guard let self else { throw CancellationError() }
+                return try await self.runWorkflowAI(step, cancellation: cancellation)
+            })
+    }
+
+    private func runCancellable<T: Sendable>(
+        _ cancellation: WorkflowCancellationToken,
+        operation: @MainActor @Sendable @escaping () async throws -> T
+    ) async throws -> T {
+        try cancellation.checkCancellation()
+        let inner = Task { @MainActor in
+            try await operation()
+        }
+        let handlerID = cancellation.onCancel { inner.cancel() }
+        defer { cancellation.removeHandler(handlerID) }
+        return try await withTaskCancellationHandler {
+            try await inner.value
+        } onCancel: {
+            inner.cancel()
+        }
+    }
+
+    private func runWorkflowQuicklink(
+        _ step: WorkflowStep, cancellation: WorkflowCancellationToken
+    ) async throws -> String {
+        try cancellation.checkCancellation()
+        guard settings.customCommandsEnabled else { throw CancellationError() }
+        guard settings.quicklinksEnabled,
+            let id = UUID(uuidString: step.value),
+            let quicklink = core.quicklinks.quicklink(id: id),
+            quicklink.isEnabled
+        else {
+            throw CommandWorkflow.Failure(
+                String(localized: "This quicklink isn’t available. Check Quicklinks in szcast."))
+        }
+        let declared = SnippetTemplateEngine.declaredArguments(in: quicklink.link)
+        var values: [String: String] = [:]
+        for (position, argument) in declared.enumerated() where step.arguments.indices.contains(position) {
+            let value = step.arguments[position]
+            if !value.isEmpty { values[argument.name] = value }
+        }
+        let context = SnippetTemplateEngine.ExpansionContext(
+            clipboard: NSPasteboard.general.string(forType: .string) ?? "",
+            selection: "",
+            now: Date(),
+            calendar: .current,
+            locale: .current,
+            timeZone: .current)
+        let encoding: SnippetTemplateEngine.ValueEncoding =
+            QuicklinkDestination.usesURLEncoding(quicklink.link) ? .percentEncoding : .none
+        let expansion = SnippetTemplateEngine.expand(
+            text: quicklink.link, context: context, userArguments: values, encoding: encoding)
+        guard expansion.missingArguments.isEmpty else {
+            throw CommandWorkflow.Failure(String(localized: "Missing command input."))
+        }
+        let targetURL = expansion.text
+        let openWithBundleID = quicklink.openWithBundleID
+        let inNewWindow = settings.quicklinkOpensNewWindow
+        try await runCancellable(cancellation) {
+            try await QuicklinkLauncher.open(
+                targetURL, openWithBundleID: openWithBundleID,
+                inNewWindow: inNewWindow)
+        }
+        return ""
+    }
+
+    private func runWorkflowSnippet(
+        _ step: WorkflowStep, cancellation: WorkflowCancellationToken
+    ) throws -> String {
+        try cancellation.checkCancellation()
+        guard settings.customCommandsEnabled else { throw CancellationError() }
+        let root = core.snippetsStore.snippetsDirectory
+        let records: [StoredSnippet]
+        if !core.snippetsStore.snippets.isEmpty {
+            records = core.snippetsStore.snippets
+        } else {
+            records = (try? SnippetRepository(snippetsDirectory: root).load().records) ?? []
+        }
+        let key = step.value.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let record = records.first(where: {
+            $0.snippet.isEnabled && (
+                $0.id == key
+                || Self.snippetRelativePath(for: $0, root: root) == key
+                || $0.fileURL.lastPathComponent == key
+                || $0.snippet.name == key)
+        }) else {
+            throw CommandWorkflow.Failure(String(localized: "Choose a snippet."))
+        }
+        let declared = SnippetTemplateEngine.declaredArguments(in: record.snippet.text)
+        var values: [String: String] = [:]
+        for (position, argument) in declared.enumerated() where step.arguments.indices.contains(position) {
+            let value = step.arguments[position]
+            if !value.isEmpty { values[argument.name] = value }
+        }
+        let context = SnippetTemplateEngine.ExpansionContext(
+            clipboard: NSPasteboard.general.string(forType: .string) ?? "",
+            selection: "",
+            now: Date(),
+            calendar: .current,
+            locale: .current,
+            timeZone: .current)
+        let expansion = SnippetTemplateEngine.expand(
+            record, snippets: records, context: context, userArguments: values)
+        guard expansion.missingArguments.isEmpty else {
+            throw CommandWorkflow.Failure(String(localized: "Missing command input."))
+        }
+        return expansion.text
+    }
+
+    private func runWorkflowQuickAction(
+        _ step: WorkflowStep, cancellation: WorkflowCancellationToken
+    ) async throws -> String {
+        try cancellation.checkCancellation()
+        guard settings.customCommandsEnabled else { throw CancellationError() }
+        guard settings.quickActionsEnabled else {
+            throw CommandWorkflow.Failure(
+                String(localized: "Quick Actions is turned off. Enable it in szcast Settings."))
+        }
+        let key = step.value.trimmingCharacters(in: .whitespacesAndNewlines)
+        let resolvedAction: QuickAction?
+        if let builtIn = BuiltInQuickAction(rawValue: key) {
+            resolvedAction = .builtIn(builtIn)
+        } else if let id = UUID(uuidString: key) ?? CustomQuickAction.id(fromEntryID: key),
+            let custom = core.customQuickActions.action(id: id)
+        {
+            resolvedAction = .custom(custom)
+        } else {
+            resolvedAction = nil
+        }
+        guard let action = resolvedAction else {
+            throw CommandWorkflow.Failure(String(localized: "Choose a quick action."))
+        }
+        let rawInput = step.arguments.first.flatMap { $0.isEmpty ? nil : $0 }
+            ?? (NSPasteboard.general.string(forType: .string) ?? "")
+        let input = try QuickActionRunner.accepted(rawInput)
+        let targetLanguageIdentifier = core.quickActionSettings.settings.targetLanguage
+        let language = targetLanguageIdentifier.isEmpty
+            ? Locale.current.language : Locale.Language(identifier: targetLanguageIdentifier)
+        let instructionOverride = core.quickActionSettings.settings.instructionOverride(for: action)
+        return try await runCancellable(cancellation) { [weak self] in
+            guard let self else { throw CancellationError() }
+            if action.usesTranslationFramework {
+                return try await TextTranslator.translate(input, to: language)
+            }
+            let provider = try self.core.quickActionProvider(for: action)
+            return try await QuickActionRunner.run(
+                action, selection: input, using: provider,
+                instructionOverride: instructionOverride)
+        }
+    }
+
+    private func runWorkflowWindowManagement(
+        _ step: WorkflowStep, cancellation: WorkflowCancellationToken
+    ) throws -> String {
+        try cancellation.checkCancellation()
+        guard settings.customCommandsEnabled else { throw CancellationError() }
+        guard settings.windowManagementEnabled else {
+            throw CommandWorkflow.Failure(
+                String(localized: "This window layout isn’t available. Check Window Management in szcast."))
+        }
+        let key = step.value.trimmingCharacters(in: .whitespacesAndNewlines)
+        if let commandID = WindowCommand.ID(rawValue: key) {
+            core.windowCommandCoordinator.runWindowCommand(id: commandID)
+            return ""
+        }
+        if let uuid = UUID(uuidString: key) {
+            if core.windowLayouts.layout(id: uuid) != nil {
+                core.windowLayoutCoordinator.runWindowLayout(id: uuid)
+                return ""
+            }
+            if core.customWindowSizes.size(id: uuid) != nil {
+                core.windowCommandCoordinator.runCustomWindowSize(id: uuid)
+                return ""
+            }
+        }
+        throw CommandWorkflow.Failure(String(localized: "Choose a window action."))
+    }
+
+    private func runWorkflowAI(
+        _ step: WorkflowStep, cancellation: WorkflowCancellationToken
+    ) async throws -> String {
+        try cancellation.checkCancellation()
+        guard settings.customCommandsEnabled else { throw CancellationError() }
+        let extras = step.arguments.filter { !$0.isEmpty }
+        let prompt = extras.isEmpty ? step.value : ([step.value] + extras).joined(separator: "\n\n")
+        return try await runCancellable(cancellation) { [weak self] in
+            guard let self else { throw CancellationError() }
+            return try await self.core.runWorkflowAIPrompt(prompt)
+        }
+    }
+
+    private func performWorkflowStep(
+        _ step: WorkflowStep, cancellation: WorkflowCancellationToken
+    ) async throws -> String {
+        try cancellation.checkCancellation()
         guard settings.customCommandsEnabled else { throw CancellationError() }
         switch step.kind {
         case .command:
-            return try await runWorkflowCommand(step)
+            return try await runWorkflowCommand(step, cancellation: cancellation)
         case .application:
             guard let entry = appIndex.apps.first(where: { $0.kind == .application && $0.id == step.value }),
                 entry.url.isFileURL, entry.url.pathExtension == "app" else {
@@ -411,7 +686,9 @@ final class CustomCommandCoordinator {
         return ""
     }
 
-    private func runWorkflowCommand(_ step: WorkflowStep) async throws -> String {
+    private func runWorkflowCommand(
+        _ step: WorkflowStep, cancellation: WorkflowCancellationToken
+    ) async throws -> String {
         guard let id = UUID(uuidString: step.value), let command = store.command(id: id),
             command.isEnabled, command.workflow == nil, step.arguments.count == command.arguments.count
         else { throw CommandWorkflow.Failure(String(localized: "Command unavailable or changed. Check its inputs.")) }
@@ -427,15 +704,17 @@ final class CustomCommandCoordinator {
                 confirmTitle: String(localized: "Run"), tone: .neutral, confirmRole: .standard
             ) else { throw CancellationError() }
         }
-        try Task.checkCancellation()
+        try cancellation.checkCancellation()
         guard settings.customCommandsEnabled, store.command(id: id) == command else { throw CancellationError() }
         let session = ShellCommandRunner.stream(
             command.command, arguments: arguments, loadingShellEnvironment: command.loadsShellEnvironment,
             workingDirectory: command.workingDirectory)
+        let cancelID = cancellation.onCancel { session.stop() }
+        defer { cancellation.removeHandler(cancelID) }
         return try await withTaskCancellationHandler {
             var output = ""
             for await event in session.events {
-                try Task.checkCancellation()
+                try cancellation.checkCancellation()
                 switch event {
                 case .output(let chunk):
                     guard output.utf8.count + chunk.utf8.count <= CommandWorkflow.maxBytes else {
