@@ -425,10 +425,10 @@ enum CompletionConfig {
 
                 if let rawAge = table["max_branch_age_days"] {
                     if let days = rawAge.intValue {
-                        if days < 1 {
+                        if days < 0 {
                             warnings.append(
-                                warning(layer, input, "'max_branch_age_days' \(days) clamped to minimum 1"))
-                            maxBranchAgeDays = 1
+                                warning(layer, input, "'max_branch_age_days' \(days) clamped to minimum 0"))
+                            maxBranchAgeDays = 0
                         } else {
                             maxBranchAgeDays = days
                         }

@@ -61,14 +61,34 @@ final class CompletionCoordinator {
     @ObservationIgnored private let currentTarget: @MainActor () -> InjectionTarget?
     @ObservationIgnored private let caretRectProvider: @MainActor (InjectionTarget?) -> CGRect?
 
+    private struct ScanSignature: Equatable {
+        let projectRootPath: String?
+        let providers: [String]?
+        let maxBranchAgeDays: Int?
+        let fileInsertionMode: CompletionFileInsertionMode?
+        let includePaths: [String]?
+    }
+
     @ObservationIgnored private let triggerListener: CompletionTriggerListener
     @ObservationIgnored private let activeTap: CompletionActiveTap
     @ObservationIgnored private let configLoader: CompletionConfigLoader
+    @ObservationIgnored private let terminalContextResolver: any TerminalContextResolving
+    @ObservationIgnored private let projectScanner: CompletionProjectScanner
+    @ObservationIgnored private let pathService: CompletionPathService
     @ObservationIgnored private let secureInputMonitor = SecureInputMonitor()
     @ObservationIgnored private var popupController: CompletionPopupController?
     @ObservationIgnored private var observers: [NotificationToken] = []
 
     @ObservationIgnored private var catalogItems: [CompletionItem] = []
+    @ObservationIgnored private var projectItems: [CompletionItem] = []
+    @ObservationIgnored private var activeRepoFiles: [String] = []
+    @ObservationIgnored private var activeTerminalCWD: URL?
+    @ObservationIgnored private var activeProjectRoot: URL?
+    @ObservationIgnored private var contextScanTask: Task<Void, Never>?
+    @ObservationIgnored private var pathLookupTask: Task<Void, Never>?
+    @ObservationIgnored private var contextScanGeneration: UInt64 = 0
+    @ObservationIgnored private var pathLookupGeneration: UInt64 = 0
+    @ObservationIgnored private var lastScanSignature: ScanSignature?
     @ObservationIgnored private var snippetRecordsByKey: [String: CompletionSnippetRecord] = [:]
     @ObservationIgnored private var snippetRecordsByID: [String: CompletionSnippetRecord] = [:]
     @ObservationIgnored private var allowedSources: Set<CompletionSourceID>?
@@ -88,7 +108,10 @@ final class CompletionCoordinator {
         caretRectProvider: @escaping @MainActor (InjectionTarget?) -> CGRect? = {
             DictationInsertionContext.focusedCaretRect(in: $0?.externalApp)
         },
-        configLoader: CompletionConfigLoader = CompletionConfigLoader()
+        configLoader: CompletionConfigLoader = CompletionConfigLoader(),
+        terminalContextResolver: any TerminalContextResolving = TerminalContextResolver(),
+        projectScanner: CompletionProjectScanner = CompletionProjectScanner(),
+        pathService: CompletionPathService = CompletionPathService()
     ) {
         self.settings = settings
         self.injector = injector
@@ -101,6 +124,9 @@ final class CompletionCoordinator {
         self.currentTarget = currentTarget
         self.caretRectProvider = caretRectProvider
         self.configLoader = configLoader
+        self.terminalContextResolver = terminalContextResolver
+        self.projectScanner = projectScanner
+        self.pathService = pathService
 
         let listener = CompletionTriggerListener(
             trigger: settings.contextualCompletionTrigger,
@@ -162,6 +188,7 @@ final class CompletionCoordinator {
     }
 
     func stop() {
+        cancelAsyncTasks()
         dismiss()
         activeTap.disable()
         triggerListener.stop()
@@ -176,10 +203,14 @@ final class CompletionCoordinator {
     }
 
     func setProjectRoot(_ root: URL?) {
+        activeProjectRoot = root?.standardizedFileURL
         configLoader.setProjectRoot(root)
         if let result = configLoader.lastResult {
             applyConfigResult(result)
         }
+        scheduleProjectScan(
+            projectRoot: activeProjectRoot,
+            bundleID: activeTarget?.externalApp?.bundleIdentifier)
     }
 
     func reloadConfig() {
@@ -216,6 +247,7 @@ final class CompletionCoordinator {
     }
 
     func dismiss() {
+        cancelAsyncTasks()
         activeTap.disable()
         triggerListener.isPopupActive = false
         popupController?.hide()
@@ -227,6 +259,7 @@ final class CompletionCoordinator {
         activePane = .list
         activeTarget = nil
         activeCaretRect = nil
+        activeTerminalCWD = nil
     }
 
     private func handleTrigger(_ trigger: String) {
@@ -279,6 +312,7 @@ final class CompletionCoordinator {
         triggerListener.isPopupActive = true
         syncActiveTapRouting()
         activeTap.enable()
+        scheduleContextRefresh(for: target?.externalApp)
     }
 
     private func handleOutsideClick(_ screenPoint: CGPoint) {
@@ -394,6 +428,10 @@ final class CompletionCoordinator {
         let snapshot = learningStore.snapshot(for: .contextualCompletion)
         let context = LearningContext.capture(frontmostBundleID: activeTarget?.externalApp?.bundleIdentifier)
 
+        if !parsedQuery.isTypingPath {
+            cancelPathLookup()
+        }
+
         switch parsedQuery.mode {
         case .empty:
             let items: [CompletionItem]
@@ -405,6 +443,16 @@ final class CompletionCoordinator {
                 } else {
                     items = catalogItems.filter {
                         $0.isRecordableInLearning && isSourceAllowed($0.source)
+                    }
+                }
+            } else if selectedCategory == .git {
+                let gitAggregateAllowed = isSourceAllowed(.git)
+                items = catalogItems.filter { item in
+                    switch item.source {
+                    case .git, .branch, .tag, .remote:
+                        gitAggregateAllowed || isSourceAllowed(item.source)
+                    default:
+                        false
                     }
                 }
             } else {
@@ -427,9 +475,18 @@ final class CompletionCoordinator {
                 CompletionMatch(item: $0, score: 0, labelHighlights: [], matchedField: .none)
             }
         case .scoped(let source, let scopedQuery, _):
-            let scopedItems = isSourceAllowed(source)
-                ? catalogItems.filter { $0.source == source }
-                : []
+            let scopedItems: [CompletionItem]
+            if source == .git {
+                scopedItems = isSourceAllowed(.git)
+                    ? catalogItems.filter {
+                        $0.source == .git || $0.source == .branch || $0.source == .tag || $0.source == .remote
+                    }
+                    : []
+            } else {
+                scopedItems = isSourceAllowed(source)
+                    ? catalogItems.filter { $0.source == source }
+                    : []
+            }
             displayedMatches = CompletionFuzzyRanker.rank(
                 items: scopedItems,
                 query: scopedQuery,
@@ -442,12 +499,16 @@ final class CompletionCoordinator {
             displayedMatches = CompletionFuzzyRanker.filterLiteralAt(
                 items: allowedItems,
                 literalQuery: literal)
-        case .path:
-            displayedMatches = []
+        case .path(let rawPath, let prefix):
+            refreshPathMatches(rawPath: rawPath, prefix: prefix)
         case .search(let term):
             let filteredItems = allowedSources == nil
                 ? catalogItems
-                : catalogItems.filter { isSourceAllowed($0.source) }
+                : catalogItems.filter {
+                    if isSourceAllowed($0.source) { return true }
+                    return isSourceAllowed(.git)
+                        && ($0.source == .branch || $0.source == .tag || $0.source == .remote)
+                }
             displayedMatches = CompletionFuzzyRanker.rank(
                 items: filteredItems,
                 query: term,
@@ -517,11 +578,21 @@ final class CompletionCoordinator {
             }
 
             deliverAcceptedItem(item, text: textToInsert, cursorOffsetFromEnd: cursorOffset)
-        case .path, .permission:
+        case .path:
             deliverAcceptedItem(
                 item,
                 text: item.insertionText,
                 cursorOffsetFromEnd: item.cursorOffsetFromEnd)
+        case .permission:
+            if item.id.hasPrefix("path:permission:") {
+                dismiss()
+                if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_FilesAndFolders") {
+                    NSWorkspace.shared.open(url)
+                }
+                showMessage("Grant Files & Folders access in System Settings.", .neutral)
+            } else {
+                dismiss()
+            }
         }
     }
 
@@ -620,6 +691,11 @@ final class CompletionCoordinator {
 
     private func rescan() {
         reloadConfig()
+        if let app = activeTarget?.externalApp {
+            scheduleContextRefresh(for: app)
+        } else {
+            scheduleProjectScan(projectRoot: activeProjectRoot, bundleID: nil)
+        }
         if configWarnings.isEmpty {
             showMessage("Reloaded completion configuration.", .success)
         } else {
@@ -645,6 +721,12 @@ final class CompletionCoordinator {
             rebuildCatalog(forBundleID: activeTarget?.externalApp?.bundleIdentifier)
             refreshMatches()
             updatePopupFrameIfVisible()
+            let signature = currentScanSignature(projectRoot: activeProjectRoot)
+            if signature != lastScanSignature {
+                scheduleProjectScan(
+                    projectRoot: activeProjectRoot,
+                    bundleID: activeTarget?.externalApp?.bundleIdentifier)
+            }
         }
     }
 
@@ -672,7 +754,142 @@ final class CompletionCoordinator {
         let catalog = CompletionTemplate.mergedCatalog(userSnippets: userSnippets)
         snippetRecordsByKey = catalog.byKey
         snippetRecordsByID = Dictionary(uniqueKeysWithValues: catalog.ordered.map { ($0.id, $0) })
-        catalogItems = catalog.ordered.map { $0.toCompletionItem() }
+
+        var merged = catalog.ordered.map { $0.toCompletionItem() }
+        var seenIDs = Set(merged.map(\.id))
+        for item in projectItems where seenIDs.insert(item.id).inserted {
+            merged.append(item)
+        }
+        catalogItems = merged
+    }
+
+    private func currentScanSignature(projectRoot: URL?) -> ScanSignature {
+        ScanSignature(
+            projectRootPath: projectRoot?.standardizedFileURL.path,
+            providers: effectiveConfig.providers,
+            maxBranchAgeDays: effectiveConfig.maxBranchAgeDays,
+            fileInsertionMode: effectiveConfig.fileInsertionMode,
+            includePaths: effectiveConfig.includePaths)
+    }
+
+    private func cancelAsyncTasks() {
+        contextScanTask?.cancel()
+        contextScanTask = nil
+        contextScanGeneration &+= 1
+        cancelPathLookup()
+    }
+
+    private func cancelPathLookup() {
+        pathLookupTask?.cancel()
+        pathLookupTask = nil
+        pathLookupGeneration &+= 1
+    }
+
+    private func scheduleContextRefresh(for app: NSRunningApplication?) {
+        contextScanTask?.cancel()
+        contextScanGeneration &+= 1
+        let generation = contextScanGeneration
+        let resolver = terminalContextResolver
+        let descriptor = app.map(TerminalAppDescriptor.init(app:))
+        let bundleID = descriptor?.bundleID
+        let explicitRoot = activeProjectRoot
+
+        contextScanTask = Task { [weak self] in
+            let cwdResult = await resolver.resolve(app: descriptor)
+            guard !Task.isCancelled, let self, self.contextScanGeneration == generation else { return }
+
+            let cwd = cwdResult.cwd
+            self.activeTerminalCWD = cwd
+            let discoveredRoot = cwd.flatMap { CompletionConfigLoader.discoverProjectRoot(startingAt: $0) }
+                ?? (cwd == nil ? explicitRoot : nil)
+            self.activeProjectRoot = discoveredRoot?.standardizedFileURL
+            self.configLoader.setProjectRoot(self.activeProjectRoot)
+
+            await self.runProjectScan(
+                generation: generation,
+                projectRoot: self.activeProjectRoot,
+                bundleID: bundleID)
+        }
+    }
+
+    private func scheduleProjectScan(projectRoot: URL?, bundleID: String?) {
+        contextScanTask?.cancel()
+        contextScanGeneration &+= 1
+        let generation = contextScanGeneration
+        contextScanTask = Task { [weak self] in
+            guard !Task.isCancelled, let self else { return }
+            await self.runProjectScan(
+                generation: generation,
+                projectRoot: projectRoot,
+                bundleID: bundleID)
+        }
+    }
+
+    private func runProjectScan(generation: UInt64, projectRoot: URL?, bundleID: String?) async {
+        let configSnapshot = effectiveConfig
+        let allowedSnapshot = allowedSources
+        let signature = currentScanSignature(projectRoot: projectRoot)
+        let result = await projectScanner.scan(
+            projectRoot: projectRoot,
+            config: configSnapshot,
+            allowedSources: allowedSnapshot)
+        guard !Task.isCancelled, contextScanGeneration == generation else { return }
+
+        lastScanSignature = signature
+        projectItems = result.items
+        activeRepoFiles = result.repoFiles
+        rebuildCatalog(forBundleID: bundleID)
+        if isVisible {
+            refreshMatches()
+            updatePopupFrameIfVisible()
+        }
+    }
+
+    private func refreshPathMatches(rawPath: String, prefix: CompletionPathPrefix) {
+        cancelPathLookup()
+        if (prefix == .relativeCurrent || prefix == .relativeParent) && activeTerminalCWD == nil {
+            displayedMatches = [
+                CompletionMatch(
+                    item: CompletionPathMatcher.missingCWDItem(prefix: prefix),
+                    score: 0,
+                    labelHighlights: [],
+                    matchedField: .none)
+            ]
+            selectedIndex = 0
+            return
+        }
+
+        displayedMatches = []
+        selectedIndex = 0
+        let generation = pathLookupGeneration
+        let service = pathService
+        let cwd = activeTerminalCWD
+        let root = activeProjectRoot
+        let repoFiles = activeRepoFiles
+        let caseSensitive = effectiveConfig.caseSensitive ?? false
+
+        pathLookupTask = Task { [weak self] in
+            let items = await service.complete(
+                rawPath: rawPath,
+                currentWorkingDirectory: cwd,
+                projectRoot: root,
+                repoFiles: repoFiles,
+                caseSensitive: caseSensitive)
+            guard !Task.isCancelled,
+                let self,
+                self.isVisible,
+                self.pathLookupGeneration == generation,
+                self.parsedQuery.isTypingPath
+            else { return }
+
+            self.displayedMatches = items.map {
+                CompletionMatch(item: $0, score: 0, labelHighlights: [], matchedField: .none)
+            }
+            if self.selectedIndex >= self.displayedMatches.count {
+                self.selectedIndex = max(0, self.displayedMatches.count - 1)
+            }
+            self.updatePopupFrameIfVisible()
+        }
     }
 
     private func safeClipboardString() -> String? {

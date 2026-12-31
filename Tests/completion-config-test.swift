@@ -306,7 +306,15 @@ struct CompletionConfigTest {
         let resolved = CompletionConfig.resolve(inputs: [globalTabtype, globalSzcast, globalLocal, project])
         expect(resolved.trigger == "::", "szcast overrides tabtype in same layer")
         expect(resolved.caseSensitive == false, "globalLocal overrides global")
-        expect(resolved.maxBranchAgeDays == 1, "max_branch_age_days clamped >= 1")
+        expect(resolved.maxBranchAgeDays == 0, "max_branch_age_days allows 0 (all branches)")
+        let negativeAge = CompletionConfigInput(
+            layer: .project,
+            prefix: .szcast,
+            format: .json,
+            filePath: "/repo/.szcast-completion.json",
+            data: Data(#"{"max_branch_age_days": -3}"#.utf8))
+        let resolvedNegative = CompletionConfig.resolve(inputs: [negativeAge])
+        expect(resolvedNegative.maxBranchAgeDays == 0, "negative max_branch_age_days clamped >= 0")
         expect(resolved.fileInsertionMode == .atRelative, "file_insertion_mode parsed")
         expect(resolved.popupPosition == .bottomRight, "popup_position snake_case alias parsed")
         expect(resolved.effectiveGlobalFormat == .toml, "effectiveGlobalFormat is .toml")
@@ -316,7 +324,7 @@ struct CompletionConfigTest {
             "dual tabtype+szcast warning emitted"
         )
         expect(
-            resolved.warnings.contains(where: { $0.message.contains("clamped to minimum 1") }),
+            resolvedNegative.warnings.contains(where: { $0.message.contains("clamped to minimum 0") }),
             "max_branch_age_days clamping warning emitted"
         )
     }

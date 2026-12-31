@@ -1763,6 +1763,20 @@ run completion-config-test   szcast/Features/Snippets/Model/Snippet.swift \
                            szcast/Features/Completion/Model/CompletionTOMLParser.swift \
                            szcast/Features/Completion/Model/CompletionConfig.swift \
                            szcast/Features/Completion/Service/CompletionConfigLoader.swift
+run completion-path-test     szcast/Features/Completion/Model/CompletionItem.swift \
+                           szcast/Features/Completion/Model/CompletionQuery.swift \
+                           szcast/Features/Completion/Model/CompletionPathMatcher.swift \
+                           szcast/Features/Completion/Service/CompletionPathService.swift
+run completion-project-test  szcast/Features/Snippets/Model/Snippet.swift \
+                           szcast/Features/Snippets/Model/SnippetFolder.swift \
+                           szcast/Features/Completion/Model/CompletionItem.swift \
+                           szcast/Features/Completion/Model/CompletionQuery.swift \
+                           szcast/Features/Completion/Model/CompletionTemplate.swift \
+                           szcast/Features/Completion/Model/CompletionTOMLParser.swift \
+                           szcast/Features/Completion/Model/CompletionConfig.swift \
+                           szcast/Features/Completion/Model/CompletionPathMatcher.swift \
+                           szcast/Features/Completion/Service/TerminalContextResolver.swift \
+                           szcast/Features/Completion/Service/CompletionProjectScanner.swift
 run web-search-test        szcast/Features/AI/Model/WebSearchModel.swift \
                            szcast/Features/AI/Service/WebSearchService.swift
 run widgets-test           Szcast/Features/Widgets/Model/RootWidgetModels.swift
