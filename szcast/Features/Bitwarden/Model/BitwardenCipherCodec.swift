@@ -14,7 +14,7 @@ enum BitwardenCipherCodec {
 
     static func decodeSync(
         data: Data,
-        stretchedMasterKey: BitwardenCrypto.SymmetricKeyPair
+        stretchedKey: BitwardenCrypto.SymmetricKeyPair
     ) throws -> DecodedSync {
         guard let root = try JSONSerialization.jsonObject(with: data) as? [String: Any] else {
             throw BitwardenError.cryptoFailed("Invalid Bitwarden sync JSON.")
@@ -27,7 +27,7 @@ enum BitwardenCipherCodec {
 
         let userKeys = try BitwardenCrypto.unwrapSymmetricKey(
             protectedKey: protectedSymKey,
-            stretchedMasterKey: stretchedMasterKey)
+            stretchedKey: stretchedKey)
         let email = stringValue(profile, keys: ["email", "Email"]) ?? ""
 
         // Unwrap RSA private key + organization keys if present
@@ -74,8 +74,10 @@ enum BitwardenCipherCodec {
                   let encName = stringValue(raw, keys: ["name", "Name"])
             else { continue }
             let keys = orgKeys[orgId] ?? userKeys
+            let readOnly = (raw["readOnly"] as? Bool) ?? (raw["ReadOnly"] as? Bool) ?? false
             if let name = try? BitwardenCrypto.decryptEncString(encName, keys: keys) {
-                collections.append(BitwardenCollection(id: id, organizationId: orgId, name: name))
+                collections.append(BitwardenCollection(
+                    id: id, organizationId: orgId, name: name, readOnly: readOnly))
             }
         }
 
@@ -131,7 +133,7 @@ enum BitwardenCipherCodec {
         if let perCipherEncKey = stringValue(raw, keys: ["key", "Key"]),
            !perCipherEncKey.isEmpty,
            let unwrapped = try? BitwardenCrypto.unwrapSymmetricKey(
-               protectedKey: perCipherEncKey, stretchedMasterKey: keys)
+               protectedKey: perCipherEncKey, stretchedKey: keys)
         {
             cipherKeyOverride = unwrapped
         } else {
@@ -283,9 +285,9 @@ enum BitwardenCipherCodec {
         }
         if let orgId = draft.organizationId, !orgId.isEmpty {
             payload["organizationId"] = orgId
-        }
-        if !draft.collectionIds.isEmpty {
-            payload["collectionIds"] = draft.collectionIds
+            if !draft.collectionIds.isEmpty {
+                payload["collectionIds"] = draft.collectionIds
+            }
         }
         let cleanNotes = draft.notes.trimmingCharacters(in: .whitespacesAndNewlines)
         if !cleanNotes.isEmpty {

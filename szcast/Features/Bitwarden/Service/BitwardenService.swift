@@ -126,7 +126,7 @@ final class BitwardenService {
     @ObservationIgnored private let kdfConfigKey = "bitwarden.kdfConfig"
     @ObservationIgnored private let twoFactorTokenOwnerKey = "bitwarden.twoFactorTokenOwner"
 
-    @ObservationIgnored private let masterPasswordSecretAccount = "masterPassword"
+    @ObservationIgnored private let vaultPasswordSecretAccount = "masterPassword"
     @ObservationIgnored private let apiClientIDSecretAccount = "apiClientId"
     @ObservationIgnored private let apiClientSecretAccount = "apiClientSecret"
     @ObservationIgnored private let refreshTokenSecretAccount = "refreshToken"
@@ -135,16 +135,16 @@ final class BitwardenService {
     private struct PendingAuthContext {
         let endpoints: BitwardenServerEndpoints
         let email: String
-        let masterPassword: String
+        let vaultPassword: String
         let kdfConfig: BitwardenKdfConfig
         let derived: DerivedKeyMaterial
     }
 
     @ObservationIgnored private var pendingAuthContext: PendingAuthContext?
-    @ObservationIgnored private var stretchedMasterKey: BitwardenCrypto.SymmetricKeyPair?
+    @ObservationIgnored private var stretchedKey: BitwardenCrypto.SymmetricKeyPair?
     @ObservationIgnored private var userKeys: BitwardenCrypto.SymmetricKeyPair?
     @ObservationIgnored private var organizationKeys: [String: BitwardenCrypto.SymmetricKeyPair] = [:]
-    @ObservationIgnored private var sessionMasterPassword: String?
+    @ObservationIgnored private var sessionVaultPassword: String?
     @ObservationIgnored private var accessToken: String?
     @ObservationIgnored private var accessTokenExpiresAt: Date?
     @ObservationIgnored private var repromptAuthorizedIDs: Set<String> = []
@@ -265,7 +265,7 @@ final class BitwardenService {
                 defaults.set(newValue, forKey: touchIDEnabledKey)
             }
             if !newValue {
-                clearSavedMasterPassword()
+                clearSavedPassword()
             }
         }
     }
@@ -358,11 +358,30 @@ final class BitwardenService {
         items.filter { !$0.isInTrash && $0.folderId == folderID }.count
     }
 
+    var writableOrganizations: [BitwardenOrganization] {
+        organizationNames
+            .filter { organizationKeys[$0.key] != nil }
+            .map { BitwardenOrganization(id: $0.key, name: $0.value) }
+            .sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
+    }
+
+    func collections(forOrganizationID orgID: String?) -> [BitwardenCollection] {
+        guard let orgID, !orgID.isEmpty else { return [] }
+        return collections
+            .filter { $0.organizationId == orgID }
+            .sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
+    }
+
+    func organizationName(for orgID: String?) -> String? {
+        guard let orgID, !orgID.isEmpty else { return nil }
+        return organizationNames[orgID] ?? orgID
+    }
+
     // MARK: - Credentials & Touch ID Presence
 
     func refreshCredentialPresence() {
         hasCachedOfflineVault = cache.hasCache
-        hasStoredPassword = (try? secretStore.hasSecret(for: masterPasswordSecretAccount)) ?? false
+        hasStoredPassword = (try? secretStore.hasSecret(for: vaultPasswordSecretAccount)) ?? false
         let hasID = (try? secretStore.hasSecret(for: apiClientIDSecretAccount)) ?? false
         let hasSecret = (try? secretStore.hasSecret(for: apiClientSecretAccount)) ?? false
         hasStoredAPIKey = hasID && hasSecret
@@ -391,8 +410,8 @@ final class BitwardenService {
         hasStoredAPIKey = false
     }
 
-    func clearSavedMasterPassword() {
-        try? secretStore.removeSecret(for: masterPasswordSecretAccount)
+    func clearSavedPassword() {
+        try? secretStore.removeSecret(for: vaultPasswordSecretAccount)
         hasStoredPassword = false
     }
 
@@ -445,10 +464,10 @@ final class BitwardenService {
         renamingFolder = nil
         organizationNames = [:]
         sessionController.cancelAutoLock()
-        stretchedMasterKey = nil
+        stretchedKey = nil
         userKeys = nil
         organizationKeys = [:]
-        sessionMasterPassword = nil
+        sessionVaultPassword = nil
         repromptAuthorizedIDs = []
         revealedItemIDs = []
         pendingReprompt = nil
@@ -472,7 +491,7 @@ final class BitwardenService {
         lockVault()
         cache.clear()
         hasCachedOfflineVault = false
-        clearSavedMasterPassword()
+        clearSavedPassword()
         clearSavedAPIKeyCredentials()
         try? secretStore.removeSecret(for: refreshTokenSecretAccount)
         try? secretStore.removeSecret(for: twoFactorTokenSecretAccount)
@@ -520,7 +539,7 @@ final class BitwardenService {
             return false
         }
 
-        guard let storedPwd = try? secretStore.secret(for: masterPasswordSecretAccount),
+        guard let storedPwd = try? secretStore.secret(for: vaultPasswordSecretAccount),
               !storedPwd.isEmpty
         else {
             touchIDErrorMessage = String(localized: "Saved Bitwarden master password was not found.")
@@ -529,7 +548,7 @@ final class BitwardenService {
         }
 
         if cache.hasCache {
-            let offlineOk = await unlockFromOfflineCache(masterPassword: storedPwd)
+            let offlineOk = await unlockFromOfflineCache(vaultPassword: storedPwd)
             guard session.accepts(ticket) else { return false }
             if offlineOk {
                 Task { @MainActor [weak self] in
@@ -539,11 +558,11 @@ final class BitwardenService {
                 return true
             }
         }
-        return await unlock(masterPassword: storedPwd)
+        return await unlock(vaultPassword: storedPwd)
     }
 
     func unlock(
-        masterPassword: String,
+        vaultPassword: String,
         apiClientID: String? = nil,
         apiClientSecret: String? = nil,
         twoFactorCode: String? = nil,
@@ -564,11 +583,11 @@ final class BitwardenService {
                   authMethod == .password,
                   ctx.endpoints == endpoints,
                   ctx.email.caseInsensitiveCompare(cleanEmail) == .orderedSame,
-                  masterPassword.isEmpty || ctx.masterPassword == masterPassword
+                  vaultPassword.isEmpty || ctx.vaultPassword == vaultPassword
             else { return nil }
             return ctx
         }()
-        let effectivePassword = masterPassword.isEmpty ? (cachedAuth?.masterPassword ?? "") : masterPassword
+        let effectivePassword = vaultPassword.isEmpty ? (cachedAuth?.vaultPassword ?? "") : vaultPassword
         guard !effectivePassword.isEmpty, !cleanEmail.isEmpty else {
             errorMessage = BitwardenError.missingCredentials.errorDescription
             return false
@@ -621,7 +640,7 @@ final class BitwardenService {
                 usedSavedTwoFactor = !(savedTwoFactor ?? "").isEmpty
                 authResponse = try await apiClient.loginWithPassword(
                     email: cleanEmail,
-                    masterPasswordHash: derived.passwordHash,
+                    passwordHash: derived.passwordHash,
                     twoFactorCode: sanitizedTwoFactorCode,
                     twoFactorProvider: activeProvider,
                     rememberTwoFactor: rememberTwoFactor,
@@ -663,11 +682,11 @@ final class BitwardenService {
                 accessToken: authResponse.accessToken, endpoints: endpoints)
             guard session.accepts(ticket) else { return false }
             let decoded = try await Self.decodeSyncDetached(
-                data: syncData, stretchedMasterKey: derived.stretchedKey)
+                data: syncData, stretchedKey: derived.stretchedKey)
             guard session.accepts(ticket) else { return false }
 
             // A server probe or failed sign-in must not replace a working offline configuration.
-            self.stretchedMasterKey = derived.stretchedKey
+            self.stretchedKey = derived.stretchedKey
             installAccessToken(authResponse)
             if let refresh = authResponse.refreshToken, !refresh.isEmpty {
                 try? secretStore.setSecret(refresh, for: refreshTokenSecretAccount)
@@ -686,13 +705,13 @@ final class BitwardenService {
             }
 
             if touchIDEnabled {
-                try? secretStore.setSecret(effectivePassword, for: masterPasswordSecretAccount)
+                try? secretStore.setSecret(effectivePassword, for: vaultPasswordSecretAccount)
                 hasStoredPassword = true
             }
 
             applyDecodedSync(
                 decoded,
-                masterPassword: effectivePassword,
+                vaultPassword: effectivePassword,
                 isOffline: false)
             lastSyncDate = Date()
             return true
@@ -708,7 +727,7 @@ final class BitwardenService {
                     pendingAuthContext = PendingAuthContext(
                         endpoints: endpoints,
                         email: cleanEmail,
-                        masterPassword: effectivePassword,
+                        vaultPassword: effectivePassword,
                         kdfConfig: passwordKdfConfig,
                         derived: passwordDerived)
                 }
@@ -728,7 +747,7 @@ final class BitwardenService {
             if Self.isNetworkUnavailableError(error),
                cache.hasCache,
                await performUnlockFromOfflineCache(
-                   masterPassword: effectivePassword, managesLoading: false)
+                   vaultPassword: effectivePassword, managesLoading: false)
             {
                 return true
             }
@@ -738,19 +757,19 @@ final class BitwardenService {
         }
     }
 
-    func unlockFromOfflineCache(masterPassword: String) async -> Bool {
-        await performUnlockFromOfflineCache(masterPassword: masterPassword, managesLoading: true)
+    func unlockFromOfflineCache(vaultPassword: String) async -> Bool {
+        await performUnlockFromOfflineCache(vaultPassword: vaultPassword, managesLoading: true)
     }
 
     private func performUnlockFromOfflineCache(
-        masterPassword: String, managesLoading: Bool
+        vaultPassword: String, managesLoading: Bool
     ) async -> Bool {
         if managesLoading {
             guard !isLoading else { return false }
         }
         let ticket = session.generation
         let cleanEmail = email.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !masterPassword.isEmpty, !cleanEmail.isEmpty else {
+        guard !vaultPassword.isEmpty, !cleanEmail.isEmpty else {
             errorMessage = BitwardenError.missingCredentials.errorDescription
             return false
         }
@@ -764,16 +783,16 @@ final class BitwardenService {
         let kdf = loadCachedKdfConfig()
         do {
             let derived = try await Self.deriveKeysDetached(
-                password: masterPassword, email: cleanEmail, kdf: kdf)
+                password: vaultPassword, email: cleanEmail, kdf: kdf)
             let decoded = try await Self.decodeSyncDetached(
-                data: cached.syncData, stretchedMasterKey: derived.stretchedKey)
+                data: cached.syncData, stretchedKey: derived.stretchedKey)
             guard session.accepts(ticket) else { return false }
-            self.stretchedMasterKey = derived.stretchedKey
+            self.stretchedKey = derived.stretchedKey
             if touchIDEnabled {
-                try? secretStore.setSecret(masterPassword, for: masterPasswordSecretAccount)
+                try? secretStore.setSecret(vaultPassword, for: vaultPasswordSecretAccount)
                 hasStoredPassword = true
             }
-            applyDecodedSync(decoded, masterPassword: masterPassword, isOffline: true)
+            applyDecodedSync(decoded, vaultPassword: vaultPassword, isOffline: true)
             lastSyncDate = cached.savedAt
             return true
         } catch let bwErr as BitwardenError {
@@ -782,7 +801,7 @@ final class BitwardenService {
             return false
         } catch {
             guard session.accepts(ticket) else { return false }
-            errorMessage = BitwardenError.invalidMasterPassword.errorDescription
+            errorMessage = BitwardenError.invalidVaultPassword.errorDescription
             return false
         }
     }
@@ -806,15 +825,15 @@ final class BitwardenService {
             let token = try await ensureAccessToken(endpoints: endpoints)
             guard session.accepts(ticket) else { return false }
             let syncData = try await apiClient.fetchSync(accessToken: token, endpoints: endpoints)
-            guard session.accepts(ticket), let stretched = stretchedMasterKey else { return false }
+            guard session.accepts(ticket), let stretched = stretchedKey else { return false }
             do {
                 let decoded = try await Self.decodeSyncDetached(
-                    data: syncData, stretchedMasterKey: stretched)
+                    data: syncData, stretchedKey: stretched)
                 guard session.accepts(ticket), isUnlocked else { return false }
                 try? cache.save(syncData: syncData)
                 applyDecodedSync(
                     decoded,
-                    masterPassword: sessionMasterPassword ?? "",
+                    vaultPassword: sessionVaultPassword ?? "",
                     isOffline: false)
             }
             needsRefresh = false
@@ -910,9 +929,9 @@ final class BitwardenService {
 
     // MARK: - Reprompt Verification
 
-    func submitReprompt(masterPassword: String) -> Bool {
+    func submitReprompt(vaultPassword: String) -> Bool {
         guard let req = pendingReprompt else { return false }
-        guard verifyMasterPassword(masterPassword) else {
+        guard verifyVaultPassword(vaultPassword) else {
             return false
         }
         repromptAuthorizedIDs.insert(req.itemID)
@@ -927,16 +946,16 @@ final class BitwardenService {
         pendingReprompt = nil
     }
 
-    private func verifyMasterPassword(_ candidate: String) -> Bool {
+    private func verifyVaultPassword(_ candidate: String) -> Bool {
         guard !candidate.isEmpty else { return false }
-        if let activePwd = sessionMasterPassword, !activePwd.isEmpty {
+        if let activePwd = sessionVaultPassword, !activePwd.isEmpty {
             return TOTPCrypto.constantTimeEqual(Data(candidate.utf8), Data(activePwd.utf8))
         }
         let cleanEmail = (unlockedEmail ?? email).trimmingCharacters(in: .whitespacesAndNewlines)
-        guard let derived = try? BitwardenCrypto.deriveMasterKey(
+        guard let derived = try? BitwardenCrypto.deriveAccountKey(
             password: candidate, email: cleanEmail, kdf: loadCachedKdfConfig()),
-              let stretched = try? BitwardenCrypto.stretchMasterKey(derived),
-              let existing = stretchedMasterKey
+              let stretched = try? BitwardenCrypto.stretchAccountKey(derived),
+              let existing = stretchedKey
         else { return false }
         let a = existing.encKey.withUnsafeBytes { Data($0) }
         let b = stretched.encKey.withUnsafeBytes { Data($0) }
@@ -1172,8 +1191,24 @@ final class BitwardenService {
         guard canWrite else { return }
         renamingFolder = nil
         var defaultFolder: String?
-        if case .folder(let fid, _) = activeFilter {
+        var defaultOrgID: String?
+        var defaultCollectionIDs: [String] = []
+        switch activeFilter {
+        case .folder(let fid, _):
             defaultFolder = fid
+        case .organization(let orgID, _):
+            if organizationKeys[orgID] != nil {
+                defaultOrgID = orgID
+            }
+        case .collection(let colID, _):
+            if let col = collections.first(where: { $0.id == colID }),
+               organizationKeys[col.organizationId] != nil
+            {
+                defaultOrgID = col.organizationId
+                defaultCollectionIDs = [colID]
+            }
+        default:
+            break
         }
         let resolvedType: BitwardenItem.ItemType
         switch activeFilter {
@@ -1182,7 +1217,11 @@ final class BitwardenService {
         case .identities: resolvedType = .identity
         default: resolvedType = defaultType
         }
-        editorDraft = BitwardenItemDraft(folderId: defaultFolder, type: resolvedType)
+        editorDraft = BitwardenItemDraft(
+            organizationId: defaultOrgID,
+            folderId: defaultFolder,
+            collectionIds: defaultCollectionIDs,
+            type: resolvedType)
         activeFormMode = .createItem
         recordActivity()
     }
@@ -1255,9 +1294,13 @@ final class BitwardenService {
     func saveDraft() async -> Bool {
         guard let draft = editorDraft else { return false }
         guard canWrite else { return false }
+        let existingItem: BitwardenItem?
         if let id = draft.itemID {
             guard let live = items.first(where: { $0.id == id }), !live.isInTrash,
                 live.serverRevision == draft.serverRevision else { return changedElsewhere() }
+            existingItem = live
+        } else {
+            existingItem = nil
         }
         let ticket = session.generation
         let trimmedName = draft.name.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -1269,7 +1312,36 @@ final class BitwardenService {
             errorMessage = BitwardenError.invalidServerURL.errorDescription
             return false
         }
-        guard let keys = encryptionKeys(forOrganizationID: draft.organizationId) else {
+        let normalizedOrgID = draft.organizationId.flatMap { $0.isEmpty ? nil : $0 }
+        let existingOrgID = existingItem?.organizationId.flatMap { $0.isEmpty ? nil : $0 }
+        if existingItem != nil && normalizedOrgID != existingOrgID {
+            errorMessage = String(localized: "Moving an existing item between organizations isn't supported yet.")
+            return false
+        }
+        let sanitizedCollections = BitwardenAssignmentPolicy.sanitizedCollectionIDs(
+            draft.collectionIds,
+            organizationID: normalizedOrgID,
+            availableCollections: collections,
+            existingCollectionIDs: existingItem?.collectionIds ?? [])
+        let keys = encryptionKeys(forOrganizationID: normalizedOrgID)
+        if let validationError = BitwardenAssignmentPolicy.validate(
+            draftOrganizationID: normalizedOrgID,
+            existingOrganizationID: existingOrgID,
+            collectionIDs: sanitizedCollections,
+            hasOrganizationKey: keys != nil,
+            existingCollectionIDs: existingItem?.collectionIds ?? []
+        ) {
+            switch validationError {
+            case .organizationChangeUnsupported:
+                errorMessage = String(localized: "Moving an existing item between organizations isn't supported yet.")
+            case .missingOrganizationKey:
+                errorMessage = String(localized: "Organization encryption key is unavailable.")
+            case .collectionRequired:
+                errorMessage = String(localized: "Select at least one collection for an organization item.")
+            }
+            return false
+        }
+        guard let keys else {
             errorMessage = BitwardenError.cryptoFailed("Vault encryption keys are unavailable.").errorDescription
             return false
         }
@@ -1283,17 +1355,33 @@ final class BitwardenService {
             guard session.accepts(ticket) else { return false }
             var cleanDraft = draft
             cleanDraft.name = trimmedName
+            cleanDraft.organizationId = normalizedOrgID
+            cleanDraft.collectionIds = sanitizedCollections
             let payload = try BitwardenCipherCodec.encodeCipherRequest(draft: cleanDraft, keys: keys)
 
             let responseDict: [String: Any]
             if let existingID = draft.itemID {
                 responseDict = try await apiClient.updateCipher(
                     id: existingID, payload: payload, accessToken: token, endpoints: endpoints)
+                if normalizedOrgID != nil,
+                   Set(sanitizedCollections) != Set(existingItem?.collectionIds ?? [])
+                {
+                    do {
+                        try await apiClient.updateCipherCollections(
+                            id: existingID,
+                            collectionIDs: sanitizedCollections,
+                            accessToken: token,
+                            endpoints: endpoints)
+                    } catch {
+                        needsRefresh = true
+                        throw error
+                    }
+                }
             } else {
                 responseDict = try await apiClient.createCipher(
                     payload,
-                    organizationID: draft.organizationId,
-                    collectionIDs: draft.collectionIds,
+                    organizationID: normalizedOrgID,
+                    collectionIDs: sanitizedCollections,
                     accessToken: token,
                     endpoints: endpoints)
             }
@@ -1512,13 +1600,13 @@ final class BitwardenService {
 
     private func applyDecodedSync(
         _ decoded: BitwardenCipherCodec.DecodedSync,
-        masterPassword: String,
+        vaultPassword: String,
         isOffline: Bool
     ) {
         userKeys = decoded.userKeys
         organizationKeys = decoded.organizationKeys
-        if !masterPassword.isEmpty {
-            sessionMasterPassword = masterPassword
+        if !vaultPassword.isEmpty {
+            sessionVaultPassword = vaultPassword
         }
         if !decoded.email.isEmpty {
             defaults.set(decoded.email, forKey: emailKey)
@@ -1642,7 +1730,7 @@ final class BitwardenService {
             }
         }
 
-        if let pwd = sessionMasterPassword, !pwd.isEmpty, authMethod == .password {
+        if let pwd = sessionVaultPassword, !pwd.isEmpty, authMethod == .password {
             let cleanEmail = email.trimmingCharacters(in: .whitespacesAndNewlines)
             let kdf = try await apiClient.prelogin(email: cleanEmail, endpoints: endpoints)
             guard session.accepts(ticket) else { throw BitwardenError.sessionExpired }
@@ -1650,7 +1738,7 @@ final class BitwardenService {
             guard session.accepts(ticket) else { throw BitwardenError.sessionExpired }
             let resp = try await apiClient.loginWithPassword(
                 email: cleanEmail,
-                masterPasswordHash: derived.passwordHash,
+                passwordHash: derived.passwordHash,
                 deviceIdentifier: persistentDeviceID(),
                 endpoints: endpoints)
             guard session.accepts(ticket) else { throw BitwardenError.sessionExpired }
@@ -1724,7 +1812,7 @@ final class BitwardenService {
     // MARK: - Detached Workers
 
     private struct DerivedKeyMaterial: Sendable {
-        let masterKey: Data
+        let accountKey: Data
         let stretchedKey: BitwardenCrypto.SymmetricKeyPair
         let passwordHash: String
     }
@@ -1735,19 +1823,19 @@ final class BitwardenService {
         kdf: BitwardenKdfConfig
     ) async throws -> DerivedKeyMaterial {
         try await Task.detached(priority: .userInitiated) {
-            let mk = try BitwardenCrypto.deriveMasterKey(password: password, email: email, kdf: kdf)
-            let stretched = try BitwardenCrypto.stretchMasterKey(mk)
-            let hash = try BitwardenCrypto.deriveMasterPasswordHash(masterKey: mk, password: password)
-            return DerivedKeyMaterial(masterKey: mk, stretchedKey: stretched, passwordHash: hash)
+            let key = try BitwardenCrypto.deriveAccountKey(password: password, email: email, kdf: kdf)
+            let stretched = try BitwardenCrypto.stretchAccountKey(key)
+            let hash = try BitwardenCrypto.derivePasswordHash(accountKey: key, password: password)
+            return DerivedKeyMaterial(accountKey: key, stretchedKey: stretched, passwordHash: hash)
         }.value
     }
 
     private nonisolated static func decodeSyncDetached(
         data: Data,
-        stretchedMasterKey: BitwardenCrypto.SymmetricKeyPair
+        stretchedKey: BitwardenCrypto.SymmetricKeyPair
     ) async throws -> BitwardenCipherCodec.DecodedSync {
         try await Task.detached(priority: .userInitiated) {
-            try BitwardenCipherCodec.decodeSync(data: data, stretchedMasterKey: stretchedMasterKey)
+            try BitwardenCipherCodec.decodeSync(data: data, stretchedKey: stretchedKey)
         }.value
     }
 

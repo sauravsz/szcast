@@ -212,10 +212,12 @@ struct BitwardenScreen: PaletteScreen {
 
         if let item {
             if service.canAddSite(to: item),
-               let action = core.autofillCoordinator.addSiteAction(for: .bitwarden, edit: {
-                   [weak service, id = item.id, revision = item.serverRevision] site in
-                   service?.editAddingSite(site, id: id, revision: revision)
-               }) {
+               let action = core.autofillCoordinator.addSiteAction(
+                   for: .bitwarden,
+                   edit: { [weak service, id = item.id, revision = item.serverRevision] site in
+                       service?.editAddingSite(site, id: id, revision: revision)
+                   }
+               ) {
                 menuItems.append(action)
             }
             if item.type == .login, !item.isInTrash, !item.password.isEmpty {
@@ -1205,7 +1207,9 @@ private struct BitwardenInspectorView: View {
                 }
                 .padding(metrics.scaled(10))
                 .background(RoundedRectangle(cornerRadius: metrics.radius.row).fill(BitwardenPalette.surfaceElevated))
-                .overlay(RoundedRectangle(cornerRadius: metrics.radius.row).strokeBorder(BitwardenPalette.borderSubtle, lineWidth: 1))
+                .overlay(
+                    RoundedRectangle(cornerRadius: metrics.radius.row)
+                        .strokeBorder(BitwardenPalette.borderSubtle, lineWidth: 1))
             }
         }
     }
@@ -1337,7 +1341,9 @@ private struct BitwardenInspectorView: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(metrics.scaled(10))
                 .background(RoundedRectangle(cornerRadius: metrics.radius.row).fill(BitwardenPalette.surfaceElevated))
-                .overlay(RoundedRectangle(cornerRadius: metrics.radius.row).strokeBorder(BitwardenPalette.borderSubtle, lineWidth: 1))
+                .overlay(
+                    RoundedRectangle(cornerRadius: metrics.radius.row)
+                        .strokeBorder(BitwardenPalette.borderSubtle, lineWidth: 1))
         }
     }
 
@@ -1599,7 +1605,7 @@ private struct BitwardenRepromptOverlay: View {
     @Environment(\.metrics) private var metrics
     @Bindable var service: BitwardenService
     @Environment(PaletteState.self) private var palette
-    @State private var masterPasswordInput: String = ""
+    @State private var passwordInput: String = ""
     @State private var failedAttempt: Bool = false
     @State private var passwordFocusTrigger: Int = 0
 
@@ -1621,7 +1627,7 @@ private struct BitwardenRepromptOverlay: View {
                 }
                 RevealableSecureField(
                     title: String(localized: "Master Password"),
-                    text: $masterPasswordInput,
+                    text: $passwordInput,
                     prompt: Text(String(localized: "Master Password")),
                     focusTrigger: passwordFocusTrigger,
                     onFocusChange: { palette.noteEditingField($0) })
@@ -1642,22 +1648,24 @@ private struct BitwardenRepromptOverlay: View {
                     Spacer(minLength: 0)
                     Button(String(localized: "Verify")) { verify() }
                         .buttonStyle(BitwardenPillButtonStyle(kind: .primary))
-                        .disabled(masterPasswordInput.isEmpty)
+                        .disabled(passwordInput.isEmpty)
                 }
             }
             .padding(metrics.scaled(18))
             .frame(maxWidth: metrics.scaled(380))
             .background(RoundedRectangle(cornerRadius: metrics.radius.card).fill(BitwardenPalette.surfaceElevated))
-            .overlay(RoundedRectangle(cornerRadius: metrics.radius.card).strokeBorder(BitwardenPalette.borderStrong, lineWidth: 1))
+            .overlay(
+                RoundedRectangle(cornerRadius: metrics.radius.card)
+                    .strokeBorder(BitwardenPalette.borderStrong, lineWidth: 1))
         }
         .onAppear { passwordFocusTrigger += 1 }
         .onDisappear { palette.noteEditingField(false) }
     }
 
     private func verify() {
-        let ok = service.submitReprompt(masterPassword: masterPasswordInput)
+        let ok = service.submitReprompt(vaultPassword: passwordInput)
         if ok {
-            masterPasswordInput = ""
+            passwordInput = ""
             failedAttempt = false
         } else {
             failedAttempt = true

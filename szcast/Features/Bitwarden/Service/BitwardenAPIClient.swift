@@ -66,7 +66,7 @@ struct BitwardenAPIClient: Sendable {
 
     func loginWithPassword(
         email: String,
-        masterPasswordHash: String,
+        passwordHash: String,
         twoFactorCode: String? = nil,
         twoFactorProvider: BitwardenTwoFactorMethod? = nil,
         rememberTwoFactor: Bool = false,
@@ -77,7 +77,7 @@ struct BitwardenAPIClient: Sendable {
         var params: [(String, String)] = [
             ("grant_type", "password"),
             ("username", email.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()),
-            ("password", masterPasswordHash),
+            ("password", passwordHash),
             ("scope", "api offline_access"),
             ("client_id", Self.desktopClient),
             ("deviceType", Self.macOSDevice),
@@ -201,6 +201,22 @@ struct BitwardenAPIClient: Sendable {
             throw parseServerError(data: data, statusCode: response.statusCode)
         }
         return (try? JSONSerialization.jsonObject(with: data) as? [String: Any]) ?? [:]
+    }
+
+    func updateCipherCollections(
+        id: String,
+        collectionIDs: [String],
+        accessToken: String,
+        endpoints: BitwardenServerEndpoints
+    ) async throws {
+        let url = endpoints.apiBaseURL.appending(path: "ciphers/\(id)/collections")
+        let body = try JSONSerialization.data(withJSONObject: ["collectionIds": collectionIDs])
+        let request = authorizedRequest(url: url, method: "PUT", accessToken: accessToken, body: body)
+        let (data, response) = try await perform(request)
+        if response.statusCode == 401 { throw BitwardenError.sessionExpired }
+        guard (200..<300).contains(response.statusCode) else {
+            throw parseServerError(data: data, statusCode: response.statusCode)
+        }
     }
 
     func softDeleteCipher(id: String, accessToken: String, endpoints: BitwardenServerEndpoints) async throws {
@@ -444,7 +460,7 @@ struct BitwardenAPIClient: Sendable {
                 if combined.localizedCaseInsensitiveContains("invalid_username_or_password")
                     || combined.localizedCaseInsensitiveContains("username or password is incorrect")
                 {
-                    return .invalidMasterPassword
+                    return .invalidVaultPassword
                 }
                 if combined.localizedCaseInsensitiveContains("two-factor token is invalid")
                     || combined.localizedCaseInsensitiveContains("invalid verification code")

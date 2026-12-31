@@ -14,7 +14,7 @@ enum BitwardenCrypto {
 
     // MARK: - Key Derivation & Stretching
 
-    static func deriveMasterKey(
+    static func deriveAccountKey(
         password: String,
         email: String,
         kdf: BitwardenKdfConfig
@@ -59,11 +59,11 @@ enum BitwardenCrypto {
         }
     }
 
-    static func stretchMasterKey(_ masterKey: Data) throws -> SymmetricKeyPair {
-        guard masterKey.count == 32 else {
+    static func stretchAccountKey(_ accountKey: Data) throws -> SymmetricKeyPair {
+        guard accountKey.count == 32 else {
             throw BitwardenError.cryptoFailed("Invalid master key length.")
         }
-        let ikm = SymmetricKey(data: masterKey)
+        let ikm = SymmetricKey(data: accountKey)
         let enc = HKDF<SHA256>.expand(
             pseudoRandomKey: ikm, info: Data("enc".utf8), outputByteCount: 32)
         let mac = HKDF<SHA256>.expand(
@@ -71,9 +71,9 @@ enum BitwardenCrypto {
         return SymmetricKeyPair(encKey: enc, macKey: mac)
     }
 
-    static func deriveMasterPasswordHash(masterKey: Data, password: String) throws -> String {
+    static func derivePasswordHash(accountKey: Data, password: String) throws -> String {
         let hashBytes = try TOTPCrypto.pbkdf2SHA256(
-            password: Array(masterKey),
+            password: Array(accountKey),
             salt: Array(password.utf8),
             iterations: 1,
             keyLength: 32)
@@ -84,12 +84,12 @@ enum BitwardenCrypto {
 
     static func unwrapSymmetricKey(
         protectedKey: String,
-        stretchedMasterKey: SymmetricKeyPair
+        stretchedKey: SymmetricKeyPair
     ) throws -> SymmetricKeyPair {
         let keyData = try decryptEncStringData(
             protectedKey,
-            encKey: stretchedMasterKey.encKey,
-            macKey: stretchedMasterKey.macKey)
+            encKey: stretchedKey.encKey,
+            macKey: stretchedKey.macKey)
         return try splitSymmetricKey(keyData)
     }
 
@@ -190,7 +190,7 @@ enum BitwardenCrypto {
             do {
                 return try KdbxAesCipher.decryptCBC(ciphertext, key: encData, iv: iv)
             } catch {
-                throw BitwardenError.invalidMasterPassword
+                throw BitwardenError.invalidVaultPassword
             }
 
         case 2:
@@ -206,13 +206,13 @@ enum BitwardenCrypto {
             signed.append(ciphertext)
             let expectedMAC = Data(HMAC<SHA256>.authenticationCode(for: signed, using: macKey))
             guard TOTPCrypto.constantTimeEqual(expectedMAC, mac) else {
-                throw BitwardenError.invalidMasterPassword
+                throw BitwardenError.invalidVaultPassword
             }
             let encData = encKey.withUnsafeBytes { Data($0) }
             do {
                 return try KdbxAesCipher.decryptCBC(ciphertext, key: encData, iv: iv)
             } catch {
-                throw BitwardenError.invalidMasterPassword
+                throw BitwardenError.invalidVaultPassword
             }
 
         default:

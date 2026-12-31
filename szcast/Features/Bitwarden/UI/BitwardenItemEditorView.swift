@@ -17,6 +17,7 @@ struct BitwardenItemEditorView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: metrics.spacing.md) {
                     commonFields
+                    organizationAndCollectionsSection
                     typeSpecificFields
                     customFieldsEditor
                     notesEditor
@@ -108,6 +109,126 @@ struct BitwardenItemEditorView: View {
     }
 
     @ViewBuilder
+    private var organizationAndCollectionsSection: some View {
+        let writableOrgs = service.writableOrganizations
+        let selectedOrgID = draftBinding.wrappedValue.organizationId.flatMap { $0.isEmpty ? nil : $0 }
+        if !writableOrgs.isEmpty || selectedOrgID != nil {
+            VStack(alignment: .leading, spacing: metrics.spacing.sm) {
+                organizationPickerRow(writableOrgs: writableOrgs, selectedOrgID: selectedOrgID)
+                if let orgID = selectedOrgID {
+                    collectionPickerSection(organizationID: orgID)
+                }
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func organizationPickerRow(
+        writableOrgs: [BitwardenOrganization],
+        selectedOrgID: String?
+    ) -> some View {
+        VStack(alignment: .leading, spacing: metrics.spacing.xs) {
+            Text(String(localized: "Organization"))
+                .font(editorFont(size: 10.5, weight: .medium))
+                .foregroundStyle(BitwardenPalette.textSecondary)
+            if isCreating {
+                Picker("", selection: organizationSelectionBinding) {
+                    Text(String(localized: "Personal")).tag(String?.none)
+                    ForEach(writableOrgs) { org in
+                        Text(org.name).tag(String?.some(org.id))
+                    }
+                }
+                .labelsHidden()
+                .pickerStyle(.menu)
+                .frame(minWidth: metrics.scaled(180))
+                .accessibilityLabel(String(localized: "Organization"))
+            } else {
+                HStack(spacing: metrics.scaled(8)) {
+                    Text(service.organizationName(for: selectedOrgID) ?? String(localized: "Personal"))
+                        .font(editorFont(size: 12, weight: .medium))
+                        .foregroundStyle(BitwardenPalette.textPrimary)
+                    Text(String(localized: "Moving existing items between organizations isn't supported yet."))
+                        .font(editorFont(size: 10.5))
+                        .foregroundStyle(BitwardenPalette.textMuted)
+                }
+            }
+        }
+    }
+
+    private var organizationSelectionBinding: Binding<String?> {
+        Binding(
+            get: { service.editorDraft?.organizationId.flatMap { $0.isEmpty ? nil : $0 } },
+            set: { newOrgID in
+                let normalized = newOrgID.flatMap { $0.isEmpty ? nil : $0 }
+                guard service.editorDraft?.organizationId != normalized else { return }
+                service.editorDraft?.organizationId = normalized
+                service.editorDraft?.collectionIds = []
+            })
+    }
+
+    private func collectionPickerSection(organizationID: String) -> some View {
+        let orgCollections = service.collections(forOrganizationID: organizationID)
+        let radius = metrics.scaled(7)
+        return VStack(alignment: .leading, spacing: metrics.spacing.xs) {
+            Text(String(localized: "Collections"))
+                .font(editorFont(size: 10.5, weight: .medium))
+                .foregroundStyle(BitwardenPalette.textSecondary)
+            if orgCollections.isEmpty {
+                Text(String(localized: "No collections available for this organization."))
+                    .font(editorFont(size: 11.5))
+                    .foregroundStyle(BitwardenPalette.textMuted)
+                    .padding(metrics.spacing.sm)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(RoundedRectangle(cornerRadius: radius).fill(BitwardenPalette.surfaceInput))
+                    .overlay(
+                        RoundedRectangle(cornerRadius: radius)
+                            .strokeBorder(BitwardenPalette.borderSubtle, lineWidth: 1))
+            } else {
+                VStack(alignment: .leading, spacing: metrics.spacing.xs) {
+                    ForEach(orgCollections) { collection in
+                        HStack(spacing: metrics.spacing.xs) {
+                            Toggle(
+                                collection.name,
+                                isOn: collectionBinding(for: collection.id)
+                            )
+                            .toggleStyle(.checkbox)
+                            .font(editorFont(size: 11.5))
+                            .disabled(collection.readOnly)
+                            Spacer(minLength: 0)
+                            if collection.readOnly {
+                                Text(String(localized: "Read-only"))
+                                    .font(editorFont(size: 10, weight: .medium))
+                                    .foregroundStyle(BitwardenPalette.textMuted)
+                            }
+                        }
+                    }
+                }
+                .padding(metrics.spacing.sm)
+                .background(RoundedRectangle(cornerRadius: radius).fill(BitwardenPalette.surfaceInput))
+                .overlay(
+                    RoundedRectangle(cornerRadius: radius)
+                        .strokeBorder(BitwardenPalette.borderSubtle, lineWidth: 1))
+            }
+        }
+    }
+
+    private func collectionBinding(for collectionID: String) -> Binding<Bool> {
+        Binding(
+            get: { service.editorDraft?.collectionIds.contains(collectionID) == true },
+            set: { isSelected in
+                guard var ids = service.editorDraft?.collectionIds else { return }
+                if isSelected {
+                    if !ids.contains(collectionID) {
+                        ids.append(collectionID)
+                    }
+                } else {
+                    ids.removeAll { $0 == collectionID }
+                }
+                service.editorDraft?.collectionIds = ids
+            })
+    }
+
+    @ViewBuilder
     private var typeSpecificFields: some View {
         let type = draftBinding.wrappedValue.type
         switch type {
@@ -138,7 +259,9 @@ struct BitwardenItemEditorView: View {
                         prompt: Text(String(localized: "Password")))
                     .padding(metrics.spacing.sm)
                     .background(RoundedRectangle(cornerRadius: metrics.scaled(7)).fill(BitwardenPalette.surfaceInput))
-                    .overlay(RoundedRectangle(cornerRadius: metrics.scaled(7)).strokeBorder(BitwardenPalette.borderSubtle, lineWidth: 1))
+                    .overlay(
+                        RoundedRectangle(cornerRadius: metrics.scaled(7))
+                            .strokeBorder(BitwardenPalette.borderSubtle, lineWidth: 1))
                 }
                 labeledField(String(localized: "Website URIs (one per line)")) {
                     TextEditor(text: draftBinding.urisText)
@@ -367,34 +490,12 @@ struct BitwardenItemEditorView: View {
     }
 
     private var generatorPopover: some View {
-        VStack(alignment: .leading, spacing: metrics.scaled(10)) {
-            HStack {
-                Text(String(localized: "Password Generator"))
-                    .font(editorFont(size: 12.5, weight: .semibold))
-                Spacer(minLength: 0)
-                Text("\(generatorConfig.length) characters")
-                    .font(editorFont(size: 11, design: .monospaced))
-                    .foregroundStyle(.secondary)
-            }
-            Slider(
-                value: Binding(
-                    get: { Double(generatorConfig.length) },
-                    set: { generatorConfig.length = Int($0) }),
-                in: 12...40,
-                step: 1)
-            .accessibilityLabel(String(localized: "Password length"))
-            Toggle(String(localized: "Uppercase (A-Z)"), isOn: $generatorConfig.includeUppercase)
-            Toggle(String(localized: "Lowercase (a-z)"), isOn: $generatorConfig.includeLowercase)
-            Toggle(String(localized: "Digits (0-9)"), isOn: $generatorConfig.includeDigits)
-            Toggle(String(localized: "Symbols (!@#$)"), isOn: $generatorConfig.includeSymbols)
-            Button(String(localized: "Generate & Use")) {
-                service.editorDraft?.password = KdbxPasswordGenerator.generate(config: generatorConfig)
+        BitwardenGeneratorPopover(
+            passwordConfig: $generatorConfig,
+            onUse: { value in
+                service.editorDraft?.password = value
                 showGenerator = false
-            }
-            .buttonStyle(.borderedProminent)
-        }
-        .padding(metrics.scaled(14))
-        .frame(minWidth: metrics.scaled(240), maxWidth: metrics.scaled(320))
+            })
     }
 
     private func strengthBadge(for password: String) -> some View {
@@ -434,6 +535,159 @@ struct BitwardenItemEditorView: View {
     }
 
     private func editorFont(
+        size: CGFloat, weight: Font.Weight = .regular, design: Font.Design = .default
+    ) -> Font {
+        let scaled = metrics.scaled(size)
+        if design == .default, let family = metrics.typography.fontFamily, !family.isEmpty {
+            return .custom(family, size: scaled).weight(weight)
+        }
+        return .system(size: scaled, weight: weight, design: design)
+    }
+}
+
+private struct BitwardenGeneratorPopover: View {
+    @Environment(\.metrics) private var metrics
+    @Binding var passwordConfig: KdbxPasswordGenerator.Config
+    let onUse: (String) -> Void
+
+    @State private var mode: BitwardenPassphraseGenerator.Mode = .password
+    @State private var passphraseConfig = BitwardenPassphraseGenerator.Config()
+    @State private var passphrasePreview: String = ""
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: metrics.scaled(10)) {
+            Picker("", selection: $mode) {
+                Text(String(localized: "Password")).tag(BitwardenPassphraseGenerator.Mode.password)
+                Text(String(localized: "Passphrase")).tag(BitwardenPassphraseGenerator.Mode.passphrase)
+            }
+            .labelsHidden()
+            .pickerStyle(.segmented)
+            .accessibilityLabel(String(localized: "Generator mode"))
+
+            switch mode {
+            case .password:
+                passwordControls
+            case .passphrase:
+                passphraseControls
+            }
+        }
+        .padding(metrics.scaled(14))
+        .frame(minWidth: metrics.scaled(270), maxWidth: metrics.scaled(340))
+        .onAppear {
+            if passphrasePreview.isEmpty {
+                regeneratePassphrase()
+            }
+        }
+        .onChange(of: passphraseConfig) { _, _ in
+            regeneratePassphrase()
+        }
+    }
+
+    private var passwordControls: some View {
+        VStack(alignment: .leading, spacing: metrics.scaled(10)) {
+            HStack {
+                Text(String(localized: "Password Generator"))
+                    .font(popoverFont(size: 12.5, weight: .semibold))
+                Spacer(minLength: 0)
+                Text("\(passwordConfig.length) characters")
+                    .font(popoverFont(size: 11, design: .monospaced))
+                    .foregroundStyle(.secondary)
+            }
+            Slider(
+                value: Binding(
+                    get: { Double(passwordConfig.length) },
+                    set: { passwordConfig.length = Int($0) }),
+                in: 12...40,
+                step: 1)
+            .accessibilityLabel(String(localized: "Password length"))
+            Toggle(String(localized: "Uppercase (A-Z)"), isOn: $passwordConfig.includeUppercase)
+            Toggle(String(localized: "Lowercase (a-z)"), isOn: $passwordConfig.includeLowercase)
+            Toggle(String(localized: "Digits (0-9)"), isOn: $passwordConfig.includeDigits)
+            Toggle(String(localized: "Symbols (!@#$)"), isOn: $passwordConfig.includeSymbols)
+            Button(String(localized: "Generate & Use")) {
+                onUse(KdbxPasswordGenerator.generate(config: passwordConfig))
+            }
+            .buttonStyle(.borderedProminent)
+        }
+    }
+
+    private var passphraseControls: some View {
+        let entropy = Int(BitwardenPassphraseGenerator.estimatedEntropyBits(for: passphraseConfig).rounded())
+        let previewRadius = metrics.scaled(6)
+        return VStack(alignment: .leading, spacing: metrics.scaled(10)) {
+            HStack {
+                Text(String(localized: "Passphrase Generator"))
+                    .font(popoverFont(size: 12.5, weight: .semibold))
+                Spacer(minLength: 0)
+                Text("\(passphraseConfig.wordCount) words")
+                    .font(popoverFont(size: 11, design: .monospaced))
+                    .foregroundStyle(.secondary)
+            }
+            Slider(
+                value: Binding(
+                    get: { Double(passphraseConfig.wordCount) },
+                    set: { passphraseConfig.wordCount = Int($0.rounded()) }),
+                in: Double(BitwardenPassphraseGenerator.minWordCount)...Double(BitwardenPassphraseGenerator.maxWordCount),
+                step: 1)
+            .accessibilityLabel(String(localized: "Word count"))
+
+            HStack {
+                Text(String(localized: "Separator"))
+                    .font(popoverFont(size: 11.5))
+                Spacer(minLength: 0)
+                Picker("", selection: $passphraseConfig.separator) {
+                    Text(String(localized: "Hyphen (-)")).tag("-")
+                    Text(String(localized: "Space")).tag(" ")
+                    Text(String(localized: "Underscore (_)")).tag("_")
+                    Text(String(localized: "Period (.)")).tag(".")
+                }
+                .labelsHidden()
+                .pickerStyle(.menu)
+                .frame(minWidth: metrics.scaled(135))
+                .accessibilityLabel(String(localized: "Word separator"))
+            }
+
+            Toggle(String(localized: "Capitalize words"), isOn: $passphraseConfig.capitalize)
+            Toggle(String(localized: "Include a number"), isOn: $passphraseConfig.includeNumber)
+
+            VStack(alignment: .leading, spacing: metrics.spacing.xxs) {
+                Text(passphrasePreview)
+                    .font(popoverFont(size: 11.5, design: .monospaced))
+                    .textSelection(.enabled)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                Text("~\(entropy) bits of entropy")
+                    .font(popoverFont(size: 10))
+                    .foregroundStyle(.secondary)
+            }
+            .padding(metrics.spacing.sm)
+            .background(RoundedRectangle(cornerRadius: previewRadius).fill(BitwardenPalette.surfaceInput))
+            .overlay(
+                RoundedRectangle(cornerRadius: previewRadius)
+                    .strokeBorder(BitwardenPalette.borderSubtle, lineWidth: 1))
+
+            HStack {
+                Button(String(localized: "Regenerate")) {
+                    regeneratePassphrase()
+                }
+                .buttonStyle(.bordered)
+                Spacer(minLength: 0)
+                Button(String(localized: "Use Passphrase")) {
+                    if passphrasePreview.isEmpty {
+                        regeneratePassphrase()
+                    }
+                    onUse(passphrasePreview)
+                }
+                .buttonStyle(.borderedProminent)
+            }
+        }
+    }
+
+    private func regeneratePassphrase() {
+        passphrasePreview = BitwardenPassphraseGenerator.generate(config: passphraseConfig)
+    }
+
+    private func popoverFont(
         size: CGFloat, weight: Font.Weight = .regular, design: Font.Design = .default
     ) -> Font {
         let scaled = metrics.scaled(size)

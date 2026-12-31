@@ -283,6 +283,27 @@ struct BitwardenCollection: Identifiable, Hashable, Sendable, Codable {
     let id: String
     let organizationId: String
     var name: String
+    var readOnly: Bool = false
+
+    init(id: String, organizationId: String, name: String, readOnly: Bool = false) {
+        self.id = id
+        self.organizationId = organizationId
+        self.name = name
+        self.readOnly = readOnly
+    }
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        id = try container.decode(String.self, forKey: .id)
+        organizationId = try container.decode(String.self, forKey: .organizationId)
+        name = try container.decode(String.self, forKey: .name)
+        readOnly = try container.decodeIfPresent(Bool.self, forKey: .readOnly) ?? false
+    }
+}
+
+struct BitwardenOrganization: Identifiable, Hashable, Sendable {
+    let id: String
+    let name: String
 }
 
 /// Decrypted Bitwarden vault item (Login, Secure Note, Card, or Identity).
@@ -482,7 +503,7 @@ enum BitwardenError: LocalizedError, Equatable {
     case notConfigured
     case invalidServerURL
     case missingCredentials
-    case invalidMasterPassword
+    case invalidVaultPassword
     case preloginNotFound
     case invalidPrelogin
     case sessionExpired
@@ -503,7 +524,7 @@ enum BitwardenError: LocalizedError, Equatable {
             return String(localized: "Couldn't find Bitwarden sign-in on that server. Double-check the server address.")
         case .invalidPrelogin:
             return String(localized: "That server didn't respond like a Bitwarden or Vaultwarden server.")
-        case .invalidMasterPassword:
+        case .invalidVaultPassword:
             return String(localized: "Incorrect email or master password.")
         case .sessionExpired:
             return String(localized: "Bitwarden session expired. Sign in again to sync.")

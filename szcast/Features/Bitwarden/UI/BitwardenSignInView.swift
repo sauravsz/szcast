@@ -351,7 +351,7 @@ struct BitwardenSignInView: View {
 
                     if service.hasCachedOfflineVault {
                         secondaryButton(title: String(localized: "Unlock Offline")) {
-                            Task { _ = await service.unlockFromOfflineCache(masterPassword: passwordInput) }
+                            Task { _ = await service.unlockFromOfflineCache(vaultPassword: passwordInput) }
                         }
                         .disabled(service.isLoading || passwordInput.isEmpty)
                     }
@@ -463,7 +463,7 @@ struct BitwardenSignInView: View {
 
                     if service.hasCachedOfflineVault {
                         secondaryButton(title: String(localized: "Unlock Offline")) {
-                            Task { _ = await service.unlockFromOfflineCache(masterPassword: passwordInput) }
+                            Task { _ = await service.unlockFromOfflineCache(vaultPassword: passwordInput) }
                         }
                         .disabled(service.isLoading || passwordInput.isEmpty)
                     }
@@ -660,7 +660,7 @@ struct BitwardenSignInView: View {
         guard canSubmitStepOne else { return }
         Task {
             let ok = await service.unlock(
-                masterPassword: passwordInput,
+                vaultPassword: passwordInput,
                 apiClientID: service.authMethod == .apiKey ? apiClientIDInput : nil,
                 apiClientSecret: service.authMethod == .apiKey ? apiClientSecretInput : nil,
                 rememberTwoFactor: rememberTwoFactor)
@@ -676,7 +676,7 @@ struct BitwardenSignInView: View {
         let cleaned = service.selectedTwoFactorProvider.sanitizeCode(twoFactorCodeInput)
         Task {
             let ok = await service.unlock(
-                masterPassword: passwordInput,
+                vaultPassword: passwordInput,
                 twoFactorCode: cleaned,
                 twoFactorProvider: service.selectedTwoFactorProvider,
                 rememberTwoFactor: rememberTwoFactor)
