@@ -72,6 +72,8 @@ jobs:
         run: command -v swiftlint >/dev/null || brew install swiftlint
       - name: Run lint script
         run: ./Scripts/lint.sh
+      - name: Run quality budgets
+        run: ./Scripts/check-quality-budgets.sh
       - name: Run core non-redacted Swift test harnesses
         run: |
           for test in \
@@ -87,6 +89,9 @@ jobs:
             dictation-worker-test \
             dictation-inference-test \
             dictation-vad-diarization-test \
+            dictation-test \
+            browser-link-test \
+            command-workflow-test \
             calc-test \
             url-sanitizer-test \
             scopes-test \
