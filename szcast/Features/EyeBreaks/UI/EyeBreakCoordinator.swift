@@ -1,9 +1,11 @@
 import AppKit
 import Observation
+import OSLog
 
 @MainActor
 @Observable
 final class EyeBreakCoordinator {
+    private static let logger = Logger(subsystem: "com.sauravsz.szcast", category: "EyeBreaks")
     private let settings: AppSettings
     private let focus: FocusTimerCoordinator
     private let meetingInProgress: () -> Bool
@@ -13,9 +15,11 @@ final class EyeBreakCoordinator {
     private let overlay = EyeBreakOverlayController()
     private(set) var schedule: EyeBreakSchedule
     @ObservationIgnored private var ticker: Task<Void, Never>?
+    @ObservationIgnored private var activityToken: NSObjectProtocol?
     @ObservationIgnored private var observers: [NotificationToken] = []
     @ObservationIgnored private var lastSaved: EyeBreakDay?
     @ObservationIgnored private var suspended = Set<Suspension>()
+    @ObservationIgnored private var sleepStartedAt: TimeInterval?
     @ObservationIgnored private var running = false
 
     private enum Suspension: Hashable { case session, screen, system }
@@ -51,14 +55,22 @@ final class EyeBreakCoordinator {
     func stop() {
         running = false
         observers.removeAll()
-        suspend()
+        suspend(resetSchedule: true)
     }
 
     func takeBreak() {
-        guard running, suspended.isEmpty, schedule.rest == nil else { return }
+        guard running, schedule.rest == nil else { return }
+        if !suspended.isEmpty {
+            Self.logger.warning("Clearing stale suspension state on manual break request")
+            suspended.removeAll()
+            sleepStartedAt = nil
+        }
         updateDay()
         schedule.startRest(now: ProcessInfo.processInfo.systemUptime)
-        present()
+        guard present() else {
+            schedule.dismiss(emergency: true)
+            return
+        }
         reconcileTimer()
     }
 
@@ -95,12 +107,28 @@ final class EyeBreakCoordinator {
                 MainActor.assumeIsolated {
                     guard let self else { return }
                     if event == off {
+                        if self.suspended.isEmpty {
+                            self.sleepStartedAt = ProcessInfo.processInfo.systemUptime
+                        }
                         self.suspended.insert(reason)
-                        self.suspend()
+                        self.suspend(resetSchedule: false)
                     } else {
                         self.suspended.remove(reason)
-                        self.updateDay()
-                        self.reconcileTimer()
+                        if event == NSWorkspace.didWakeNotification {
+                            self.suspended.remove(.screen)
+                        }
+                        if self.suspended.isEmpty {
+                            if let started = self.sleepStartedAt,
+                               ProcessInfo.processInfo.systemUptime - started >= EyeBreakSchedule.naturalBreakIdleThreshold
+                            {
+                                self.schedule.reset()
+                            } else {
+                                self.schedule.resumeFromSuspension()
+                            }
+                            self.sleepStartedAt = nil
+                            self.updateDay()
+                            self.reconcileTimer()
+                        }
                     }
                 }
             }
@@ -108,12 +136,31 @@ final class EyeBreakCoordinator {
         }
     }
 
-    private func suspend() {
+    private func suspend(resetSchedule: Bool) {
         ticker?.cancel()
         ticker = nil
-        schedule.reset()
+        endActivity()
+        if resetSchedule {
+            schedule.reset()
+        } else {
+            schedule.resumeFromSuspension()
+        }
         overlay.hide()
         saveDay()
+    }
+
+    private func beginActivity() {
+        guard activityToken == nil else { return }
+        activityToken = ProcessInfo.processInfo.beginActivity(
+            options: [.userInitiatedAllowingIdleSystemSleep],
+            reason: "Eye break interval timer"
+        )
+    }
+
+    private func endActivity() {
+        guard let token = activityToken else { return }
+        ProcessInfo.processInfo.endActivity(token)
+        activityToken = nil
     }
 
     private func reconcileTimer() {
@@ -121,10 +168,12 @@ final class EyeBreakCoordinator {
               schedule.rest != nil || (settings.eyeBreaksEnabled && !schedule.paused) else {
             ticker?.cancel()
             ticker = nil
+            endActivity()
             saveDay()
             return
         }
         guard ticker == nil else { return }
+        beginActivity()
         ticker = Task { [weak self] in
             while !Task.isCancelled {
                 do {
@@ -145,10 +194,7 @@ final class EyeBreakCoordinator {
         busy = settings.eyeBreakSmartPause && busy
         updateDay()
         let previous = schedule.rest
-        let inputs: [CGEventType] = [.keyDown, .mouseMoved, .leftMouseDown, .rightMouseDown,
-                                     .scrollWheel, .leftMouseDragged, .flagsChanged]
-        let idle = inputs.map { CGEventSource.secondsSinceLastEventType(.combinedSessionState, eventType: $0) }
-            .min() ?? 0
+        let idle = CGEventSource.secondsSinceLastEventType(.combinedSessionState, eventType: .null)
         let reminder = schedule.tick(
             now: ProcessInfo.processInfo.systemUptime, idle: idle,
             focusBreak: focus.status == .running && focus.mode != .work, busy: busy)
@@ -157,7 +203,10 @@ final class EyeBreakCoordinator {
             saveDay()
             reconcileTimer()
         } else if previous == nil && schedule.rest != nil {
-            present()
+            if !present() {
+                schedule.dismiss(emergency: true)
+                reconcileTimer()
+            }
         }
         switch reminder {
         case .blink: notify(String(localized: "Blink slowly a few times."))
@@ -168,10 +217,11 @@ final class EyeBreakCoordinator {
         if schedule.today.activeSeconds - (lastSaved?.activeSeconds ?? 0) >= 60 { saveDay() }
     }
 
-    private func present() {
-        guard let rest = schedule.rest else { return }
+    @discardableResult
+    private func present() -> Bool {
+        guard let rest = schedule.rest else { return false }
         let snoozeAllowed = settings.eyeBreaksEnabled && !schedule.paused
-        overlay.show(rest: rest, snoozeAllowed: snoozeAllowed) { [weak self] action in
+        return overlay.show(rest: rest, snoozeAllowed: snoozeAllowed) { [weak self] action in
             guard let self else { return }
             self.updateDay()
             self.schedule.dismiss(snooze: action == .snooze, emergency: action == .emergency)

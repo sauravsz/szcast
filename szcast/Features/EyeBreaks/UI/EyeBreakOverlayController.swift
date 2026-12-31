@@ -10,9 +10,16 @@ final class EyeBreakOverlayController {
     private var backdrops: [NSVisualEffectView] = []
     private var screenObserver: NotificationToken?
     private var displayOptionsObserver: NotificationToken?
+    private weak var previousApp: NSRunningApplication?
 
-    func show(rest: EyeBreakSchedule.Rest, snoozeAllowed: Bool, finish: @escaping Finish) {
+    @discardableResult
+    func show(rest: EyeBreakSchedule.Rest, snoozeAllowed: Bool, finish: @escaping Finish) -> Bool {
+        guard !NSScreen.screens.isEmpty else { return false }
         hide()
+        let front = NSWorkspace.shared.frontmostApplication
+        if front != NSRunningApplication.current {
+            previousApp = front
+        }
         let center = NotificationCenter.default
         let observer = center.addObserver(
             forName: NSApplication.didChangeScreenParametersNotification, object: nil, queue: .main
@@ -28,12 +35,21 @@ final class EyeBreakOverlayController {
         displayOptionsObserver = NotificationToken(
             displayObserver, center: NSWorkspace.shared.notificationCenter)
         rebuild(rest: rest, snoozeAllowed: snoozeAllowed, finish: finish)
+        return !panels.isEmpty
     }
 
     func hide() {
         screenObserver = nil
         displayOptionsObserver = nil
-        for panel in panels { panel.orderOut(nil) }
+        closePanels()
+        if let app = previousApp, !app.isTerminated {
+            app.activate(options: [])
+        }
+        previousApp = nil
+    }
+
+    private func closePanels() {
+        for panel in panels { panel.close() }
         panels.removeAll()
         backdrops.removeAll()
     }
@@ -44,9 +60,8 @@ final class EyeBreakOverlayController {
     }
 
     private func rebuild(rest: EyeBreakSchedule.Rest, snoozeAllowed: Bool, finish: @escaping Finish) {
-        for panel in panels { panel.orderOut(nil) }
-        panels.removeAll()
-        backdrops.removeAll()
+        closePanels()
+        guard !NSScreen.screens.isEmpty else { return }
         let pointer = NSEvent.mouseLocation
         for screen in NSScreen.screens {
             let panel = EyeBreakPanel(
@@ -84,7 +99,10 @@ final class EyeBreakOverlayController {
             panels.append(panel)
             backdrops.append(backdrop)
         }
-        (panels.first { $0.frame.contains(pointer) } ?? panels.first)?.makeKey()
+        if let target = panels.first(where: { $0.frame.contains(pointer) }) ?? panels.first {
+            NSApp.activate(ignoringOtherApps: true)
+            target.makeKeyAndOrderFront(nil)
+        }
     }
 }
 

@@ -7,8 +7,7 @@ enum EyeBreakActivity {
         if CallDetectionMonitor.currentExternalCall() != nil { return true }
         let front = NSWorkspace.shared.frontmostApplication
         switch front?.bundleIdentifier {
-        case "us.zoom.xos", "com.microsoft.teams2", "com.cisco.webexmeetingsapp",
-             "com.apple.FaceTime", "com.apple.ScreenSharing", "com.teamviewer.TeamViewer",
+        case "com.apple.ScreenSharing", "com.teamviewer.TeamViewer",
              "com.obsproject.obs-studio", "com.anydesk.Anydesk":
             return true
         default: break
@@ -28,8 +27,12 @@ enum EyeBreakActivity {
                 [.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]]
         else { return false }
         for window in windows {
+            let isOnscreen = window[kCGWindowIsOnscreen as String] as? Bool ?? true
+            let alpha = window[kCGWindowAlpha as String] as? Double ?? 1.0
             guard window[kCGWindowOwnerPID as String] as? Int32 == pid,
                   window[kCGWindowLayer as String] as? Int == 0,
+                  isOnscreen,
+                  alpha > 0.01,
                   let bounds = window[kCGWindowBounds as String] as? [String: Any],
                   let frame = CGRect(dictionaryRepresentation: bounds as CFDictionary) else { continue }
             if displays.contains(where: { frame.contains($0.insetBy(dx: 1, dy: 1)) }) { return true }

@@ -16,6 +16,9 @@ struct EyeBreakDay: Codable, Equatable, Sendable {
 }
 
 struct EyeBreakSchedule: Sendable {
+    /// Only reset the break countdown after a genuine 5-minute break away from input.
+    static let naturalBreakIdleThreshold: TimeInterval = 300
+
     enum Reminder: Sendable { case blink, posture, upcoming }
 
     struct Rest: Sendable {
@@ -75,6 +78,10 @@ struct EyeBreakSchedule: Sendable {
         lastTick = nil
     }
 
+    mutating func resumeFromSuspension() {
+        lastTick = nil
+    }
+
     private mutating func restart(after seconds: Int) {
         rest = nil
         remaining = seconds
@@ -89,7 +96,7 @@ struct EyeBreakSchedule: Sendable {
     }
 
     var needsActivityCheck: Bool {
-        if let rest { return !rest.manual }
+        if let rest { return !rest.manual && !rest.strict }
         guard !paused else { return false }
         return remaining <= 15
             || (plan.blinkInterval > 0 && blinkAge + 5 >= plan.blinkInterval)
@@ -99,8 +106,15 @@ struct EyeBreakSchedule: Sendable {
     mutating func tick(now: TimeInterval, idle: TimeInterval, focusBreak: Bool,
                        busy: Bool) -> Reminder? {
         let gap = now - (lastTick ?? now)
-        if gap < 0 || gap > 5 {
-            reset()
+        if gap < 0 {
+            lastTick = now
+            return nil
+        }
+        if gap > 5 {
+            if let rest, now >= rest.deadline {
+                today.completed += 1
+                restart(after: plan.interval)
+            }
             lastTick = now
             return nil
         }
@@ -110,7 +124,7 @@ struct EyeBreakSchedule: Sendable {
             if now >= rest.deadline {
                 today.completed += 1
                 restart(after: plan.interval)
-            } else if !rest.manual && (focusBreak || busy) {
+            } else if !rest.manual && !rest.strict && (focusBreak || busy) {
                 self.rest = nil
                 remaining = 0
                 deferred = true
@@ -118,7 +132,7 @@ struct EyeBreakSchedule: Sendable {
             return nil
         }
         guard !paused else { return nil }
-        if focusBreak || idle >= Double(plan.duration) {
+        if focusBreak || idle >= Self.naturalBreakIdleThreshold {
             restart(after: plan.interval)
             return nil
         }
@@ -144,12 +158,15 @@ struct EyeBreakSchedule: Sendable {
                 return .upcoming
             }
         } else if plan.postureInterval > 0 && postureAge >= plan.postureInterval {
-            postureAge = 0
-            blinkAge = 0
-            if !busy { return .posture }
+            if !busy {
+                postureAge = 0
+                return .posture
+            }
         } else if plan.blinkInterval > 0 && blinkAge >= plan.blinkInterval {
-            blinkAge = 0
-            if !busy { return .blink }
+            if !busy {
+                blinkAge = 0
+                return .blink
+            }
         }
         return nil
     }
