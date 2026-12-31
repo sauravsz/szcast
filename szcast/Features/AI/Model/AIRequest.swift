@@ -105,11 +105,18 @@ struct AIRequest: Equatable, Sendable {
     let webSearch: Bool
     /// Empty for every route that cannot call one, so a transport need not ask whether it may.
     let tools: [AITool]
+    /// Opt-in overrides for low-latency single-turn helpers (e.g. dictation cleanup); nil/false keep chat bodies unchanged.
+    let temperature: Double?
+    let timeoutInterval: TimeInterval?
+    let explicitMaxOutputTokens: Int?
+    let prefersLowLatencyReasoning: Bool
 
     init(
         instructions: String? = nil, messages: [AIMessage],
         maxOutputTokens: Int = defaultMaxOutputTokens,
-        webSearch: Bool = false, tools: [AITool] = [], conversationID: UUID? = nil
+        webSearch: Bool = false, tools: [AITool] = [], conversationID: UUID? = nil,
+        temperature: Double? = nil, timeoutInterval: TimeInterval? = nil,
+        explicitMaxOutputTokens: Int? = nil, prefersLowLatencyReasoning: Bool = false
     ) {
         self.conversationID = conversationID
         self.instructions = instructions
@@ -117,13 +124,20 @@ struct AIRequest: Equatable, Sendable {
         self.maxOutputTokens = maxOutputTokens
         self.webSearch = webSearch
         self.tools = tools
+        self.temperature = temperature
+        self.timeoutInterval = timeoutInterval
+        self.explicitMaxOutputTokens = explicitMaxOutputTokens
+        self.prefersLowLatencyReasoning = prefersLowLatencyReasoning
     }
 
     /// The same turn carried forward, armed with what the loop wrapping it may call.
     func continuing(with messages: [AIMessage], tools: [AITool]) -> AIRequest {
         AIRequest(
             instructions: instructions, messages: messages, maxOutputTokens: maxOutputTokens,
-            webSearch: webSearch, tools: tools, conversationID: conversationID)
+            webSearch: webSearch, tools: tools, conversationID: conversationID,
+            temperature: temperature, timeoutInterval: timeoutInterval,
+            explicitMaxOutputTokens: explicitMaxOutputTokens,
+            prefersLowLatencyReasoning: prefersLowLatencyReasoning)
     }
 }
 

@@ -75,12 +75,24 @@ enum AIRequestBody {
         if input.webSearch, configuration.provider == .openRouter {
             body["plugins"] = [["id": "web"]]
         }
+        if let temperature = input.temperature {
+            body["temperature"] = temperature
+        }
+        if let maxTokens = input.explicitMaxOutputTokens {
+            body["max_tokens"] = maxTokens
+        }
         if let effort = configuration.requestedEffort {
             if configuration.provider == .openRouter {
                 body["reasoning"] = ["effort": effort]
             } else if !configuration.disablesThinking {
                 body["reasoning_effort"] = effort
             }
+        } else if input.prefersLowLatencyReasoning,
+            configuration.isGroqEndpoint,
+            !configuration.disablesThinking,
+            let effort = AIConnection.groqCleanupReasoningEffort(for: configuration.model)
+        {
+            body["reasoning_effort"] = effort
         }
         if configuration.disablesThinking, !configuration.isGroqEndpoint {
             body["thinking"] = ["type": "disabled"]

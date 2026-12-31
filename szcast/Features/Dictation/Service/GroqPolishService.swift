@@ -38,7 +38,7 @@ actor GroqPolishService {
         }
     }
 
-    /// Clean, normalize, and format speech transcript via Groq (`openai/gpt-oss-120b`, non-streaming, 20s timeout).
+    /// Clean, normalize, and format speech transcript via Groq (`openai/gpt-oss-120b`, non-streaming, 15s timeout).
     /// Benchmark matched p50/p95 against `openai/gpt-oss-20b` or streaming before claiming latency figures.
     func polish(
         _ transcript: String,
@@ -112,9 +112,7 @@ actor GroqPolishService {
     }
 
     static func reasoningEffort(for model: String) -> String? {
-        if model.hasPrefix("openai/gpt-oss") { return "low" }
-        if model.hasPrefix("qwen/qwen3") { return "none" }
-        return nil
+        AIConnection.groqCleanupReasoningEffort(for: model)
     }
 
     private func sendChatCompletion(
@@ -170,7 +168,7 @@ actor GroqPolishService {
         request.httpMethod = "POST"
         request.setValue("Bearer \(key)", forHTTPHeaderField: "Authorization")
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        request.timeoutInterval = 20.0
+        request.timeoutInterval = 15.0
         request.httpBody = try JSONEncoder().encode(body)
 
         let (data, response) = try await transport(request)

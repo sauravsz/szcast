@@ -1,10 +1,13 @@
 import Foundation
+import OSLog
 #if canImport(FoundationModels)
 import FoundationModels
 #endif
 
 /// Sectioned LLM cleanup, multi-chunk meeting summarization, and transcript Q&A.
 enum TranscriptAIService {
+    private static let logger = Logger(subsystem: "com.sauravsz.szcast", category: "DictationPolish")
+
     struct StructuredNotes: Sendable {
         var title: String
         var summary: String
@@ -162,6 +165,22 @@ enum TranscriptAIService {
             return PolishResult(text: chunk, metrics: metrics)
         }
 
+        let started = ContinuousClock.now
+        func logOutcome(winner: String, reason: String) {
+            let elapsed = started.duration(to: ContinuousClock.now)
+            let elapsedMs = Int(
+                (Double(elapsed.components.seconds) * 1_000.0
+                    + Double(elapsed.components.attoseconds) / 1e15).rounded()
+            )
+            let initial = provider.rawValue
+            Self.logger.info(
+                """
+                polish initial=\(initial, privacy: .public) winner=\(winner, privacy: .public) \
+                elapsedMs=\(elapsedMs) reason=\(reason, privacy: .public)
+                """
+            )
+        }
+
         func accepted(_ candidate: String?) -> String? {
             guard let candidate else { return nil }
             let safe = Self.isSafePolishEdit(
@@ -194,28 +213,41 @@ enum TranscriptAIService {
         switch provider {
         case .localS1:
             if let hit = await runLocalS1() {
+                logOutcome(winner: DictationPolishProvider.localS1.rawValue, reason: "none")
                 return PolishResult(text: hit, metrics: metrics)
             }
             // Fall straight back to rules-cleaned text; never cascade into a 10s Apple AI pass (D-P1-01).
+            logOutcome(winner: "rulesFallback", reason: metrics.rejected ? "rejected" : "nil")
             return PolishResult(text: chunk, metrics: metrics)
         case .aiDefault:
+            var reason = "nil"
             if let aiCleanup {
                 let aiTerms = await resolvedTerms(for: .aiDefault)
                 let sys = s1Settings.effectiveSystemPrompt(for: chunk, isS1Mini: false)
                 let prompt = DictationS1Settings.wrappedTranscriptMessage(transcript: chunk, vocabularyTerms: aiTerms)
-                if let rawOut = try? await aiCleanup(sys, prompt),
-                   let hit = accepted(DictationS1Polisher.cleanOutput(rawOut))
-                {
-                    return PolishResult(text: hit, metrics: metrics)
+                do {
+                    let rawOut = try await aiCleanup(sys, prompt)
+                    if let hit = accepted(DictationS1Polisher.cleanOutput(rawOut)) {
+                        logOutcome(winner: DictationPolishProvider.aiDefault.rawValue, reason: "none")
+                        return PolishResult(text: hit, metrics: metrics)
+                    }
+                    reason = metrics.rejected ? "rejected" : "nil"
+                } catch {
+                    reason = "error"
                 }
             }
             if let hit = await runLocalS1() {
+                logOutcome(winner: DictationPolishProvider.localS1.rawValue, reason: reason)
                 return PolishResult(text: hit, metrics: metrics)
             }
             let appleTerms = await resolvedTerms(for: .appleIntelligence)
-            if let apple = accepted(await polishWithAppleIntelligence(chunk, settings: s1Settings, vocabularyTerms: appleTerms)) {
+            if let apple = accepted(
+                await polishWithAppleIntelligence(chunk, settings: s1Settings, vocabularyTerms: appleTerms)
+            ) {
+                logOutcome(winner: DictationPolishProvider.appleIntelligence.rawValue, reason: reason)
                 return PolishResult(text: apple, metrics: metrics)
             }
+            logOutcome(winner: "rulesFallback", reason: reason)
             return PolishResult(text: chunk, metrics: metrics)
         case .ollama:
             let ollamaTerms = await resolvedTerms(for: .ollama)
@@ -232,24 +264,37 @@ enum TranscriptAIService {
                     transport: ollamaTransport
                 )
             ) {
+                logOutcome(winner: DictationPolishProvider.ollama.rawValue, reason: "none")
                 return PolishResult(text: hit, metrics: metrics)
             }
+            let reason = metrics.rejected ? "rejected" : "nil"
             if let hit = await runLocalS1() {
+                logOutcome(winner: DictationPolishProvider.localS1.rawValue, reason: reason)
                 return PolishResult(text: hit, metrics: metrics)
             }
             let appleTerms = await resolvedTerms(for: .appleIntelligence)
-            if let apple = accepted(await polishWithAppleIntelligence(chunk, settings: s1Settings, vocabularyTerms: appleTerms)) {
+            if let apple = accepted(
+                await polishWithAppleIntelligence(chunk, settings: s1Settings, vocabularyTerms: appleTerms)
+            ) {
+                logOutcome(winner: DictationPolishProvider.appleIntelligence.rawValue, reason: reason)
                 return PolishResult(text: apple, metrics: metrics)
             }
+            logOutcome(winner: "rulesFallback", reason: reason)
             return PolishResult(text: chunk, metrics: metrics)
         case .appleIntelligence:
             let appleTerms = await resolvedTerms(for: .appleIntelligence)
-            if let hit = accepted(await polishWithAppleIntelligence(chunk, settings: s1Settings, vocabularyTerms: appleTerms)) {
+            if let hit = accepted(
+                await polishWithAppleIntelligence(chunk, settings: s1Settings, vocabularyTerms: appleTerms)
+            ) {
+                logOutcome(winner: DictationPolishProvider.appleIntelligence.rawValue, reason: "none")
                 return PolishResult(text: hit, metrics: metrics)
             }
+            let reason = metrics.rejected ? "rejected" : "nil"
             if let hit = await runLocalS1() {
+                logOutcome(winner: DictationPolishProvider.localS1.rawValue, reason: reason)
                 return PolishResult(text: hit, metrics: metrics)
             }
+            logOutcome(winner: "rulesFallback", reason: reason)
             return PolishResult(text: chunk, metrics: metrics)
         case .groq:
             let groqTerms = await resolvedTerms(for: .groq)
@@ -260,23 +305,36 @@ enum TranscriptAIService {
             } else {
                 nil
             }
-            if let rawGroq = try? await groq.polish(
-                chunk,
-                apiKey: groqAPIKey,
-                settings: s1Settings,
-                vocabularyTerms: groqTerms,
-                model: groqModel,
-                canShareVocabulary: groqShareCheck
-            ), let hit = accepted(rawGroq) {
-                return PolishResult(text: hit, metrics: metrics)
+            var reason = "nil"
+            do {
+                let rawGroq = try await groq.polish(
+                    chunk,
+                    apiKey: groqAPIKey,
+                    settings: s1Settings,
+                    vocabularyTerms: groqTerms,
+                    model: groqModel,
+                    canShareVocabulary: groqShareCheck
+                )
+                if let hit = accepted(rawGroq) {
+                    logOutcome(winner: DictationPolishProvider.groq.rawValue, reason: "none")
+                    return PolishResult(text: hit, metrics: metrics)
+                }
+                reason = metrics.rejected ? "rejected" : "nil"
+            } catch {
+                reason = "error"
             }
             if let hit = await runLocalS1() {
+                logOutcome(winner: DictationPolishProvider.localS1.rawValue, reason: reason)
                 return PolishResult(text: hit, metrics: metrics)
             }
             let appleTerms = await resolvedTerms(for: .appleIntelligence)
-            if let apple = accepted(await polishWithAppleIntelligence(chunk, settings: s1Settings, vocabularyTerms: appleTerms)) {
+            if let apple = accepted(
+                await polishWithAppleIntelligence(chunk, settings: s1Settings, vocabularyTerms: appleTerms)
+            ) {
+                logOutcome(winner: DictationPolishProvider.appleIntelligence.rawValue, reason: reason)
                 return PolishResult(text: apple, metrics: metrics)
             }
+            logOutcome(winner: "rulesFallback", reason: reason)
             return PolishResult(text: chunk, metrics: metrics)
         }
     }

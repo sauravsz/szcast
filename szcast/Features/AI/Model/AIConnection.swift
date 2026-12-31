@@ -110,6 +110,14 @@ struct AIConnection: Codable, Equatable, Identifiable, Sendable {
         url?.host()?.lowercased() == "api.groq.com"
     }
 
+    /// Low-latency reasoning effort for single-turn cleanup/polish requests on Groq.
+    static func groqCleanupReasoningEffort(for model: String) -> String? {
+        let lower = model.lowercased()
+        if lower.hasPrefix("openai/gpt-oss") { return "low" }
+        if lower.hasPrefix("qwen/qwen3") { return "none" }
+        return nil
+    }
+
     var isGroqEndpoint: Bool {
         provider == .groq || Self.isGroqURL(URL(string: baseURL))
     }

@@ -164,10 +164,17 @@ final class AppCore {
         guard let selection else {
             throw AIProviderError.unavailable(String(localized: "No default text model configured."))
         }
+        let wordCount = userPrompt.split(whereSeparator: \.isWhitespace).count
+        let maxTokens = max(1_024, min(4_096, wordCount * 4 + 512))
         return try await runSingleTurnTextCompletion(
             selection: selection,
             systemPrompt: systemPrompt,
-            userPrompt: userPrompt
+            userPrompt: userPrompt,
+            maxOutputTokens: maxTokens,
+            temperature: 0,
+            timeoutInterval: 15,
+            explicitMaxOutputTokens: maxTokens,
+            prefersLowLatencyReasoning: true
         )
     }
 
@@ -175,7 +182,11 @@ final class AppCore {
         selection: AIModelSelection,
         systemPrompt: String,
         userPrompt: String,
-        maxOutputTokens: Int = AIRequest.defaultMaxOutputTokens
+        maxOutputTokens: Int = AIRequest.defaultMaxOutputTokens,
+        temperature: Double? = nil,
+        timeoutInterval: TimeInterval? = nil,
+        explicitMaxOutputTokens: Int? = nil,
+        prefersLowLatencyReasoning: Bool = false
     ) async throws -> String {
         let provider = try AIProviderFactory.make(
             selection: selection,
@@ -188,7 +199,11 @@ final class AppCore {
             from: provider,
             systemPrompt: systemPrompt,
             userPrompt: userPrompt,
-            maxOutputTokens: maxOutputTokens
+            maxOutputTokens: maxOutputTokens,
+            temperature: temperature,
+            timeoutInterval: timeoutInterval,
+            explicitMaxOutputTokens: explicitMaxOutputTokens,
+            prefersLowLatencyReasoning: prefersLowLatencyReasoning
         )
     }
 
@@ -196,12 +211,20 @@ final class AppCore {
         from provider: any AIProvider,
         systemPrompt: String,
         userPrompt: String,
-        maxOutputTokens: Int
+        maxOutputTokens: Int,
+        temperature: Double? = nil,
+        timeoutInterval: TimeInterval? = nil,
+        explicitMaxOutputTokens: Int? = nil,
+        prefersLowLatencyReasoning: Bool = false
     ) async throws -> String {
         let req = AIRequest(
             instructions: systemPrompt,
             messages: [AIMessage(role: .user, text: userPrompt)],
-            maxOutputTokens: maxOutputTokens
+            maxOutputTokens: maxOutputTokens,
+            temperature: temperature,
+            timeoutInterval: timeoutInterval,
+            explicitMaxOutputTokens: explicitMaxOutputTokens,
+            prefersLowLatencyReasoning: prefersLowLatencyReasoning
         )
         var text = ""
         for try await event in provider.stream(req) {

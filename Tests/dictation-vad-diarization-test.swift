@@ -278,6 +278,43 @@ struct DictationVADDiarizationTest {
             fatalError("Structured note parse failed: \(parsed)")
         }
 
+        // 5. Validate GroqPolishService delegates reasoningEffort to AIConnection and uses 15s timeout.
+        for model in ["qwen/qwen3.8-27b", "openai/gpt-oss-120b", "llama-3.3-70b-versatile"] {
+            guard GroqPolishService.reasoningEffort(for: model) == AIConnection.groqCleanupReasoningEffort(for: model) else {
+                fatalError("GroqPolishService.reasoningEffort drifted from AIConnection for \(model)")
+            }
+        }
+        let capturedTimeout = Mutex<TimeInterval?>(nil)
+        let capturedEffort = Mutex<String?>(nil)
+        let groqMock = GroqPolishService(transport: { req in
+            capturedTimeout.withLock { $0 = req.timeoutInterval }
+            if let body = req.httpBody,
+               let json = try? JSONSerialization.jsonObject(with: body) as? [String: Any] {
+                capturedEffort.withLock { $0 = json["reasoning_effort"] as? String }
+            }
+            let reply = try JSONSerialization.data(withJSONObject: [
+                "choices": [["message": ["content": "Hello world."]]]
+            ])
+            guard let url = req.url,
+                  let resp = HTTPURLResponse(url: url, statusCode: 200, httpVersion: nil, headerFields: nil)
+            else {
+                throw URLError(.badURL)
+            }
+            return (reply, resp)
+        })
+        let polished = try? await groqMock.polish(
+            "hello world",
+            apiKey: "test-key",
+            settings: .default,
+            model: "qwen/qwen3.8-27b"
+        )
+        guard polished == "Hello world.",
+              capturedTimeout.withLock({ $0 }) == 15.0,
+              capturedEffort.withLock({ $0 }) == "none"
+        else {
+            fatalError("GroqPolishService timeout or reasoning_effort mismatch")
+        }
+
         print("VAD, Diarization Clustering & Sectioned Notes tests passed")
     }
 }

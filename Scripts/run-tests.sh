@@ -869,6 +869,8 @@ run dictation-field-test   Szcast/Features/Dictation/Model/DictationModel.swift 
                            Szcast/Features/Dictation/Service/GroqAudioService.swift \
                            Szcast/Features/Dictation/Service/DeepgramAudioService.swift \
                            Szcast/Features/Dictation/Service/GroqPolishService.swift \
+                           Szcast/Features/AI/Model/AIConnection.swift \
+                           Szcast/Features/AI/Model/AppleIntelligence.swift \
                            Szcast/Platform/KeychainSecretStore.swift \
                            Szcast/DesignSystem/ChatTypography.swift \
                            Szcast/Features/AI/UI/ChatComposerTextView.swift \
@@ -957,6 +959,8 @@ run dictation-vad-diarization-test \
                            Szcast/Features/Dictation/Service/DictationServerIdentity.swift \
                            Szcast/Features/Dictation/Model/OffMainModelTeardown.swift \
                            Szcast/Features/Dictation/Service/GroqPolishService.swift \
+                           Szcast/Features/AI/Model/AIConnection.swift \
+                           Szcast/Features/AI/Model/AppleIntelligence.swift \
                            Szcast/Platform/AppPaths.swift \
                            Szcast/Platform/Compression/Zlib.swift
 run media-ingest-test      Szcast/Features/Dictation/Model/TimedTranscript.swift \

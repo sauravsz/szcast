@@ -923,6 +923,114 @@ struct AIProviderTests {
         expect(
             qwenNone["reasoning_effort"] as? String == "none" && qwenNone["thinking"] == nil,
             "qwen3 on Groq keeps reasoning_effort none cleanly without thinking")
+
+        expect(
+            AIConnection.groqCleanupReasoningEffort(for: "qwen/qwen3.8-27b") == "none"
+                && AIConnection.groqCleanupReasoningEffort(for: "Qwen/Qwen3-32B") == "none"
+                && AIConnection.groqCleanupReasoningEffort(for: "openai/gpt-oss-120b") == "low"
+                && AIConnection.groqCleanupReasoningEffort(for: "OPENAI/GPT-OSS-20B") == "low"
+                && AIConnection.groqCleanupReasoningEffort(for: "llama-3.3-70b-versatile") == nil,
+            "shared Groq cleanup reasoning helper maps qwen3 to none, gpt-oss to low, and unknown to nil")
+
+        let cleanupTurn = AIRequest(
+            messages: [AIMessage(role: .user, text: "hi")],
+            temperature: 0,
+            timeoutInterval: 15,
+            explicitMaxOutputTokens: 1_024,
+            prefersLowLatencyReasoning: true
+        )
+        let qwenCleanup = AIRequestBody.make(
+            cleanupTurn,
+            configuration: AIHTTPConfiguration(
+                provider: .openAICompatible, baseURL: groqURL,
+                model: "qwen/qwen3.8-27b", effort: "default"))
+        expect(
+            qwenCleanup["reasoning_effort"] as? String == "none"
+                && qwenCleanup["temperature"] as? Double == 0
+                && qwenCleanup["max_tokens"] as? Int == 1_024
+                && qwenCleanup["thinking"] == nil,
+            "low-latency cleanup on Groq emits none for qwen3 plus temperature and max_tokens")
+
+        let gptOssCleanup = AIRequestBody.make(
+            cleanupTurn,
+            configuration: AIHTTPConfiguration(
+                provider: .openAICompatible, baseURL: groqURL,
+                model: "openai/gpt-oss-120b", effort: nil))
+        expect(
+            gptOssCleanup["reasoning_effort"] as? String == "low"
+                && gptOssCleanup["temperature"] as? Double == 0
+                && gptOssCleanup["max_tokens"] as? Int == 1_024,
+            "low-latency cleanup on Groq emits low for gpt-oss when effort is unset")
+
+        let llamaCleanup = AIRequestBody.make(
+            cleanupTurn,
+            configuration: AIHTTPConfiguration(
+                provider: .openAICompatible, baseURL: groqURL,
+                model: "llama-3.3-70b-versatile", effort: "default"))
+        expect(
+            llamaCleanup["reasoning_effort"] == nil
+                && llamaCleanup["temperature"] as? Double == 0
+                && llamaCleanup["max_tokens"] as? Int == 1_024,
+            "low-latency cleanup on Groq omits reasoning_effort for unknown models")
+
+        let explicitEffortCleanup = AIRequestBody.make(
+            cleanupTurn,
+            configuration: AIHTTPConfiguration(
+                provider: .openAICompatible, baseURL: groqURL,
+                model: "qwen/qwen3.8-27b", effort: "high"))
+        expect(
+            explicitEffortCleanup["reasoning_effort"] as? String == "high",
+            "low-latency cleanup respects an explicit user-selected reasoning effort")
+
+        let disabledThinkingCleanup = AIRequestBody.make(
+            cleanupTurn,
+            configuration: AIHTTPConfiguration(
+                provider: .openAICompatible, baseURL: groqURL,
+                model: "qwen/qwen3.8-27b", effort: "default", disablesThinking: true))
+        expect(
+            disabledThinkingCleanup["reasoning_effort"] == nil,
+            "low-latency cleanup does not emit reasoning_effort when disablesThinking is true")
+
+        let nonGroqCleanup = AIRequestBody.make(
+            cleanupTurn,
+            configuration: AIHTTPConfiguration(
+                provider: .openAICompatible,
+                baseURL: URL(string: "https://gateway.example/v1")!,
+                model: "qwen/qwen3.8-27b", effort: "default"))
+        expect(
+            nonGroqCleanup["reasoning_effort"] == nil
+                && nonGroqCleanup["temperature"] as? Double == 0
+                && nonGroqCleanup["max_tokens"] as? Int == 1_024,
+            "low-latency cleanup does not inject Groq reasoning_effort on non-Groq endpoints")
+
+        let defaultChatBody = AIRequestBody.make(
+            turn,
+            configuration: AIHTTPConfiguration(
+                provider: .openAICompatible, baseURL: groqURL,
+                model: "qwen/qwen3.8-27b", effort: "default"))
+        let defaultChatJSON = try? JSONSerialization.data(
+            withJSONObject: defaultChatBody, options: [.sortedKeys])
+        let baselineChatJSON = try? JSONSerialization.data(
+            withJSONObject: [
+                "messages": [["content": "hi", "role": "user"]],
+                "model": "qwen/qwen3.8-27b",
+                "stream": true
+            ] as [String: Any],
+            options: [.sortedKeys])
+        expect(
+            defaultChatJSON == baselineChatJSON
+                && defaultChatBody["temperature"] == nil
+                && defaultChatBody["max_tokens"] == nil
+                && defaultChatBody["reasoning_effort"] == nil,
+            "normal AI chat request body stays byte-identical with no cleanup keys added")
+
+        let continued = cleanupTurn.continuing(with: [AIMessage(role: .user, text: "next")], tools: [])
+        expect(
+            continued.temperature == 0
+                && continued.timeoutInterval == 15
+                && continued.explicitMaxOutputTokens == 1_024
+                && continued.prefersLowLatencyReasoning,
+            "continuing preserves low-latency request overrides")
     }
 
     static func modelCatalogBuildsProviderRequests() {

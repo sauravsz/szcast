@@ -13,12 +13,10 @@ struct HTTPAIProvider: AIProvider {
         AIProviderStream { continuation in
             // Detached on purpose: the byte loop and JSON decoding never touch the main actor.
             let task = Task.detached {
-                let session = Self.makeSession()
-                defer { session.invalidateAndCancel() }
                 let secrets = [apiKey] + configuration.headers.values
                 do {
                     let urlRequest = try makeURLRequest(request)
-                    let (bytes, response) = try await session.bytes(for: urlRequest)
+                    let (bytes, response) = try await Self.sharedSession.bytes(for: urlRequest)
                     guard let response = response as? HTTPURLResponse else {
                         throw AIProviderError.responseFailed(
                             String(localized: "The provider returned an invalid HTTP response."))
@@ -88,7 +86,7 @@ struct HTTPAIProvider: AIProvider {
     private func makeURLRequest(_ input: AIRequest) throws -> URLRequest {
         var request = URLRequest(url: configuration.endpointURL)
         request.httpMethod = "POST"
-        request.timeoutInterval = 90
+        request.timeoutInterval = input.timeoutInterval ?? 90
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         request.setValue("text/event-stream", forHTTPHeaderField: "Accept")
         applyAuthentication(to: &request)
@@ -119,12 +117,14 @@ struct HTTPAIProvider: AIProvider {
         return "szcast-oai/\(version)"
     }
 
-    private static func makeSession() -> URLSession {
+    /// Reused across requests for HTTP/2 and TLS keep-alive without cookies or disk/memory caching.
+    private static let sharedSession: URLSession = {
         let configuration = URLSessionConfiguration.ephemeral
+        configuration.httpCookieStorage = nil
         configuration.urlCache = nil
         configuration.requestCachePolicy = .reloadIgnoringLocalAndRemoteCacheData
         return URLSession(configuration: configuration)
-    }
+    }()
 
     /// A refusal's body comes with its headers; the status is never held longer than this for one.
     private static let bodyWait: Duration = .seconds(5)
