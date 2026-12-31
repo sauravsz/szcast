@@ -3,11 +3,11 @@
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
-<title>szcast 2.0.5 — Fast Mac Launcher, Private Voice Dictation &amp; Everyday Tools</title>
-<meta name="description" content="Fast macOS launcher with Home Widgets, branching Workflows, rules-first offline voice dictation with 10 vocabulary packs, Browser Link 1.5.2 and native autofill, Bitwarden and KeeSZ vaults, scheduled encrypted backups, and live Markdown notes." />
+<title>szcast 2.0.5 — Private Native Mac Launcher, Offline Dictation &amp; Workflows</title>
+<meta name="description" content="Private native Mac launcher with no account required: Home Widgets, branching Workflows, Contextual Completion (;;), rules-first offline voice dictation with 10 vocabulary packs, Browser Link 1.5.2 and native autofill, Bitwarden and KeeSZ vaults, scheduled encrypted backups, and live Markdown notes. Apple Silicon · macOS 26+ · self-signed technical beta." />
 <meta name="theme-color" content="#141416" />
-<meta property="og:title" content="szcast 2.0.5 — Fast Mac Launcher, Home Widgets &amp; Offline Voice" />
-<meta property="og:description" content="Branching Workflows, Browser Link 1.5.2 and native autofill, rules-first offline voice dictation with 10 vocabulary packs, scheduled encrypted backups, and live Markdown notes on macOS." />
+<meta property="og:title" content="szcast 2.0.5 — Private Native Mac Launcher, Offline Dictation &amp; Workflows" />
+<meta property="og:description" content="Fast native Mac launcher with no account required: branching Workflows, Contextual Completion (;;), offline dictation with 10 vocabulary packs, live Markdown notes, and Browser Link 1.5.2 autofill. Apple Silicon · macOS 26+ · self-signed technical beta." />
 <meta property="og:type" content="website" />
 <meta property="og:url" content="https://szcast.vercel.app/" />
 <meta property="og:site_name" content="szcast" />
@@ -15,10 +15,12 @@
 <meta property="og:image:type" content="image/jpeg" />
 <meta property="og:image:width" content="1200" />
 <meta property="og:image:height" content="630" />
+<meta property="og:image:alt" content="szcast 2.0.5 — Native speed, private by default. Apple Silicon, macOS 26+." />
 <meta name="twitter:card" content="summary_large_image" />
-<meta name="twitter:title" content="szcast 2.0.5 — Fast Mac Launcher" />
-<meta name="twitter:description" content="Branching Workflows, Browser Link 1.5.2 autofill, rules-first offline voice dictation with 10 vocabulary packs, scheduled encrypted backups, and live Markdown notes." />
+<meta name="twitter:title" content="szcast 2.0.5 — Private Native Mac Launcher" />
+<meta name="twitter:description" content="No account required. Offline dictation (10 vocabulary packs), branching Workflows, Contextual Completion (;;), live Markdown notes, and Browser Link 1.5.2 autofill. Apple Silicon · macOS 26+ · self-signed technical beta." />
 <meta name="twitter:image" content="https://szcast.vercel.app/assets/og-card.jpg" />
+<meta name="twitter:image:alt" content="szcast 2.0.5 — Native speed, private by default. Apple Silicon, macOS 26+." />
 <link rel="icon" type="image/png" href="favicon.png" />
 <link rel="shortcut icon" href="favicon.ico" />
 <link rel="apple-touch-icon" href="apple-touch-icon.png" />
@@ -734,8 +736,26 @@
     margin-top: 20px;
     display: flex;
     justify-content: center;
+    align-items: center;
     gap: 12px;
     flex-wrap: wrap;
+  }
+  .hero-spec {
+    display: inline-flex;
+    align-items: center;
+    min-height: 36px;
+    padding: 6px 13px;
+    border-radius: 9999px;
+    border: 1px solid var(--hairline);
+    background: var(--card);
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--muted);
+    letter-spacing: -0.01em;
+    white-space: nowrap;
+  }
+  @media (max-width: 560px) {
+    .hero-spec { white-space: normal; text-align: center; }
   }
 
   /* ── Segmented Controls ──────────────────────────────────── */
@@ -2274,7 +2294,7 @@
   <div class="wrap">
     <div class="eyebrow-pill hero-top-anim">
       <span class="pulse-dot" aria-hidden="true"></span>
-      <span>szcast 2.0.5 · macOS 26+</span>
+      <span>szcast 2.0.5 · Apple Silicon · macOS 26+</span>
     </div>
 
     <div class="hero-title-wrap">
@@ -2297,12 +2317,13 @@
       </svg>
     </div>
 
-    <p class="hero-sub hero-top-anim hero-delay-2">Run branching Workflows, dictate offline with rules-first cleanup and 10 vocabulary packs, autofill logins with Browser Link 1.5.2 or ⌘⇧L, schedule encrypted backups, and write in live Markdown notes.</p>
+    <p class="hero-sub hero-top-anim hero-delay-2">Private native Mac launcher with no account required. Run branching Workflows, trigger Contextual Completion (;;), dictate offline with 10 vocabulary packs, write in live Markdown notes, and autofill logins with Browser Link 1.5.2 or ⌘⇧L.</p>
     <div class="hero-ctas hero-top-anim hero-delay-3">
       <a class="cta" href="https://github.com/sauravsz/szcast/releases/tag/v2.0.5">
         <span>Download DMG</span>
         <span class="cta-orb" aria-hidden="true">↓</span>
       </a>
+      <span class="hero-spec">Apple Silicon · macOS 26+ · self-signed technical beta</span>
       <a class="cta-ghost" href="#features">See What’s New in 2.0.5</a>
     </div>
 
@@ -3675,7 +3696,7 @@ cd szcast
   <div class="wrap">
     <div class="cta-rings-grid">
       <div>
-        <p class="sec-kicker" style="margin-bottom:10px">macOS 26+ · Apple silicon</p>
+        <p class="sec-kicker" style="margin-bottom:10px">Apple Silicon · macOS 26+ · self-signed technical beta</p>
         <h2 class="k-reveal cta-rings-title">
           <span class="k-line"><span style="--d:0ms">Get your Mac</span></span>
           <span class="k-line"><span style="--d:90ms">working at</span></span>
