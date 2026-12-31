@@ -7,12 +7,6 @@ extension DictationSettingsView {
 
     @ViewBuilder
     func generalSection(settings: AppSettings) -> some View {
-        DashboardFeatureSwitchCard(
-            anchor: .dictationDictation,
-            enableTitle: "Enable Dictation",
-            isEnabled: enabledBinding
-        )
-
         if microphoneAccess != .authorized {
             HStack(spacing: 12) {
                 Image(systemName: "exclamationmark.triangle.fill")
@@ -46,11 +40,9 @@ extension DictationSettingsView {
             )
         }
 
-        if settings.dictationEnabled {
-            dictationHealthWarningSection(settings: settings)
-            generalPrimarySetupCard(settings: settings)
-            generalCleanupCard(settings: settings)
-        }
+        dictationHealthWarningSection(settings: settings)
+        generalPrimarySetupCard(settings: settings)
+        generalCleanupCard(settings: settings)
     }
 
     @ViewBuilder
@@ -58,34 +50,12 @@ extension DictationSettingsView {
         @Bindable var bSettings = settings
 
         DashboardSettingsCard(anchor: .dictationCommands) {
-            DashboardLabeledRow {
-                SettingsRowTitle(.dictationCommands, "Shortcut")
-                    .dashboardFont(size: settings.settingsRowTitleFontSize, weight: .medium)
-                    .foregroundStyle(DashboardPalette.ink)
-                Text(dictationPresetBinding.wrappedValue.summary)
-                    .dashboardFont(size: settings.settingsRowSubtitleFontSize)
-                    .foregroundStyle(DashboardPalette.muted)
-            } control: {
-                Picker("", selection: dictationPresetBinding) {
-                    ForEach(DictationHotkeyPreset.allCases) { preset in
-                        Text(preset.title).tag(preset)
-                    }
-                }
-                .labelsHidden()
-                .frame(maxWidth: 200)
-            }
-
-            DashboardDivider()
-
             HStack {
                 VStack(alignment: .leading, spacing: 2) {
                     HStack(spacing: Theme.Spacing.xs) {
-                        SettingsRowTitle(
-                            .dictationCommands,
-                            dictationPresetBinding.wrappedValue == .custom ? "Custom Hotkey" : "Assigned Key"
-                        )
-                        .dashboardFont(size: settings.settingsRowTitleFontSize, weight: .medium)
-                        .foregroundStyle(DashboardPalette.ink)
+                        SettingsRowTitle(.dictationCommands, "Shortcut")
+                            .dashboardFont(size: settings.settingsRowTitleFontSize, weight: .medium)
+                            .foregroundStyle(DashboardPalette.ink)
                         if coordinator.holdShortcutIssue != nil {
                             Image(systemName: "exclamationmark.triangle.fill")
                                 .foregroundStyle(DashboardPalette.errorText)
@@ -100,25 +70,6 @@ extension DictationSettingsView {
                 }
                 Spacer()
                 ShortcutRecorder(action: .dictation)
-            }
-
-            HStack(spacing: 6) {
-                Text("Presets:")
-                    .font(.caption)
-                    .foregroundStyle(DashboardPalette.muted)
-
-                hotkeyPresetChip("Fn key", isActive: dictationPresetBinding.wrappedValue == .fn) {
-                    hotKeys.setBinding(DictationHotkeyPreset.fn.binding, for: .dictation)
-                }
-                hotkeyPresetChip("⌥Space", isActive: dictationPresetBinding.wrappedValue == .optionSpace) {
-                    hotKeys.setBinding(DictationHotkeyPreset.optionSpace.binding, for: .dictation)
-                }
-                hotkeyPresetChip("⌃Space", isActive: dictationPresetBinding.wrappedValue == .controlSpace) {
-                    hotKeys.setBinding(DictationHotkeyPreset.controlSpace.binding, for: .dictation)
-                }
-                hotkeyPresetChip("Record custom…", isActive: dictationPresetBinding.wrappedValue == .custom) {
-                    hotKeys.recordingAction = .dictation
-                }
             }
 
             DashboardDivider()
@@ -228,90 +179,7 @@ extension DictationSettingsView {
                     .dashboardFont(size: 12)
                     .foregroundStyle(DashboardPalette.muted)
             }
-
-            if settings.dictationS1Enabled {
-                DashboardDivider()
-                DictationCleanupModelRows(
-                    usesSplitRows: true,
-                    modelLabel: {
-                        SettingsRowTitle(.dictationOutput, "Cleanup model")
-                            .dashboardFont(size: settings.settingsRowTitleFontSize, weight: .medium)
-                            .foregroundStyle(DashboardPalette.ink)
-                    },
-                    effortLabel: {
-                        SettingsRowTitle(.dictationOutput, "Cleanup reasoning effort")
-                            .dashboardFont(size: settings.settingsRowTitleFontSize, weight: .medium)
-                            .foregroundStyle(DashboardPalette.ink)
-                    }
-                )
-
-                if settings.dictationPolishProvider == .localS1,
-                   !coordinator.s1Downloader.isInstalled(settings.dictationLocalTextModel) {
-                    let targetModel = settings.dictationLocalTextModel
-                    DashboardDivider()
-                    if case .downloading(let progress, let statusText) = coordinator.s1Downloader.status {
-                        HStack(spacing: 10) {
-                            VStack(alignment: .leading, spacing: 3) {
-                                ProgressView(value: progress > 0 ? progress : nil)
-                                    .tint(DashboardPalette.rausch)
-                                Text(statusText)
-                                    .dashboardFont(size: 11.5)
-                                    .foregroundStyle(DashboardPalette.muted)
-                            }
-                            Button("Cancel") {
-                                coordinator.s1Downloader.cancelDownload()
-                            }
-                            .buttonStyle(.brandSecondary(compact: true))
-                        }
-                    } else {
-                        let sizeMB = Int((Double(targetModel.expectedBytes) / 1_048_576.0).rounded())
-                        HStack(spacing: 10) {
-                            Text(
-                                "\(targetModel.title) is not downloaded yet (\(sizeMB) MB). "
-                                    + "Dictation uses Fast rules until installed."
-                            )
-                                .dashboardFont(size: 12)
-                                .foregroundStyle(DashboardPalette.muted)
-                            Spacer()
-                            Button {
-                                coordinator.s1Downloader.download(targetModel)
-                            } label: {
-                                Label("Download \(targetModel.title)", systemImage: "icloud.and.arrow.down")
-                            }
-                            .buttonStyle(.brandSecondary(compact: true))
-                            .disabled(coordinator.s1Downloader.isDownloading)
-                        }
-                    }
-                }
-
-                HStack {
-                    Spacer()
-                    Button("Manage in Model Library…") {
-                        navigation.select(.modelLibrary, revealing: .section(.modelLibraryTextModels))
-                    }
-                    .buttonStyle(.brandSecondary(compact: true))
-                }
-            }
         }
-    }
-
-    @ViewBuilder
-    private func hotkeyPresetChip(_ title: String, isActive: Bool, action: @escaping () -> Void) -> some View {
-        Button(title, action: action)
-            .buttonStyle(.plain)
-            .dashboardFont(size: 11.5, weight: isActive ? .semibold : .medium)
-            .foregroundStyle(isActive ? DashboardPalette.selectedSegmentInk : DashboardPalette.body)
-            .padding(.horizontal, 10)
-            .padding(.vertical, 4)
-            .background(
-                Capsule().fill(isActive ? DashboardPalette.selectedSegmentBg : DashboardPalette.surfaceSoft)
-            )
-            .overlay(
-                Capsule().strokeBorder(
-                    isActive ? DashboardPalette.selectedSegmentBg : DashboardPalette.hairline,
-                    lineWidth: 1
-                )
-            )
     }
 
     // MARK: - Health Warning Banner (Shown Only When Unhealthy)
@@ -361,7 +229,7 @@ extension DictationSettingsView {
                         isHealthy: false,
                         actionTitle: "Model Library"
                     ) {
-                        navigation.select(.modelLibrary, revealing: .section(.modelLibrarySpeech))
+                        selectedSection = .modelLibrary
                     }
                 }
             }

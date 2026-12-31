@@ -848,11 +848,7 @@ struct NotetakerDetailWorkspaceView: View {
                 if !coordinator.hasAnyAIProvider {
                     NoAIProvidersBanner(
                         onManageProviders: onManageProviders,
-                        onOpenAISettings: { navigation.select(.ai) },
-                        useFallbacks: Binding(
-                            get: { settings.notetakerUseFallbackProviders },
-                            set: { settings.notetakerUseFallbackProviders = $0 }
-                        )
+                        onOpenAISettings: { navigation.select(.dictationAndAI, revealing: .section(.aiAI)) }
                     )
                 } else if let errorMsg = coordinator.aiErrorMessage ?? meetingNotetaker.lastAIError {
                     HStack(spacing: Theme.Spacing.md) {
@@ -985,22 +981,9 @@ struct NotetakerDetailWorkspaceView: View {
     private var summaryControlsBar: some View {
         @Bindable var settings = settings
         return HStack(spacing: Theme.Spacing.md) {
-            Menu {
-                ForEach(meetingNotetaker.templateStore.allTemplates) { template in
-                    Button {
-                        coordinator.generateNotes(for: record, templateID: template.id)
-                    } label: {
-                        Label(template.name, systemImage: template.icon)
-                    }
-                }
-            } label: {
-                let activeTemplate = meetingNotetaker.templateStore.template(
-                    id: record.templateID ?? settings.notetakerDefaultTemplateID
-                )
-                Label(activeTemplate.name, systemImage: activeTemplate.icon)
-            }
-            .controlSize(.small)
-            .disabled(coordinator.isBusyProcessing)
+            Label(MeetingNoteTemplate.defaultTemplate.name, systemImage: MeetingNoteTemplate.defaultTemplate.icon)
+                .font(.caption.weight(.medium))
+                .foregroundStyle(DashboardPalette.muted)
 
             Picker("", selection: $settings.notetakerAutonomy) {
                 ForEach(MeetingAIAutonomy.allCases) { mode in
@@ -1119,11 +1102,7 @@ struct NotetakerDetailWorkspaceView: View {
                     if !coordinator.hasAnyAIProvider {
                         NoAIProvidersBanner(
                             onManageProviders: onManageProviders,
-                            onOpenAISettings: { navigation.select(.ai) },
-                            useFallbacks: Binding(
-                                get: { settings.notetakerUseFallbackProviders },
-                                set: { settings.notetakerUseFallbackProviders = $0 }
-                            )
+                            onOpenAISettings: { navigation.select(.dictationAndAI, revealing: .section(.aiAI)) }
                         )
                     }
 

@@ -1,54 +1,6 @@
 import AppKit
 import SwiftUI
 
-struct LibraryPipelineSegment: View {
-    let eyebrow: String
-    let value: String
-    let meta: String
-    let dotColor: Color
-    let action: () -> Void
-
-    @State private var isHovered = false
-
-    var body: some View {
-        Button(action: action) {
-            VStack(alignment: .leading, spacing: 3) {
-                HStack(spacing: 6) {
-                    Circle()
-                        .fill(dotColor)
-                        .frame(width: 6, height: 6)
-                        .accessibilityHidden(true)
-                    Text(eyebrow)
-                        .dashboardFont(size: 9.5, weight: .bold)
-                        .tracking(0.8)
-                        .foregroundStyle(DashboardPalette.muted)
-                        .lineLimit(1)
-                    Spacer(minLength: 0)
-                }
-
-                Text(value)
-                    .dashboardFont(size: 13.5, weight: .semibold)
-                    .foregroundStyle(DashboardPalette.ink)
-                    .lineLimit(1)
-                    .truncationMode(.middle)
-
-                Text(meta)
-                    .dashboardFont(size: 11)
-                    .foregroundStyle(DashboardPalette.muted)
-                    .lineLimit(1)
-            }
-            .padding(.horizontal, 14)
-            .padding(.vertical, 10)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(isHovered ? DashboardPalette.surfaceSoft : .clear)
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .onHover { isHovered = $0 }
-        .accessibilityLabel("\(eyebrow): \(value), \(meta)")
-    }
-}
-
 struct LibraryRowContainer<Content: View>: View {
     let isActive: Bool
     @ViewBuilder let content: () -> Content

@@ -48,7 +48,7 @@ final class QuickActionSettingsStore {
     }
 
     func model(for action: QuickAction) -> AIModelSelection? {
-        modelOverride(for: action) ?? model
+        modelOverride(for: action)
     }
 
     func modelOverride(for action: QuickAction) -> AIModelSelection? {
@@ -61,10 +61,9 @@ final class QuickActionSettingsStore {
         modelOverrides[action.id] = selection
     }
 
-    /// Nothing chosen takes the route that needs no account, the way chat's own default resolves.
+    /// Quick Actions now inherits Quick AI's default model when an action has no override.
     func resolveModel(appleIntelligenceAvailable: Bool, fallback: AIModelSelection?) {
-        guard model == nil else { return }
-        model = appleIntelligenceAvailable ? .appleIntelligence : fallback
+        if model != nil { model = nil }
     }
 
     /// A removed connection must not leave a route pointing where nothing can answer.

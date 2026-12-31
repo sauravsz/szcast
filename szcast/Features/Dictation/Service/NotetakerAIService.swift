@@ -65,101 +65,21 @@ enum NotetakerAIService {
         aiSettings: AISettingsStore,
         subscription: ChatGPTSubscriptionManager,
         installedAI: InstalledAIManager,
-        useFallbacks: Bool
+        useFallbacks: Bool = false
     ) -> [RouteCandidate] {
-        var candidates = [RouteCandidate]()
-
-        let groqKey = settings.groqAPIKey.trimmingCharacters(in: .whitespacesAndNewlines)
-        if !groqKey.isEmpty {
-            let preferred = settings.dictationGroqPolishModel.trimmingCharacters(in: .whitespacesAndNewlines)
-            let model = (preferred.isEmpty || DictationS1Polisher.isS1Mini(preferred))
-                ? "openai/gpt-oss-120b"
-                : preferred
-            candidates.append(
-                RouteCandidate(
-                    label: "Groq · \(model)",
-                    isPrimary: true,
-                    target: .directGroq(apiKey: groqKey, model: model)
-                )
+        guard let selection = aiSettings.notetakerModel ?? aiSettings.defaultModel else {
+            return []
+        }
+        guard canBuildProvider(selection, aiSettings: aiSettings, subscription: subscription, installedAI: installedAI) else {
+            return []
+        }
+        return [
+            RouteCandidate(
+                label: label(for: selection, aiSettings: aiSettings),
+                isPrimary: true,
+                target: .aiSelection(selection)
             )
-        }
-
-        let groqConnections = aiSettings.connections.filter { conn in
-            aiSettings.isRouteEnabled(.api(conn.id)) && conn.matchesGroqConnection
-        }
-        for conn in groqConnections {
-            if let model = conn.models.first(where: {
-                !DictationS1Polisher.isS1Mini($0) && !$0.localizedCaseInsensitiveContains("whisper")
-            }) {
-                let selection = AIModelSelection.api(
-                    connection: conn.id,
-                    model: model,
-                    effort: conn.reasoningOptions(for: model)?.resolvedEffort(nil)
-                )
-                if canBuildProvider(selection, aiSettings: aiSettings, subscription: subscription, installedAI: installedAI) {
-                    candidates.append(
-                        RouteCandidate(
-                            label: "\(conn.title) · \(model)",
-                            isPrimary: candidates.isEmpty,
-                            target: .aiSelection(selection)
-                        )
-                    )
-                }
-            }
-        }
-
-        guard useFallbacks else { return candidates }
-
-        var seenSelectionKeys = Set<String>()
-        func appendSelection(_ selection: AIModelSelection, label: String) {
-            guard !DictationS1Polisher.isS1Mini(selection.model) else { return }
-            let dedupeKey = "\(selection.source.storageKey)::\(selection.model)"
-            guard seenSelectionKeys.insert(dedupeKey).inserted else { return }
-            guard canBuildProvider(selection, aiSettings: aiSettings, subscription: subscription, installedAI: installedAI) else {
-                return
-            }
-            candidates.append(
-                RouteCandidate(
-                    label: label,
-                    isPrimary: candidates.isEmpty,
-                    target: .aiSelection(selection)
-                )
-            )
-        }
-
-        let groqIDs = Set(groqConnections.map(\.id))
-        if let defaultModel = aiSettings.defaultModel {
-            if case .api(let cid, _, _) = defaultModel, groqIDs.contains(cid) {
-                // Already listed under primary Groq connections.
-            } else {
-                appendSelection(defaultModel, label: label(for: defaultModel, aiSettings: aiSettings))
-            }
-        }
-
-        for conn in aiSettings.connections where !groqIDs.contains(conn.id) {
-            guard aiSettings.isRouteEnabled(.api(conn.id)),
-                let model = conn.models.first(where: { !DictationS1Polisher.isS1Mini($0) })
-            else { continue }
-            let selection = AIModelSelection.api(
-                connection: conn.id,
-                model: model,
-                effort: conn.reasoningOptions(for: model)?.resolvedEffort(nil)
-            )
-            appendSelection(selection, label: "\(conn.title) · \(model)")
-        }
-
-        for kind in InstalledAIKind.allCases where aiSettings.enabledInstalledProviders.contains(kind) {
-            if let selection = defaultSelection(for: kind, installedAI: installedAI, subscription: subscription) {
-                appendSelection(selection, label: "\(kind.title) · \(selection.model)")
-            }
-        }
-
-        if aiSettings.isRouteEnabled(.appleIntelligence), AppleIntelligenceProvider.status().isAvailable {
-            appendSelection(.appleIntelligence, label: "Apple Intelligence")
-        }
-
-        // S1-mini is omitted from Notetaker long-summary synthesis candidates.
-        return candidates
+        ]
     }
 
     static func hasAnyProvider(
@@ -172,8 +92,7 @@ enum NotetakerAIService {
             settings: settings,
             aiSettings: aiSettings,
             subscription: subscription,
-            installedAI: installedAI,
-            useFallbacks: settings.notetakerUseFallbackProviders
+            installedAI: installedAI
         ).isEmpty
     }
 
@@ -187,8 +106,7 @@ enum NotetakerAIService {
             settings: settings,
             aiSettings: aiSettings,
             subscription: subscription,
-            installedAI: installedAI,
-            useFallbacks: settings.notetakerUseFallbackProviders
+            installedAI: installedAI
         ).map(\.label)
     }
 
@@ -205,8 +123,7 @@ enum NotetakerAIService {
             settings: settings,
             aiSettings: aiSettings,
             subscription: subscription,
-            installedAI: installedAI,
-            useFallbacks: settings.notetakerUseFallbackProviders
+            installedAI: installedAI
         )
         guard !candidates.isEmpty else { throw Failure.noProvidersAvailable }
 
@@ -303,8 +220,7 @@ enum NotetakerAIService {
             settings: settings,
             aiSettings: aiSettings,
             subscription: subscription,
-            installedAI: installedAI,
-            useFallbacks: settings.notetakerUseFallbackProviders
+            installedAI: installedAI
         )
         guard !candidates.isEmpty else { throw Failure.noProvidersAvailable }
 
@@ -342,8 +258,7 @@ enum NotetakerAIService {
             settings: settings,
             aiSettings: aiSettings,
             subscription: subscription,
-            installedAI: installedAI,
-            useFallbacks: settings.notetakerUseFallbackProviders
+            installedAI: installedAI
         )
         guard !candidates.isEmpty else { throw Failure.noProvidersAvailable }
 
@@ -389,8 +304,7 @@ enum NotetakerAIService {
             settings: settings,
             aiSettings: aiSettings,
             subscription: subscription,
-            installedAI: installedAI,
-            useFallbacks: settings.notetakerUseFallbackProviders
+            installedAI: installedAI
         )
         guard !candidates.isEmpty else { throw Failure.noProvidersAvailable }
 
@@ -448,8 +362,7 @@ enum NotetakerAIService {
             settings: settings,
             aiSettings: aiSettings,
             subscription: subscription,
-            installedAI: installedAI,
-            useFallbacks: settings.notetakerUseFallbackProviders
+            installedAI: installedAI
         )
         guard !candidates.isEmpty else { throw Failure.noProvidersAvailable }
 
@@ -639,6 +552,7 @@ enum NotetakerAIService {
         case .grok(let model, _): return "Grok · \(model)"
         case .openCode(let model, _): return "OpenCode · \(model)"
         case .cursor(let model, _): return "Cursor · \(model)"
+        case .pi(let model, _): return "Pi · \(model)"
         case .api(let cid, let model, _):
             let title = aiSettings.connection(id: cid)?.title ?? "API"
             return "\(title) · \(model)"
@@ -666,6 +580,9 @@ enum NotetakerAIService {
         case .cursor:
             guard let model = installedAI.models(for: .cursor).first?.id else { return nil }
             return .cursor(model: model, effort: nil)
+        case .pi:
+            guard let model = installedAI.models(for: .pi).first?.id else { return nil }
+            return .pi(model: model, effort: nil)
         }
     }
 

@@ -452,12 +452,6 @@ extension DictationSettingsView {
 
     // MARK: - Bindings & Helpers
 
-    var enabledBinding: Binding<Bool> {
-        Binding(
-            get: { settings.dictationEnabled },
-            set: { coordinator.setEnabled($0) })
-    }
-
     var microphoneBinding: Binding<String> {
         Binding(
             get: { settings.dictationMicrophone ?? "" },

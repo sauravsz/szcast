@@ -308,23 +308,19 @@ extension ModelLibrarySettingsView {
             )
 
             VStack(spacing: 0) {
-                if !filteredTextModels.isEmpty {
-                    groupSubheader(String(localized: "ON-DEVICE"))
+                groupSubheader(String(localized: "ON-DEVICE"))
 
-                    ForEach(Array(filteredTextModels.enumerated()), id: \.element.id) { index, textModel in
-                        if index > 0 {
-                            DashboardDivider()
-                                .padding(.horizontal, 14)
-                        }
-                        localTextModelRow(textModel)
-                    }
+                appleIntelligenceTextModelRow
+
+                ForEach(filteredTextModels, id: \.id) { textModel in
+                    DashboardDivider()
+                        .padding(.horizontal, 14)
+                    localTextModelRow(textModel)
                 }
 
                 if !filteredBYOKTextModels.isEmpty {
-                    if !filteredTextModels.isEmpty {
-                        DashboardDivider()
-                    }
-                    groupSubheader(String(localized: "CLOUD (BYOK)"))
+                    DashboardDivider()
+                    groupSubheader(String(localized: "CONFIGURED (BYOK & LOCAL)"))
 
                     ForEach(Array(filteredBYOKTextModels.enumerated()), id: \.element.id) { index, entry in
                         if index > 0 {
@@ -344,10 +340,57 @@ extension ModelLibrarySettingsView {
         }
     }
 
+    @ViewBuilder
+    private var appleIntelligenceTextModelRow: some View {
+        let availability = AppleIntelligenceProvider.status()
+        let isSelected = settings.dictationS1Enabled
+            && settings.dictationPolishProvider == .appleIntelligence
+        LibraryRowContainer(isActive: isSelected) {
+            HStack(alignment: .center, spacing: 12) {
+                MenuIconImage(icon: AIModelOption.appleIntelligenceIcon, edge: 15)
+                    .foregroundStyle(isSelected ? DashboardPalette.rausch : DashboardPalette.ink)
+                    .frame(width: 30, height: 30)
+                    .background(isSelected ? DashboardPalette.rauschSoft : DashboardPalette.surfaceSoft)
+                    .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+                    .accessibilityHidden(true)
+
+                VStack(alignment: .leading, spacing: 3) {
+                    HStack(spacing: 8) {
+                        Text(String(localized: "Apple Intelligence"))
+                            .dashboardFont(size: 13.5, weight: .semibold)
+                            .foregroundStyle(DashboardPalette.ink)
+                            .lineLimit(1)
+                        if isSelected {
+                            DashboardStatusBadge(text: String(localized: "Active"), style: .rausch)
+                        } else if !availability.isAvailable {
+                            DashboardStatusBadge(text: String(localized: "Unavailable"), style: .neutral)
+                        }
+                    }
+                    Text(availability.message ?? String(localized: "On-device · Built into macOS"))
+                        .dashboardFont(size: 12)
+                        .foregroundStyle(DashboardPalette.muted)
+                        .lineLimit(1)
+                }
+                .layoutPriority(1)
+
+                Spacer(minLength: 12)
+
+                if !isSelected && availability.isAvailable {
+                    DashboardSecondaryPillButton("Use") {
+                        aiSettings.selectCleanup(nil)
+                        settings.dictationPolishProvider = .appleIntelligence
+                        settings.dictationS1Enabled = true
+                    }
+                    .accessibilityLabel(String(localized: "Use Apple Intelligence for cleanup"))
+                }
+            }
+        }
+    }
+
     private var activeBYOKCleanupSelection: (connectionID: UUID, model: String)? {
         guard settings.dictationS1Enabled,
               settings.dictationPolishProvider == .aiDefault,
-              case .api(let connID, let model, _) = (aiSettings.cleanupModel ?? aiSettings.defaultModel)
+              case .api(let connID, let model, _) = aiSettings.cleanupModel
         else { return nil }
         return (connID, model)
     }
@@ -362,6 +405,9 @@ extension ModelLibrarySettingsView {
         let resolvedEffort = entry.connection.reasoningOptions(for: entry.model)?.resolvedEffort(existingEffort)
         aiSettings.enableRoute(.api(entry.connection.id))
         aiSettings.selectCleanup(.api(connection: entry.connection.id, model: entry.model, effort: resolvedEffort))
+        if entry.connection.provider == .ollama {
+            settings.dictationOllamaPolishModel = entry.model
+        }
         settings.dictationPolishProvider = .aiDefault
         settings.dictationS1Enabled = true
     }

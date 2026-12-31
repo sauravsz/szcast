@@ -62,7 +62,6 @@ final class MeetingNotetakerCoordinator {
     private(set) var lastAIError: String?
     private(set) var lastAIProviderLabel: String?
 
-    let templateStore = MeetingTemplateStore()
     let callDetector = CallDetectionMonitor()
     var onRecordingSaved: ((UUID) -> Void)?
 
@@ -765,7 +764,7 @@ final class MeetingNotetakerCoordinator {
         formatter.dateStyle = .medium
         formatter.timeStyle = .short
         let fallbackTitle = "\(titlePrefix) — \(formatter.string(from: Date()))"
-        let template = templateStore.template(id: settings.notetakerDefaultTemplateID)
+        let template = MeetingNoteTemplate.defaultTemplate
 
         var draftRecord = TranscriptRecord(
             id: recordID,

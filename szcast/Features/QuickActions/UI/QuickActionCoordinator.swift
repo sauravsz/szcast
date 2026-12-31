@@ -73,9 +73,6 @@ final class QuickActionCoordinator {
             return
         }
         core.applyInstalledAILifecycle()
-        store.resolveModel(
-            appleIntelligenceAvailable: core.aiSettings.isAppleIntelligenceAvailable(),
-            fallback: core.aiSettings.defaultModel)
         loadLanguages()
     }
 

@@ -6,9 +6,12 @@ import UniformTypeIdentifiers
 enum DictationSettingsSection: String, CaseIterable, Identifiable {
     case insights = "Insights"
     case general = "General"
+    case modelLibrary = "Model Library"
+    case quickAI = "Quick AI"
+    case quickActions = "Quick Actions"
+    case notetaker = "Notetaker"
     case vocabulary = "Vocabulary"
     case history = "History"
-    case notetaker = "Notetaker"
 
     var id: Self { self }
 
@@ -21,7 +24,7 @@ struct DictationSettingsView: View {
     @Environment(AppSettings.self) var settings
     @Environment(HotKeyManager.self) var hotKeys
     @Environment(SettingsNavigationState.self) var navigation
-    @State private var selectedSection: DictationSettingsSection = .insights
+    @State var selectedSection: DictationSettingsSection = .insights
     @State var microphones: [AVCaptureDevice] = []
     @State var microphoneAccess = Permissions.microphoneAccess()
 
@@ -50,27 +53,12 @@ struct DictationSettingsView: View {
     @State var historySearchQuery = ""
     @State private var hasScreenRecordingAccess = Permissions.hasScreenRecordingAccess()
 
-    var dictationPresetBinding: Binding<DictationHotkeyPreset> {
-        Binding(
-            get: {
-                DictationHotkeyPreset.preset(for: hotKeys.binding(for: .dictation))
-            },
-            set: { newPreset in
-                if let binding = newPreset.binding {
-                    hotKeys.setBinding(binding, for: .dictation)
-                } else {
-                    hotKeys.recordingAction = .dictation
-                }
-            }
-        )
-    }
-
     var body: some View {
         @Bindable var settings = settings
 
         VStack(spacing: 0) {
             VStack(alignment: .leading, spacing: 14) {
-                DashboardPageHeader("Dictation")
+                DashboardPageHeader("Dictation & AI")
 
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 18) {
@@ -97,17 +85,25 @@ struct DictationSettingsView: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(DashboardPalette.canvas)
 
-            if selectedSection == .insights {
+            switch selectedSection {
+            case .insights:
                 DictationInsightsDashboardView()
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-            } else if selectedSection == .notetaker {
+            case .modelLibrary:
+                ModelLibrarySettingsView()
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            case .quickAI:
+                AISettingsView()
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            case .quickActions:
+                QuickActionsSettingsView()
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            case .notetaker:
                 NotetakerSettingsView()
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-            } else {
-                DashboardSettingsPage(tab: .dictation) {
+            case .general, .vocabulary, .history:
+                DashboardSettingsPage(tab: .dictationAndAI) {
                     switch selectedSection {
-                    case .insights, .notetaker:
-                        EmptyView()
                     case .general:
                         generalSection(settings: settings)
                     case .vocabulary:
@@ -121,6 +117,8 @@ struct DictationSettingsView: View {
                         )
                     case .history:
                         historySection(settings: settings)
+                    default:
+                        EmptyView()
                     }
                 }
             }
@@ -129,7 +127,7 @@ struct DictationSettingsView: View {
         .onAppear {
             microphoneAccess = Permissions.microphoneAccess()
             hasScreenRecordingAccess = Permissions.hasScreenRecordingAccess()
-            if settings.dictationEnabled { microphones = DictationCapture.microphones }
+            microphones = DictationCapture.microphones
         }
         .onChange(of: navigation.scrollRequest, initial: true) { _, request in
             syncSectionForScrollRequest(request)
@@ -139,10 +137,6 @@ struct DictationSettingsView: View {
         }
         .onChange(of: transcriptStudio.notetakerRevealToken) { _, _ in
             selectedSection = .notetaker
-        }
-        .onChange(of: settings.dictationEnabled) { _, enabled in
-            if enabled { microphones = DictationCapture.microphones }
-            coordinator.syncCapturePreferences()
         }
         .onChange(of: settings.dictationWarmPreRoll) { _, _ in
             coordinator.syncCapturePreferences()
@@ -168,7 +162,7 @@ struct DictationSettingsView: View {
             {
                 microphoneAccess = Permissions.microphoneAccess()
                 hasScreenRecordingAccess = Permissions.hasScreenRecordingAccess()
-                if settings.dictationEnabled { microphones = DictationCapture.microphones }
+                microphones = DictationCapture.microphones
             }
         }
         .sheet(isPresented: $showingAddWordSheet) {
@@ -213,18 +207,23 @@ struct DictationSettingsView: View {
     }
 
     private func syncSectionForScrollRequest(_ request: SettingsScrollRequest?) {
-        guard let anchor = request?.target.anchor, anchor.tab == .dictation else { return }
+        guard let anchor = request?.target.anchor, anchor.tab == .dictationAndAI else { return }
         switch anchor {
-        case .dictationDictation, .dictationCommands:
+        case .dictationCommands:
             selectedSection = .general
+        case .modelLibrarySpeech, .modelLibraryTextModels:
+            selectedSection = .modelLibrary
+        case .aiAI, .aiCommands:
+            selectedSection = .quickAI
+        case .quickActionsQuickActions, .quickActionsActions, .quickActionsTranslate:
+            selectedSection = .quickActions
         case .notetakerNotetaker, .notetakerDetection, .notetakerRecording,
             .notetakerAI, .notetakerImport, .notetakerCommands:
             selectedSection = .notetaker
         case .dictationOutput:
             if case .row(_, let title) = request?.target {
                 switch title {
-                case "Input device", "Media during dictation",
-                    "Cleanup mode", "Enable AI Polish (S1-mini)", "Cleanup model", "Cleanup reasoning effort":
+                case "Input device", "Media during dictation", "Cleanup mode":
                     selectedSection = .general
                 case "Audio archive retention":
                     selectedSection = .history

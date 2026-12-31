@@ -11,7 +11,6 @@ struct NotetakerSettingsView: View {
     @State private var urlInput = ""
     @State private var renamingSpeaker: String?
     @State private var speakerNewName = ""
-    @State private var showingNewTemplateSheet = false
     @State private var showingTutorialSheet = false
     @State private var providersPresented = false
 
@@ -100,9 +99,6 @@ struct NotetakerSettingsView: View {
                     }
                 )
             }
-        }
-        .sheet(isPresented: $showingNewTemplateSheet) {
-            CustomTemplateEditorSheet(templateStore: meetingNotetaker.templateStore)
         }
     }
 
@@ -309,11 +305,6 @@ struct NotetakerSettingsView: View {
                 NotetakerAskAllView(
                     coordinator: coordinator,
                     onManageProviders: { providersPresented = true }
-                )
-            case .templates:
-                NotetakerTemplatesView(
-                    templateStore: meetingNotetaker.templateStore,
-                    showingNewSheet: $showingNewTemplateSheet
                 )
             case .settings:
                 EmptyView()

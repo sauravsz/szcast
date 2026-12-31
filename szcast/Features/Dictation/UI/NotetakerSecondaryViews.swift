@@ -3,17 +3,13 @@ import SwiftUI
 struct NoAIProvidersBanner: View {
     let onManageProviders: () -> Void
     let onOpenAISettings: () -> Void
-    @Binding var useFallbacks: Bool
-    @Environment(AppSettings.self) private var settings
-    @State private var groqKeyDraft = ""
-    @FocusState private var groqKeyFocused: Bool
 
     var body: some View {
         VStack(alignment: .leading, spacing: Theme.Spacing.md) {
             HStack(spacing: Theme.Spacing.md) {
                 Image(systemName: "exclamationmark.triangle.fill")
                     .foregroundStyle(DashboardPalette.rawAmber)
-                Text("No AI providers available")
+                Text("No AI model available")
                     .dashboardFont(size: 13.5, weight: .semibold)
                 Spacer()
                 Button("Configure Providers…") {
@@ -21,61 +17,20 @@ struct NoAIProvidersBanner: View {
                 }
                 .buttonStyle(.brandPrimary(compact: true))
 
-                Button("AI Settings") {
+                Button("Quick AI Settings") {
                     onOpenAISettings()
                 }
                 .buttonStyle(.brandSecondary(compact: true))
             }
-            Text(
-                """
-                Notetaker uses Groq as primary and other configured szcast AI providers as fallbacks \
-                (S1-mini is not used). Enter a Groq API key below or configure providers directly.
-                """
-            )
-            .dashboardFont(size: 11.5)
-            .foregroundStyle(DashboardPalette.muted)
-
-            HStack(spacing: Theme.Spacing.md) {
-                Text("Groq API Key")
-                    .dashboardFont(size: 11.5, weight: .semibold)
-                    .foregroundStyle(DashboardPalette.ink)
-                SecureField("gsk_...", text: $groqKeyDraft)
-                    .dashboardTextInput(isFocused: groqKeyFocused, compact: true)
-                    .focused($groqKeyFocused)
-                    .frame(maxWidth: 240)
-                    .onSubmit { saveGroqKey() }
-                Button("Save Key") {
-                    saveGroqKey()
-                }
-                .buttonStyle(.brandPrimary(compact: true))
-                .disabled(groqKeyDraft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-                Button {
-                    if let url = URL(string: "https://console.groq.com/keys") {
-                        NSWorkspace.shared.open(url)
-                    }
-                } label: {
-                    Label("Get Key", systemImage: "arrow.up.right.square")
-                }
-                .buttonStyle(.brandSecondary(compact: true))
-            }
-
-            Toggle("Allow fallback to szcast AI providers", isOn: $useFallbacks)
-                .toggleStyle(.switch)
-                .tint(DashboardPalette.switchTint)
-                .controlSize(.small)
+            Text("Notetaker uses the Notetaker model chosen in Dictation & AI › Quick AI.")
+                .dashboardFont(size: 11.5)
+                .foregroundStyle(DashboardPalette.muted)
         }
         .dashboardSurfaceCard(
             padding: Theme.Spacing.xl,
             background: DashboardPalette.surfaceCard,
             stroke: Color.orange.opacity(0.4)
         )
-    }
-
-    private func saveGroqKey() {
-        let trimmed = groqKeyDraft.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty else { return }
-        settings.groqAPIKey = trimmed
-        groqKeyDraft = ""
     }
 }
 
@@ -116,11 +71,7 @@ struct NotetakerAskAllView: View {
                     if !coordinator.hasAnyAIProvider {
                         NoAIProvidersBanner(
                             onManageProviders: onManageProviders,
-                            onOpenAISettings: { navigation.select(.ai) },
-                            useFallbacks: Binding(
-                                get: { settings.notetakerUseFallbackProviders },
-                                set: { settings.notetakerUseFallbackProviders = $0 }
-                            )
+                            onOpenAISettings: { navigation.select(.dictationAndAI, revealing: .section(.aiAI)) }
                         )
                     }
 
@@ -225,182 +176,6 @@ struct NotetakerAskAllView: View {
     }
 }
 
-// MARK: - Templates
-
-struct NotetakerTemplatesView: View {
-    @Bindable var templateStore: MeetingTemplateStore
-    @Binding var showingNewSheet: Bool
-    @Environment(AppSettings.self) private var settings
-
-    var body: some View {
-        @Bindable var settings = settings
-        ScrollView {
-            VStack(alignment: .leading, spacing: Theme.Spacing.xl) {
-                HStack {
-                    VStack(alignment: .leading, spacing: Theme.Spacing.xxs) {
-                        Text("Note Templates & AI Autonomy")
-                            .dashboardFont(size: 13.5, weight: .semibold)
-                        Text("Control how AI structures summaries and how strictly it follows your My Thoughts notes.")
-                            .dashboardFont(size: 11.5)
-                            .foregroundStyle(.secondary)
-                    }
-                    Spacer()
-                    Button {
-                        showingNewSheet = true
-                    } label: {
-                        Label("New Template", systemImage: "plus")
-                    }
-                    .buttonStyle(.brandPrimary(compact: true))
-                }
-
-                VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
-                    Text("Default Summary Style")
-                        .dashboardFont(size: 12.5, weight: .semibold)
-                        .foregroundStyle(DashboardPalette.ink)
-                    HStack(spacing: 16) {
-                        ForEach(MeetingAIAutonomy.allCases) { mode in
-                            DashboardUnderlineTab(
-                                title: mode.title,
-                                isSelected: settings.notetakerAutonomy == mode
-                            ) {
-                                settings.notetakerAutonomy = mode
-                            }
-                        }
-                        Spacer(minLength: 0)
-                    }
-                    .overlay(alignment: .bottom) {
-                        DashboardDivider()
-                    }
-                    Text(settings.notetakerAutonomy.summary)
-                        .dashboardFont(size: 11.5)
-                        .foregroundStyle(DashboardPalette.muted)
-                }
-                .dashboardSurfaceCard(padding: Theme.Spacing.xl)
-
-                ForEach(templateStore.allTemplates) { template in
-                    let isDefault = settings.notetakerDefaultTemplateID == template.id
-                    HStack(alignment: .top, spacing: Theme.Spacing.lg) {
-                        Image(systemName: template.icon)
-                            .dashboardFont(size: 16)
-                            .foregroundStyle(isDefault ? DashboardPalette.rausch : DashboardPalette.ink)
-                            .frame(width: 28, height: 28)
-
-                        VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
-                            HStack(spacing: Theme.Spacing.sm) {
-                                Text(template.name)
-                                    .dashboardFont(size: 13, weight: .semibold)
-                                if isDefault {
-                                    Text("Default")
-                                        .dashboardFont(size: 10.5, weight: .semibold)
-                                        .padding(.horizontal, Theme.Spacing.sm)
-                                        .padding(.vertical, 2)
-                                        .background(DashboardPalette.rauschSoft, in: Capsule())
-                                        .foregroundStyle(DashboardPalette.rausch)
-                                }
-                            }
-                            Text(template.summary)
-                                .dashboardFont(size: 11.5)
-                                .foregroundStyle(.secondary)
-                            Text("Sections: \(template.sections.joined(separator: " · "))")
-                                .dashboardFont(size: 10.5)
-                                .foregroundStyle(.secondary)
-                        }
-
-                        Spacer()
-
-                        if !template.isBuiltIn {
-                            Button("Delete", role: .destructive) {
-                                if isDefault { settings.notetakerDefaultTemplateID = "default" }
-                                templateStore.deleteCustom(id: template.id)
-                            }
-                            .buttonStyle(.brandSecondary(compact: true))
-                        }
-
-                        Button(isDefault ? "Selected" : "Set Default") {
-                            settings.notetakerDefaultTemplateID = template.id
-                        }
-                        .buttonStyle(.brandSecondary(compact: true))
-                        .disabled(isDefault)
-                    }
-                    .dashboardSurfaceCard(padding: Theme.Spacing.xl)
-                }
-            }
-            .padding(Theme.Spacing.xxl)
-        }
-    }
-}
-
-struct CustomTemplateEditorSheet: View {
-    @Bindable var templateStore: MeetingTemplateStore
-    @Environment(\.dismiss) private var dismiss
-
-    @State private var name = ""
-    @State private var summary = ""
-    @State private var sectionsText = "Overview, Key Takeaways, Action Items, Decisions"
-    @State private var guidance = ""
-    @FocusState private var focusedField: FocusField?
-
-    private enum FocusField: Hashable {
-        case name
-        case summary
-        case sections
-        case guidance
-    }
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: Theme.Spacing.lg) {
-            Text("New Notetaker Template")
-                .dashboardFont(size: 18, weight: .semibold)
-                .foregroundStyle(DashboardPalette.ink)
-
-            TextField("Template name (e.g. Weekly Product Sync)", text: $name)
-                .dashboardTextInput(isFocused: focusedField == .name)
-                .focused($focusedField, equals: .name)
-                .accessibilityLabel("Template name (e.g. Weekly Product Sync)")
-            TextField("Short description", text: $summary)
-                .dashboardTextInput(isFocused: focusedField == .summary)
-                .focused($focusedField, equals: .summary)
-                .accessibilityLabel("Short description")
-            TextField("Sections (comma-separated)", text: $sectionsText)
-                .dashboardTextInput(isFocused: focusedField == .sections)
-                .focused($focusedField, equals: .sections)
-                .accessibilityLabel("Sections (comma-separated)")
-            TextField("AI formatting instructions", text: $guidance)
-                .dashboardTextInput(isFocused: focusedField == .guidance)
-                .focused($focusedField, equals: .guidance)
-                .accessibilityLabel("AI formatting instructions")
-
-            HStack {
-                Spacer()
-                Button("Cancel", role: .cancel) { dismiss() }
-                    .buttonStyle(.brandSecondary)
-                Button("Save Template") {
-                    let sections = sectionsText
-                        .split(separator: ",")
-                        .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
-                        .filter { !$0.isEmpty }
-                    let template = MeetingNoteTemplate(
-                        id: "custom-\(UUID().uuidString)",
-                        name: name.trimmingCharacters(in: .whitespacesAndNewlines),
-                        icon: "doc.badge.gearshape",
-                        summary: summary.trimmingCharacters(in: .whitespacesAndNewlines),
-                        sections: sections.isEmpty ? ["Overview", "Action Items"] : sections,
-                        guidance: guidance.trimmingCharacters(in: .whitespacesAndNewlines),
-                        isBuiltIn: false
-                    )
-                    templateStore.saveCustom(template)
-                    dismiss()
-                }
-                .buttonStyle(.brandPrimary)
-                .disabled(name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-            }
-        }
-        .padding(Theme.Spacing.dialogInset)
-        .background(DashboardPalette.surfaceCard)
-        .frame(width: 460)
-    }
-}
-
 // MARK: - Settings Form
 
 struct NotetakerPreferencesForm: View {
@@ -409,13 +184,12 @@ struct NotetakerPreferencesForm: View {
     let onManageProviders: () -> Void
     @Environment(AppSettings.self) private var settings
     @Environment(SettingsNavigationState.self) private var navigation
-    @FocusState private var groqKeyFocused: Bool
 
     var body: some View {
         @Bindable var bSettings = settings
         let providers = coordinator.availableAIProviderLabels
 
-        DashboardSettingsPage(tab: .dictation) {
+        DashboardSettingsPage(tab: .dictationAndAI) {
             DashboardFeatureSwitchCard(
                 anchor: .notetakerNotetaker,
                 enableTitle: "Enable Notetaker",
@@ -426,18 +200,17 @@ struct NotetakerPreferencesForm: View {
                 if providers.isEmpty {
                     NoAIProvidersBanner(
                         onManageProviders: onManageProviders,
-                        onOpenAISettings: { navigation.select(.ai) },
-                        useFallbacks: $bSettings.notetakerUseFallbackProviders
+                        onOpenAISettings: { navigation.select(.dictationAndAI, revealing: .section(.aiAI)) }
                     )
                 } else {
                     HStack(spacing: Theme.Spacing.md) {
                         Image(systemName: "checkmark.circle.fill")
                             .foregroundStyle(DashboardPalette.liveGreen)
                         VStack(alignment: .leading, spacing: 2) {
-                            Text("Active AI chain (S1-mini excluded)")
+                            Text("Active Notetaker model")
                                 .dashboardFont(size: settings.settingsRowTitleFontSize, weight: .medium)
                                 .foregroundStyle(DashboardPalette.ink)
-                            Text(providers.joined(separator: " → "))
+                            Text(providers.joined(separator: ", "))
                                 .dashboardFont(size: settings.settingsRowSubtitleFontSize)
                                 .foregroundStyle(DashboardPalette.muted)
                         }
@@ -446,55 +219,11 @@ struct NotetakerPreferencesForm: View {
                             onManageProviders()
                         }
                         .buttonStyle(.brandSecondary(compact: true))
-                        Button("AI Settings…") {
-                            navigation.select(.ai)
+                        Button("Quick AI Settings…") {
+                            navigation.select(.dictationAndAI, revealing: .section(.aiAI))
                         }
                         .buttonStyle(.brandSecondary(compact: true))
                     }
-
-                    DashboardDivider()
-
-                    HStack(spacing: Theme.Spacing.md) {
-                        Text("Groq API key (Primary)")
-                            .dashboardFont(size: settings.settingsRowTitleFontSize, weight: .medium)
-                            .foregroundStyle(DashboardPalette.ink)
-                            .help("Stored securely in macOS Keychain.")
-                        Spacer()
-                        SecureField("gsk_...", text: $bSettings.groqAPIKey)
-                            .dashboardTextInput(isFocused: groqKeyFocused, compact: true)
-                            .focused($groqKeyFocused)
-                            .frame(maxWidth: 220)
-                    }
-                }
-
-                DashboardDivider()
-
-                DashboardLabeledRow {
-                    SettingsRowTitle(.notetakerAI, "Use fallback AI providers")
-                        .dashboardFont(size: settings.settingsRowTitleFontSize, weight: .medium)
-                        .foregroundStyle(DashboardPalette.ink)
-                        .help("Falls back to enabled szcast AI providers when Groq is unset or fails.")
-                } control: {
-                    Toggle("", isOn: $bSettings.notetakerUseFallbackProviders)
-                        .labelsHidden()
-                        .toggleStyle(.switch)
-                        .tint(DashboardPalette.switchTint)
-                }
-
-                DashboardDivider()
-
-                DashboardLabeledRow {
-                    SettingsRowTitle(.notetakerAI, "Default template")
-                        .dashboardFont(size: settings.settingsRowTitleFontSize, weight: .medium)
-                        .foregroundStyle(DashboardPalette.ink)
-                } control: {
-                    Picker("", selection: $bSettings.notetakerDefaultTemplateID) {
-                        ForEach(meetingNotetaker.templateStore.allTemplates) { template in
-                            Text(template.name).tag(template.id)
-                        }
-                    }
-                    .labelsHidden()
-                    .frame(maxWidth: 220)
                 }
 
                 DashboardDivider()
@@ -623,7 +352,7 @@ struct NotetakerPreferencesForm: View {
             }
 
             FeatureCommandsCard(
-                owner: .dictation,
+                owner: .dictationAndAI,
                 anchor: .notetakerCommands,
                 excluding: [.dictationInsights, .switchTranscriptionModel])
         }

@@ -17,9 +17,7 @@ struct QuickActionsSettingsView: View {
     private let refreshTimer = Timer.publish(every: 1, tolerance: 0.25, on: .main, in: .common).autoconnect()
 
     var body: some View {
-        DashboardSettingsPage(tab: .quickActions) {
-            DashboardPageHeader("Quick Actions")
-
+        DashboardSettingsPage(tab: .dictationAndAI) {
             DashboardFeatureSwitchCard(
                 anchor: .quickActionsQuickActions,
                 enableTitle: "Enable Quick Actions",
@@ -74,10 +72,7 @@ struct QuickActionsSettingsView: View {
         }
         .onAppear {
             core.quickActionCoordinator.loadLanguages()
-            store.repairModel(against: aiSettings.connections, fallback: aiSettings.defaultModel)
-            store.resolveModel(
-                appleIntelligenceAvailable: aiSettings.isAppleIntelligenceAvailable(),
-                fallback: aiSettings.defaultModel)
+            store.repairModel(against: aiSettings.connections, fallback: nil)
             core.applyInstalledAILifecycle()
         }
         .onChange(of: appSettings.aiEnabled) { repairInstalledModel() }

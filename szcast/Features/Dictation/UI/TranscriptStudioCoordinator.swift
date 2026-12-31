@@ -8,17 +8,15 @@ final class TranscriptStudioCoordinator {
     enum NotetakerSection: String, CaseIterable, Identifiable {
         case pastNotes = "Past notes"
         case imports = "Media & URLs"
-        case templates = "Templates"
         case askAll = "Ask All"
         case settings = "Settings"
 
-        static let browserTabs: [NotetakerSection] = [.pastNotes, .imports, .templates, .askAll]
+        static let browserTabs: [NotetakerSection] = [.pastNotes, .imports, .askAll]
         var id: String { rawValue }
         var title: String {
             switch self {
             case .pastNotes: String(localized: "Past notes")
             case .imports: String(localized: "Media & URLs")
-            case .templates: String(localized: "Templates")
             case .askAll: String(localized: "Ask All")
             case .settings: String(localized: "Settings")
             }
@@ -417,7 +415,6 @@ final class TranscriptStudioCoordinator {
 
     func generateNotes(
         for record: TranscriptRecord,
-        templateID: String? = nil,
         autonomy: MeetingAIAutonomy? = nil
     ) {
         aiErrorMessage = nil
@@ -426,9 +423,7 @@ final class TranscriptStudioCoordinator {
             activeTab = .summary
             return
         }
-        let resolvedTemplate = meetingNotetaker.templateStore.template(
-            id: templateID ?? record.templateID ?? settings.notetakerDefaultTemplateID
-        )
+        let resolvedTemplate = MeetingNoteTemplate.defaultTemplate
         let resolvedAutonomy = autonomy ?? settings.notetakerAutonomy
         isBusyProcessing = true
 

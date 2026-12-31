@@ -2,162 +2,33 @@ import AppKit
 import SwiftUI
 
 extension ModelLibrarySettingsView {
-    // MARK: - Section & Filtering Helpers
+    // MARK: - Section Helpers
 
-    var activeCleanupScope: String {
-        guard settings.dictationS1Enabled else { return String(localized: "Disabled") }
-        switch settings.dictationPolishProvider {
-        case .localS1: return String(localized: "On-Device")
-        case .ollama: return String(localized: "Local Ollama")
-        case .appleIntelligence: return String(localized: "On-Device")
-        case .groq, .aiDefault: return String(localized: "Cloud BYOK")
-        }
-    }
-
-    private var trimmedSearchQuery: String {
-        searchQuery.trimmingCharacters(in: .whitespacesAndNewlines)
-    }
-
-    private func matchesSearch(_ fields: String...) -> Bool {
-        let query = trimmedSearchQuery
-        guard !query.isEmpty else { return true }
-        return fields.contains { $0.localizedCaseInsensitiveContains(query) }
-    }
-
-    var showsCloudVoiceCards: Bool {
-        let groqReady = !settings.groqAPIKey.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-            || hasEnabledBYOKGroqConnection
-        let deepgramReady = !settings.deepgramAPIKey.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-        if installedOnly && !groqReady && !deepgramReady { return false }
-        return matchesSearch("groq", "whisper", "deepgram", "nova", "cloud", "byok", "api key")
-    }
+    var showsCloudVoiceCards: Bool { true }
 
     var filteredLocalVoiceModels: [DictationModel] {
-        DictationModel.allCases.filter { model in
-            if installedOnly && !coordinator.models.isInstalled(model) { return false }
-            return matchesSearch(model.title, model.coverage, model.superwhisperSpeedBadge, model.family.rawValue)
-        }
-    }
-
-    private var allBYOKTextModels: [BYOKTextModelEntry] {
-        aiSettings.connections
-            .filter { $0.provider != .ollama }
-            .flatMap { connection in
-                connection.models.map { BYOKTextModelEntry(connection: connection, model: $0) }
-            }
+        DictationModel.allCases
     }
 
     var filteredBYOKTextModels: [BYOKTextModelEntry] {
-        allBYOKTextModels.filter { entry in
-            let isReady = byokKeyStatuses[entry.connection.id] == true
-                || AIEndpointPolicy.isLoopback(entry.connection.baseURL)
-            if installedOnly && !isReady { return false }
-            return matchesSearch(
-                entry.model,
-                entry.connection.displayName(for: entry.model),
-                entry.connection.title,
-                entry.connection.baseURL,
-                "byok",
-                "cloud",
-                "text"
-            )
-        }
-    }
-
-    var textModelsTrailingSummary: String {
-        let byokCount = filteredBYOKTextModels.count
-        if filteredTextModels.isEmpty {
-            return String(localized: "\(byokCount) BYOK models")
-        }
-        if byokCount == 0 {
-            return DictationTextModel.s1Mini.title
-        }
-        return "\(byokCount) BYOK · \(DictationTextModel.s1Mini.title)"
-    }
-
-    private var modelsBentoStatus: String {
-        let voiceScope = activeVoiceIsCloud ? String(localized: "Cloud · BYOK") : String(localized: "On-Device")
-        return "\(voiceScope) · \(activeCleanupSummary)"
-    }
-
-    var activeCleanupSummary: String {
-        guard settings.dictationS1Enabled else { return "Cleanup Off" }
-        switch settings.dictationPolishProvider {
-        case .aiDefault:
-            if case .api(let connID, let model, _) = (aiSettings.cleanupModel ?? aiSettings.defaultModel) {
-                return aiSettings.connection(id: connID)?.displayName(for: model) ?? model
-            }
-            return "szcast AI"
-        case .ollama:
-            return settings.dictationOllamaPolishModel.isEmpty
-                ? "Ollama" : settings.dictationOllamaPolishModel
-        case .appleIntelligence:
-            return String(localized: "Apple Intelligence")
-        case .groq:
-            return settings.dictationGroqPolishModel
-        case .localS1:
-            return coordinator.s1Downloader.isInstalled(.s1Mini)
-                ? DictationTextModel.s1Mini.title
-                : "Download S1-mini"
+        aiSettings.connections.flatMap { connection in
+            connection.models.map { BYOKTextModelEntry(connection: connection, model: $0) }
         }
     }
 
     var filteredTextModels: [DictationTextModel] {
-        DictationTextModel.allCases.filter { model in
-            if installedOnly && !coordinator.s1Downloader.isInstalled(model) { return false }
-            return matchesSearch(
-                model.title, model.rawValue, model.quantizationBadge, "gguf", "local", "text")
+        DictationTextModel.allCases
+    }
+
+    var showsVoiceSection: Bool { true }
+    var showsTextModelsSection: Bool { true }
+
+    var textModelsTrailingSummary: String {
+        let byokCount = filteredBYOKTextModels.count
+        if byokCount == 0 {
+            return DictationTextModel.s1Mini.title
         }
-    }
-
-    var filteredBYOKConnections: [AIConnection] {
-        aiSettings.connections.filter { connection in
-            guard connection.provider != .ollama else { return false }
-            if installedOnly && byokKeyStatuses[connection.id] != true { return false }
-            return matchesSearch(connection.title, connection.baseURL, "byok", "cloud")
-        }
-    }
-
-    var showsVoiceSection: Bool {
-        guard selectedCategory == .models else { return false }
-        return showsCloudVoiceCards || !filteredLocalVoiceModels.isEmpty
-    }
-
-    var showsTextModelsSection: Bool {
-        guard selectedCategory == .models else { return false }
-        return !filteredTextModels.isEmpty || !filteredBYOKTextModels.isEmpty
-    }
-
-    var showsModelsSection: Bool {
-        showsVoiceSection || showsTextModelsSection
-    }
-
-    var showsBYOKSection: Bool {
-        guard selectedCategory == .byok else { return false }
-        if !filteredBYOKConnections.isEmpty { return true }
-        if installedOnly { return false }
-        return matchesSearch(
-            "byok", "openai", "gemini", "groq", "custom",
-            "providers", "default model", "quick actions"
-        )
-    }
-
-    var isEmptySearchResult: Bool {
-        !showsModelsSection && !showsBYOKSection
-    }
-
-    var activeVoiceLabel: String {
-        if settings.dictationTranscriptionProvider == .cloud {
-            switch settings.dictationCloudSpeechProvider {
-            case .groq: return "Groq · Whisper"
-            case .deepgram: return "Deepgram · \(settings.dictationDeepgramModel)"
-            }
-        }
-        return settings.dictationModel.title
-    }
-
-    var activeVoiceIsCloud: Bool {
-        settings.dictationTranscriptionProvider == .cloud
+        return "\(byokCount) configured · \(DictationTextModel.s1Mini.title)"
     }
 
     var hasEnabledBYOKGroqConnection: Bool {
@@ -166,16 +37,6 @@ extension ModelLibrarySettingsView {
                 && byokKeyStatuses[conn.id] == true
                 && conn.matchesGroqConnection
         }
-    }
-
-    var readyBYOKCount: Int {
-        aiSettings.connections.filter { $0.provider != .ollama && byokKeyStatuses[$0.id] == true }.count
-    }
-
-    var byokBentoTitle: String {
-        let count = readyBYOKCount
-        if count == 0 { return String(localized: "Add API Key") }
-        return String(localized: "\(count) Keys Ready")
     }
 
     @ViewBuilder
@@ -212,25 +73,6 @@ extension ModelLibrarySettingsView {
             return ByteCountFormatter.string(fromByteCount: bytes, countStyle: .file)
         }
         return "~\(model.approximateMegabytes) MB"
-    }
-
-    var providerSummary: String {
-        var providers: [String] = []
-        if subscription.isConnected { providers.append("Codex") }
-        for kind in InstalledAIKind.managedCLIKinds
-        where installedAI.status(for: kind).isReady {
-            providers.append(kind.title)
-        }
-        if !aiSettings.connections.isEmpty {
-            let count = aiSettings.connections.count
-            providers.append(
-                count == 1
-                    ? String(localized: "1 connection")
-                    : String(localized: "\(count) connections")
-            )
-        }
-        return providers.isEmpty
-            ? String(localized: "No external providers") : providers.joined(separator: ", ")
     }
 
     // MARK: - Actions
