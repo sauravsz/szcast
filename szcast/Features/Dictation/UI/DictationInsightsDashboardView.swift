@@ -1067,7 +1067,10 @@ private struct SpeechCadenceSectionCard: View {
                                     .fill(DashboardPalette.rausch)
                                     .frame(width: 6, height: 6)
                                 Text(
-                                    "\(day.dateLabel) · \(DashboardFormatters.number(day.wordCount)) words across \(day.sessionCount) sessions"
+                                    """
+                                    \(day.dateLabel) · \(DashboardFormatters.number(day.wordCount)) \
+                                    words across \(day.sessionCount) sessions
+                                    """
                                 )
                                     .dashboardFont(size: 11.5, weight: .semibold)
                                     .foregroundStyle(DashboardPalette.ink)

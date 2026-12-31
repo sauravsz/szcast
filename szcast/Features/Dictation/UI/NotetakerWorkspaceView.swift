@@ -240,7 +240,11 @@ struct NotetakerBrowserListView: View {
     private var batchQueueBar: some View {
         VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
             HStack {
-                Text(coordinator.ingest.isProcessingBatch ? coordinator.ingest.activeStatusText : String(localized: "Queue finished"))
+                Text(
+                    coordinator.ingest.isProcessingBatch
+                        ? coordinator.ingest.activeStatusText
+                        : String(localized: "Queue finished")
+                )
                     .font(.caption.weight(.medium))
                     .lineLimit(1)
                 Spacer()

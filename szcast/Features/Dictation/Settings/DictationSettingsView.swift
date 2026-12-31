@@ -891,7 +891,11 @@ struct DictationSettingsView: View {
                                     }
                                     .buttonStyle(.plain)
                                     .help(isPlaying ? "Stop audio" : "Play recording")
-                                    .accessibilityLabel(isPlaying ? String(localized: "Stop audio") : String(localized: "Play recording"))
+                                    .accessibilityLabel(
+                                        isPlaying
+                                            ? String(localized: "Stop audio")
+                                            : String(localized: "Play recording")
+                                    )
 
                                     if isRecovery {
                                         Button("Retry") {

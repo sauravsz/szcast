@@ -591,7 +591,9 @@ final class TranscriptStore {
         ensureColumn("template_id", definition: "TEXT")
         ensureColumn("completed_actions_json", definition: "TEXT NOT NULL DEFAULT '[]'")
         ensureColumn("open_questions_json", definition: "TEXT NOT NULL DEFAULT '[]'")
-        guard exec("PRAGMA application_id = \(Self.schemaApplicationID); PRAGMA user_version = \(Self.supportedSchemaVersion);") else {
+        guard exec(
+            "PRAGMA application_id = \(Self.schemaApplicationID); PRAGMA user_version = \(Self.supportedSchemaVersion);"
+        ) else {
             sqlite3_close_v2(handle)
             db = nil
             isAvailable = false
