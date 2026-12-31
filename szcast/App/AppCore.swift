@@ -118,6 +118,7 @@ final class AppCore {
             settings: settings,
             injector: textInjector,
             learningStore: learningStore,
+            snippetsStore: snippetsStore,
             pasteboard: NSPasteboard.general,
             showMessage: { [unowned self] in self.showMessage($0, tone: $1) })
     }()

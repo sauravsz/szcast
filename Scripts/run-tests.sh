@@ -1751,6 +1751,10 @@ run completion-ranker-test szcast/Features/Learning/Model/LearningModels.swift \
                            szcast/Features/Learning/Model/AdaptiveRanker.swift \
                            szcast/Features/Completion/Model/CompletionItem.swift \
                            szcast/Features/Completion/Model/CompletionFuzzyRanker.swift
+run completion-template-test szcast/Features/Snippets/Model/Snippet.swift \
+                           szcast/Features/Snippets/Model/SnippetFolder.swift \
+                           szcast/Features/Completion/Model/CompletionItem.swift \
+                           szcast/Features/Completion/Model/CompletionTemplate.swift
 run web-search-test        szcast/Features/AI/Model/WebSearchModel.swift \
                            szcast/Features/AI/Service/WebSearchService.swift
 run widgets-test           Szcast/Features/Widgets/Model/RootWidgetModels.swift

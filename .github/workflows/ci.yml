@@ -116,6 +116,7 @@ jobs:
             focus-timer-test \
             completion-query-test \
             completion-ranker-test \
+            completion-template-test \
             language-test \
             localized-resource-test \
             apple-intelligence-test \

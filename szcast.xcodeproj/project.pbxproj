@@ -1082,6 +1082,7 @@
 		E030E782AFF1A9881CDCF3E4 /* InterfaceMetrics.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9525DE0C8683FD433A5BCF45 /* InterfaceMetrics.swift */; };
 		E033B2860B63A5E1BF2E9009 /* SettingsFileFormat.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3F9EBE04B658C48165AB2BB6 /* SettingsFileFormat.swift */; };
 		E067F8A2B6DCCDD0DF72AD07 /* WindowLayoutInspector.swift in Sources */ = {isa = PBXBuildFile; fileRef = C56FA287F0314021821B519B /* WindowLayoutInspector.swift */; };
+		E0720563BB0A612E5A3F59D0 /* CompletionTemplate.swift in Sources */ = {isa = PBXBuildFile; fileRef = 15A764237FD476D9B26E9A9C /* CompletionTemplate.swift */; };
 		E0C035BCBDF314A2C0828C21 /* ClipboardTextWorker.swift in Sources */ = {isa = PBXBuildFile; fileRef = CF799661EEFF3DF0FF9025EF /* ClipboardTextWorker.swift */; };
 		E0DDC6E6DD030C5C514E0D4F /* JSONValue.swift in Sources */ = {isa = PBXBuildFile; fileRef = EB24856D3D6EA7FFAE9E0C55 /* JSONValue.swift */; };
 		E13C75D785E797062727179F /* FileSearchPreview.swift in Sources */ = {isa = PBXBuildFile; fileRef = BF68E01A153EBA3DC0625D1F /* FileSearchPreview.swift */; };
@@ -1414,6 +1415,7 @@
 		149CAE857FABA20BAF707AC4 /* MCPOAuthListener.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MCPOAuthListener.swift; sourceTree = "<group>"; };
 		1545B7A23B27D51090327317 /* Fonts */ = {isa = PBXFileReference; lastKnownFileType = folder; name = Fonts; path = Szcast/Resources/Fonts; sourceTree = SOURCE_ROOT; };
 		15621514999A3719B112437E /* ExtensionRefreshPolicy.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ExtensionRefreshPolicy.swift; sourceTree = "<group>"; };
+		15A764237FD476D9B26E9A9C /* CompletionTemplate.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CompletionTemplate.swift; sourceTree = "<group>"; };
 		15D39D4BC842F1D10B4250F5 /* KdbxKeyFile.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = KdbxKeyFile.swift; sourceTree = "<group>"; };
 		16A00D50A8A85B4B74CD7A1A /* FileSearchSession.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FileSearchSession.swift; sourceTree = "<group>"; };
 		16C76C7881BB10A7B3898CE6 /* UpcomingWindow.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UpcomingWindow.swift; sourceTree = "<group>"; };
@@ -2556,6 +2558,7 @@
 				7A0D6D8F46D109798772A844 /* CompletionFuzzyRanker.swift */,
 				B637E4B6B25222D8F4971FEF /* CompletionItem.swift */,
 				427ECA2AAC8E9CC0B6705158 /* CompletionQuery.swift */,
+				15A764237FD476D9B26E9A9C /* CompletionTemplate.swift */,
 			);
 			path = Model;
 			sourceTree = "<group>";
@@ -6210,6 +6213,7 @@
 				7E434A6711B54E1CD8634B0F /* CompletionPopupController.swift in Sources */,
 				CFFE665A471376A17451429A /* CompletionPopupView.swift in Sources */,
 				543E1D624AE423DB2F4E7EFE /* CompletionQuery.swift in Sources */,
+				E0720563BB0A612E5A3F59D0 /* CompletionTemplate.swift in Sources */,
 				290BA65B0267AE05889B82FC /* CompletionTriggerTap.swift in Sources */,
 				59F55E5B9AFA9FA8EB4FB08C /* ConfettiWindowController.swift in Sources */,
 				BBF08726570322527E925339 /* CountryZoneData.generated.swift in Sources */,

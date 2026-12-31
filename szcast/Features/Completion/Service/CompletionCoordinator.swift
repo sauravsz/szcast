@@ -44,6 +44,7 @@ final class CompletionCoordinator {
     @ObservationIgnored private let settings: AppSettings
     @ObservationIgnored private let injector: TextInjector
     @ObservationIgnored private let learningStore: BehaviorLearningStore
+    @ObservationIgnored private let snippetsStore: SnippetsStore?
     @ObservationIgnored private let pasteboard: NSPasteboard
     @ObservationIgnored private let showMessage: @MainActor (String, DialogTone) -> Void
     @ObservationIgnored private let accessibilityTrusted: () -> Bool
@@ -58,6 +59,8 @@ final class CompletionCoordinator {
     @ObservationIgnored private var observers: [NotificationToken] = []
 
     @ObservationIgnored private var catalogItems: [CompletionItem] = []
+    @ObservationIgnored private var snippetRecordsByKey: [String: CompletionSnippetRecord] = [:]
+    @ObservationIgnored private var snippetRecordsByID: [String: CompletionSnippetRecord] = [:]
     @ObservationIgnored private var activeTarget: InjectionTarget?
     @ObservationIgnored private var activeCaretRect: CGRect?
 
@@ -65,6 +68,7 @@ final class CompletionCoordinator {
         settings: AppSettings,
         injector: TextInjector,
         learningStore: BehaviorLearningStore,
+        snippetsStore: SnippetsStore? = nil,
         pasteboard: NSPasteboard = .general,
         showMessage: @escaping @MainActor (String, DialogTone) -> Void,
         accessibilityTrusted: @escaping () -> Bool = AXIsProcessTrusted,
@@ -77,6 +81,7 @@ final class CompletionCoordinator {
         self.settings = settings
         self.injector = injector
         self.learningStore = learningStore
+        self.snippetsStore = snippetsStore
         self.pasteboard = pasteboard
         self.showMessage = showMessage
         self.accessibilityTrusted = accessibilityTrusted
@@ -127,6 +132,9 @@ final class CompletionCoordinator {
         secureInputMonitor.start()
         handleSecureInputChanged(secureInputMonitor.isActive || secureEventInputEnabled())
         installObserversIfNeeded()
+        if let snippetsStore {
+            Task { await snippetsStore.start() }
+        }
         _ = triggerListener.start()
     }
 
@@ -222,8 +230,13 @@ final class CompletionCoordinator {
         detailScrollTick = 0
         detailScrollDirection = 0
 
-        // Avoid reading the pasteboard eagerly; read `starter:paste` only on acceptance.
-        catalogItems = CompletionItem.builtInStarterItems(clipboard: nil)
+        let userSnippets = snippetsStore.map {
+            CompletionTemplate.bridgeStoredSnippets($0.snippets, folders: $0.folders)
+        } ?? []
+        let catalog = CompletionTemplate.mergedCatalog(userSnippets: userSnippets)
+        snippetRecordsByKey = catalog.byKey
+        snippetRecordsByID = Dictionary(uniqueKeysWithValues: catalog.ordered.map { ($0.id, $0) })
+        catalogItems = catalog.ordered.map { $0.toCompletionItem() }
         refreshMatches()
 
         let controller = ensurePopupController()
@@ -412,78 +425,149 @@ final class CompletionCoordinator {
             queryDidChange()
         case .cheatSheet:
             dismiss()
-        case .text, .url, .path, .permission:
-            let textToInsert: String
-            if item.id == "starter:paste" {
-                guard let clipboardText = safeClipboardString() else {
-                    dismiss()
-                    showMessage("Clipboard item is concealed or empty.", .neutral)
-                    return
+        case .text, .url:
+            let record = snippetRecordsByID[item.id]
+            let rawTemplate = record?.rawTemplate ?? item.insertionText
+            let needsClipboard = CompletionTemplate.referencesClipboard(
+                rawTemplate,
+                snippets: snippetRecordsByKey,
+                rootKey: record?.key)
+            let clipboardSnapshot = needsClipboard ? safeClipboardString() : nil
+            if rawTemplate.trimmingCharacters(in: .whitespacesAndNewlines) == "{{clipboard}}",
+                clipboardSnapshot == nil
+            {
+                dismiss()
+                showMessage("Clipboard item is concealed or empty.", .neutral)
+                return
+            }
+
+            let now = Date()
+            let context = CompletionTemplate.Context(now: now, clipboard: { clipboardSnapshot })
+            let expansion = CompletionTemplate.expand(
+                rawTemplate,
+                snippets: snippetRecordsByKey,
+                context: context,
+                rootKey: record?.key)
+            var textToInsert = expansion.text
+            var cursorOffset = expansion.cursorOffsetFromEnd ?? item.cursorOffsetFromEnd
+            if record?.isStoredSnippet == true,
+                textToInsert.contains("{"),
+                !textToInsert.contains("{{")
+            {
+                let legacyContext = SnippetTemplateEngine.ExpansionContext(
+                    clipboard: clipboardSnapshot ?? "",
+                    selection: "",
+                    now: now,
+                    calendar: context.calendar,
+                    locale: context.locale,
+                    timeZone: context.timeZone)
+                let legacy = SnippetTemplateEngine.expand(text: textToInsert, context: legacyContext)
+                textToInsert = legacy.text
+                if cursorOffset == nil {
+                    cursorOffset = legacy.cursorOffsetFromEnd
                 }
-                textToInsert = clipboardText
-            } else {
-                textToInsert = item.insertionText
             }
 
-            let target = activeTarget
-            let trigger = activeTrigger
-            let querySnapshot = parsedQuery.searchTerm
-            let deletionCount = CompletionQuery.totalDeletionLength(
-                trigger: trigger,
-                rawQuery: rawQuery,
-                consumeTypedQuery: true)
-
-            dismiss()
-
-            if item.isRecordableInLearning {
-                let context = LearningContext.capture(
-                    frontmostBundleID: target?.externalApp?.bundleIdentifier)
-                learningStore.recordInteraction(
-                    scope: .contextualCompletion,
-                    itemKey: item.id,
-                    query: querySnapshot.isEmpty ? nil : querySnapshot,
-                    signal: .paste,
-                    path: item.filePath,
-                    context: context)
-            }
-
-            injector.deliver(
-                InjectedText(textToInsert, cursorOffsetFromEnd: item.cursorOffsetFromEnd),
-                target: target,
-                expectedKeyword: trigger,
-                keywordLength: deletionCount,
-                automaticGeneration: nil)
+            deliverAcceptedItem(item, text: textToInsert, cursorOffsetFromEnd: cursorOffset)
+        case .path, .permission:
+            deliverAcceptedItem(
+                item,
+                text: item.insertionText,
+                cursorOffsetFromEnd: item.cursorOffsetFromEnd)
         }
+    }
+
+    private func deliverAcceptedItem(
+        _ item: CompletionItem,
+        text: String,
+        cursorOffsetFromEnd: Int?
+    ) {
+        let target = activeTarget
+        let trigger = activeTrigger
+        let querySnapshot = parsedQuery.searchTerm
+        let deletionCount = CompletionQuery.totalDeletionLength(
+            trigger: trigger,
+            rawQuery: rawQuery,
+            consumeTypedQuery: true)
+
+        dismiss()
+
+        if item.isRecordableInLearning {
+            let context = LearningContext.capture(
+                frontmostBundleID: target?.externalApp?.bundleIdentifier)
+            learningStore.recordInteraction(
+                scope: .contextualCompletion,
+                itemKey: item.id,
+                query: querySnapshot.isEmpty ? nil : querySnapshot,
+                signal: .paste,
+                path: item.filePath,
+                context: context)
+        }
+
+        injector.deliver(
+            InjectedText(text, cursorOffsetFromEnd: cursorOffsetFromEnd),
+            target: target,
+            expectedKeyword: trigger,
+            keywordLength: deletionCount,
+            automaticGeneration: nil)
     }
 
     private func copyRaw() {
         guard let item = selectedItem else { return }
-        if item.id == "starter:paste" {
-            showMessage("Clipboard snippet already mirrors the clipboard.", .neutral)
-            return
-        }
+        let rawTemplate = snippetRecordsByID[item.id]?.rawTemplate ?? item.insertionText
         pasteboard.clearContents()
-        pasteboard.setString(item.insertionText, forType: .string)
-        showMessage("Copied raw value for \(item.label).", .success)
+        pasteboard.setString(rawTemplate, forType: .string)
+        showMessage("Copied raw template for \(item.label).", .success)
     }
 
     private func openURL() {
-        guard let item = selectedItem, item.isURL,
-            let rawURL = item.url,
-            let url = URL(string: rawURL),
-            let scheme = url.scheme?.lowercased(),
-            !scheme.isEmpty,
-            scheme != "file",
-            scheme != "javascript",
-            scheme != "data",
-            scheme != "vbscript"
+        guard let item = selectedItem, item.isURL else { return }
+        let record = snippetRecordsByID[item.id]
+        guard let rawURL = record?.url ?? item.url else { return }
+        let needsClipboard = CompletionTemplate.referencesClipboard(
+            rawURL,
+            snippets: snippetRecordsByKey,
+            rootKey: record?.key)
+        let clipboardSnapshot = needsClipboard ? safeClipboardString() : nil
+        let context = CompletionTemplate.Context(now: Date(), clipboard: { clipboardSnapshot })
+        let expanded = CompletionTemplate.expand(
+            rawURL,
+            snippets: snippetRecordsByKey,
+            context: context,
+            rootKey: record?.key
+        ).text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard CompletionSnippetRecord.isAllowedURLScheme(expanded),
+            let url = URL(string: expanded)
         else { return }
         dismiss()
         NSWorkspace.shared.open(url)
     }
 
     private func saveSnippet() {
-        showMessage("Saving snippets arrives with config support.", .neutral)
+        guard let item = selectedItem,
+            item.kind == .text || item.kind == .url,
+            !item.isSensitive
+        else { return }
+        let record = snippetRecordsByID[item.id]
+        if record?.isStoredSnippet == true || item.id.hasPrefix("stored:") {
+            showMessage("Already saved in your snippets.", .neutral)
+            return
+        }
+        guard let snippetsStore else {
+            showMessage("Snippet store is unavailable.", .neutral)
+            return
+        }
+        let rawTemplate = record?.rawTemplate ?? item.insertionText
+        let label = item.label
+        let snippet = Snippet(name: label, text: rawTemplate, keyword: item.key, isEnabled: true)
+        Task { @MainActor [weak self] in
+            do {
+                try await snippetsStore.create(snippet)
+                self?.showMessage("Saved \"\(label)\" as a snippet.", .success)
+            } catch {
+                self?.showMessage("Couldn't save \"\(label)\": \(error.localizedDescription)", .danger)
+            }
+        }
     }
 
     private func rescan() {
