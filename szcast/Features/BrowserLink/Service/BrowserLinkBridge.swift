@@ -2,6 +2,9 @@ import Darwin
 import Foundation
 import LocalAuthentication
 import os
+#if canImport(SzcastBrowserLinkCore)
+import SzcastBrowserLinkCore
+#endif
 
 /// Serves same-user local IPC for BrowserLinkHost across KeeSZ and Bitwarden without logging credentials.
 @MainActor

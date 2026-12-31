@@ -1,5 +1,8 @@
 import AppKit
 import SwiftUI
+#if canImport(SzcastBrowserLinkCore)
+import SzcastBrowserLinkCore
+#endif
 
 /// szcast's own dialogs; `NSAlert`'s nested run loop would let hotkeys stack them.
 @MainActor

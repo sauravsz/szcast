@@ -2,6 +2,9 @@ import AppKit
 import Darwin
 import Foundation
 import LocalAuthentication
+#if canImport(SzcastBrowserLinkCore)
+import SzcastBrowserLinkCore
+#endif
 
 /// Bridges browser native-messaging stdio to szcast's same-user local autofill socket.
 @main

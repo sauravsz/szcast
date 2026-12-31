@@ -2,11 +2,11 @@ import Darwin
 import Foundation
 
 /// Vault backing a matched browser autofill entry.
-enum BrowserCredentialSource: String, Codable, Sendable, Equatable, CaseIterable {
+public enum BrowserCredentialSource: String, Codable, Sendable, Equatable, CaseIterable {
     case keesz
     case bitwarden
 
-    var displayName: String {
+    public var displayName: String {
         switch self {
         case .keesz: "KeeSZ"
         case .bitwarden: "Bitwarden"
@@ -15,17 +15,17 @@ enum BrowserCredentialSource: String, Codable, Sendable, Equatable, CaseIterable
 }
 
 /// Minimal non-sensitive projection used for domain matching before any secret is redeemed.
-struct BrowserCredentialCandidate: Sendable, Equatable {
-    let source: BrowserCredentialSource
-    let id: String
-    let title: String
-    let username: String
-    let urls: [String]
-    let hasPassword: Bool
-    let isInRecycleBin: Bool
-    let reprompt: Bool
+public struct BrowserCredentialCandidate: Sendable, Equatable {
+    public let source: BrowserCredentialSource
+    public let id: String
+    public let title: String
+    public let username: String
+    public let urls: [String]
+    public let hasPassword: Bool
+    public let isInRecycleBin: Bool
+    public let reprompt: Bool
 
-    init(
+    public init(
         source: BrowserCredentialSource = .keesz,
         id: String,
         title: String,
@@ -45,7 +45,7 @@ struct BrowserCredentialCandidate: Sendable, Equatable {
         self.reprompt = reprompt
     }
 
-    var displayLabel: String {
+    public var displayLabel: String {
         let cleanTitle = title.trimmingCharacters(in: .whitespacesAndNewlines)
         let cleanUser = username.trimmingCharacters(in: .whitespacesAndNewlines)
         let base: String
@@ -63,10 +63,10 @@ struct BrowserCredentialCandidate: Sendable, Equatable {
 }
 
 /// Matches HTTPS hostnames strictly by exact host or `www.` equivalence to prevent subdomain leaks.
-enum BrowserSiteMatcher {
-    static let maxMatches = 20
+public enum BrowserSiteMatcher {
+    public static let maxMatches = 20
 
-    static func normalizedHost(from rawURL: String) -> String? {
+    public static func normalizedHost(from rawURL: String) -> String? {
         let trimmed = rawURL.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty, !trimmed.contains(where: { $0.isWhitespace || $0.isNewline }) else {
             return nil
@@ -81,7 +81,7 @@ enum BrowserSiteMatcher {
         return BrowserSite(host)?.hostname
     }
 
-    static func matchKind(entryURL: String, site: BrowserSite) -> Int? {
+    public static func matchKind(entryURL: String, site: BrowserSite) -> Int? {
         guard let entryHost = normalizedHost(from: entryURL) else { return nil }
         if entryHost == site.hostname { return 0 }
         let strippedEntry = entryHost.hasPrefix("www.") ? String(entryHost.dropFirst(4)) : entryHost
@@ -90,7 +90,7 @@ enum BrowserSiteMatcher {
         return nil
     }
 
-    static func bestMatchRank(urls: [String], site: BrowserSite) -> Int? {
+    public static func bestMatchRank(urls: [String], site: BrowserSite) -> Int? {
         var best: Int?
         for url in urls {
             guard let rank = matchKind(entryURL: url, site: site) else { continue }
@@ -104,12 +104,12 @@ enum BrowserSiteMatcher {
         return best
     }
 
-    static func matches(_ entry: BrowserCredentialCandidate, site: BrowserSite) -> Bool {
+    public static func matches(_ entry: BrowserCredentialCandidate, site: BrowserSite) -> Bool {
         guard !entry.isInRecycleBin, entry.hasPassword || !entry.username.isEmpty else { return false }
         return bestMatchRank(urls: entry.urls, site: site) != nil
     }
 
-    static func match(
+    public static func match(
         entries: [BrowserCredentialCandidate], for site: BrowserSite
     ) -> [BrowserCredentialCandidate] {
         var ranked: [(rank: Int, candidate: BrowserCredentialCandidate)] = []
@@ -131,15 +131,15 @@ enum BrowserSiteMatcher {
     }
 }
 
-struct BrowserLinkRequest: Codable, Sendable, Equatable {
-    let version: String
-    let action: String
-    let requestID: String
-    let hostname: String
-    let index: String?
-    let vault: String?
+public struct BrowserLinkRequest: Codable, Sendable, Equatable {
+    public let version: String
+    public let action: String
+    public let requestID: String
+    public let hostname: String
+    public let index: String?
+    public let vault: String?
 
-    init(
+    public init(
         version: String,
         action: String,
         requestID: String,
@@ -156,21 +156,21 @@ struct BrowserLinkRequest: Codable, Sendable, Equatable {
     }
 }
 
-struct BrowserLinkResponse: Codable, Sendable, Equatable {
-    let version: String
-    let requestID: String
-    let status: String
-    let count: String?
-    let labels: [String]?
-    let sources: [String]?
-    let reprompt: [Bool]?
-    let canUnlock: Bool?
-    let lockedVaults: [String]?
-    let unlockableVaults: [String]?
-    let username: String?
-    let password: String?
+public struct BrowserLinkResponse: Codable, Sendable, Equatable {
+    public let version: String
+    public let requestID: String
+    public let status: String
+    public let count: String?
+    public let labels: [String]?
+    public let sources: [String]?
+    public let reprompt: [Bool]?
+    public let canUnlock: Bool?
+    public let lockedVaults: [String]?
+    public let unlockableVaults: [String]?
+    public let username: String?
+    public let password: String?
 
-    init(
+    public init(
         version: String = "2",
         requestID: String,
         status: String,
@@ -200,11 +200,11 @@ struct BrowserLinkResponse: Codable, Sendable, Equatable {
 }
 
 /// Shared 4-byte little-endian length-prefixed JSON framing over stdio and AF_UNIX sockets.
-enum BrowserLinkIPC {
-    static let maxRequestBytes = 1024
-    static let maxResponseBytes = 16_384
+public enum BrowserLinkIPC {
+    public static let maxRequestBytes = 1024
+    public static let maxResponseBytes = 16_384
 
-    static func encodeFrame<T: Encodable>(_ value: T, limit: Int = maxResponseBytes) throws -> Data {
+    public static func encodeFrame<T: Encodable>(_ value: T, limit: Int = maxResponseBytes) throws -> Data {
         let body = try JSONEncoder().encode(value)
         guard (1...limit).contains(body.count) else {
             throw CocoaError(.coderInvalidValue)
@@ -215,7 +215,7 @@ enum BrowserLinkIPC {
         return frame
     }
 
-    static func decodeFrame<T: Decodable>(
+    public static func decodeFrame<T: Decodable>(
         _ type: T.Type, from data: Data, limit: Int = maxResponseBytes
     ) throws -> T? {
         guard data.count >= 4 else { return nil }
@@ -224,7 +224,7 @@ enum BrowserLinkIPC {
         return try JSONDecoder().decode(type, from: data.subdata(in: 4..<(4 + length)))
     }
 
-    static func readExact(fd: Int32, count: Int) -> Data? {
+    public static func readExact(fd: Int32, count: Int) -> Data? {
         var buffer = [UInt8](repeating: 0, count: count)
         var offset = 0
         while offset < count {
@@ -243,7 +243,7 @@ enum BrowserLinkIPC {
         return Data(buffer)
     }
 
-    static func readFrame<T: Decodable>(
+    public static func readFrame<T: Decodable>(
         _ type: T.Type, fd: Int32, limit: Int = maxRequestBytes
     ) -> T? {
         guard let header = readExact(fd: fd, count: 4) else { return nil }
@@ -253,7 +253,7 @@ enum BrowserLinkIPC {
     }
 
     @discardableResult
-    static func writeAll(fd: Int32, data: Data) -> Bool {
+    public static func writeAll(fd: Int32, data: Data) -> Bool {
         data.withUnsafeBytes { raw -> Bool in
             guard let base = raw.baseAddress else { return false }
             var offset = 0
@@ -271,7 +271,7 @@ enum BrowserLinkIPC {
         }
     }
 
-    static func makeUnixAddress(path: String) -> sockaddr_un? {
+    public static func makeUnixAddress(path: String) -> sockaddr_un? {
         var address = sockaddr_un()
         address.sun_family = sa_family_t(AF_UNIX)
         let bytes = Array(path.utf8CString)
@@ -285,7 +285,7 @@ enum BrowserLinkIPC {
         return address
     }
 
-    static func applySocketTimeout(fd: Int32, seconds: Int) {
+    public static func applySocketTimeout(fd: Int32, seconds: Int) {
         var tv = timeval(tv_sec: seconds, tv_usec: 0)
         _ = withUnsafePointer(to: &tv) { ptr in
             setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, ptr, socklen_t(MemoryLayout<timeval>.size))
@@ -295,14 +295,14 @@ enum BrowserLinkIPC {
         }
     }
 
-    static func isSameUser(fd: Int32) -> Bool {
+    public static func isSameUser(fd: Int32) -> Bool {
         var uid: uid_t = 0
         var gid: gid_t = 0
         guard getpeereid(fd, &uid, &gid) == 0 else { return false }
         return uid == getuid()
     }
 
-    static func send(
+    public static func send(
         _ request: BrowserLinkRequest, to socketURL: URL, timeoutSeconds: Int = 45
     ) -> BrowserLinkResponse? {
         guard let address = makeUnixAddress(path: socketURL.path),
