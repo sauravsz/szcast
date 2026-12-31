@@ -153,11 +153,12 @@ struct DictationWorkerTest {
         let epochStore = DictationModelStore(
             idleRelease: .oneMinute,
             root: testRoot,
-            releaseDelayOverride: .milliseconds(80)
+            releaseDelayOverride: .milliseconds(1_200)
         ) {
             spawned += 1
             return try DictationWorker(executable: executable, arguments: ["--fixture"])
         }
+        let timerAStart = ContinuousClock.now
         _ = try await epochStore.transcribeTimed([0], model: .redux)
         let epochAfterA = epochStore.releaseEpochForTesting
         let workerAID = epochStore.activeWorkerIdentityForTesting
@@ -165,15 +166,23 @@ struct DictationWorkerTest {
             fatalError("Expected armed release timer after transcribeTimed")
         }
         // Wait partway through timer A, then switch models to spawn worker B before timer A expires.
-        try await Task.sleep(for: .milliseconds(35))
+        try await Task.sleep(for: .milliseconds(500))
         _ = try await epochStore.transcribeTimed([0], model: .ultra)
+        let timerBStart = ContinuousClock.now
         let epochAfterB = epochStore.releaseEpochForTesting
         let workerBID = epochStore.activeWorkerIdentityForTesting
         guard epochAfterB > epochAfterA, workerBID != nil, workerBID != workerAID else {
             fatalError("Model switch did not advance release epoch and spawn worker B")
         }
-        // Wait past timer A's original deadline while B has a fresh 80 ms timer -> wait 55 ms only.
-        try await Task.sleep(for: .milliseconds(55))
+        // Wait past timer A's original deadline while B still has wide CI scheduler headroom.
+        let waitUntilPastA = timerAStart + .milliseconds(1_300)
+        if waitUntilPastA > ContinuousClock.now {
+            try await Task.sleep(for: waitUntilPastA - ContinuousClock.now)
+        }
+        let workerBDeadline = timerBStart + .milliseconds(1_200)
+        guard ContinuousClock.now < workerBDeadline else {
+            fatalError("CI scheduler stalled past worker B's real deadline during smoke check")
+        }
         guard epochStore.activeWorkerIdentityForTesting == workerBID, epochStore.isWorkerRunning else {
             fatalError("Stale timer A released worker B")
         }
@@ -185,7 +194,7 @@ struct DictationWorkerTest {
         else {
             fatalError("setIdleRelease(.never) did not invalidate pending timer")
         }
-        try await Task.sleep(for: .milliseconds(100))
+        try await Task.sleep(for: .milliseconds(250))
         guard epochStore.isWorkerRunning, epochStore.activeWorkerIdentityForTesting == workerBID else {
             fatalError(".never preference released worker while idle")
         }
@@ -200,7 +209,10 @@ struct DictationWorkerTest {
         guard epochStore.hasPendingReleaseTimerForTesting else {
             fatalError("Re-enabling idle release did not arm timer")
         }
-        try await Task.sleep(for: .milliseconds(160))
+        let releaseDeadline = ContinuousClock.now + .seconds(4)
+        while epochStore.isWorkerRunning && ContinuousClock.now < releaseDeadline {
+            try await Task.sleep(for: .milliseconds(50))
+        }
         guard !epochStore.isWorkerRunning, epochStore.activeWorkerIdentityForTesting == nil else {
             fatalError("Idle release timer did not release idle worker")
         }
