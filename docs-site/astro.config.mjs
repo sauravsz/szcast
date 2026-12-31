@@ -80,6 +80,15 @@ export default defineConfig({
           ],
         },
         {
+          label: 'Core Features',
+          items: [
+            { label: 'Core Features Overview', slug: 'features' },
+            { label: 'Clipboard & Snippets', slug: 'features/clipboard-and-snippets' },
+            { label: 'Notes & Window Management', slug: 'features/notes-and-windows' },
+            { label: 'Calculator, Emoji, Quicklinks & Files', slug: 'features/calculator-emoji-quicklinks' },
+          ],
+        },
+        {
           label: 'Dictation',
           items: [
             { label: 'Dictation Overview', slug: 'dictation' },
@@ -87,10 +96,18 @@ export default defineConfig({
           ],
         },
         {
+          label: 'Migration Guides',
+          items: [
+            { label: 'Migrate from Raycast', slug: 'guides/migrate-from-raycast' },
+            { label: 'Migrate from Alfred', slug: 'guides/migrate-from-alfred' },
+          ],
+        },
+        {
           label: 'Privacy & Reference',
           items: [
             { label: 'Privacy & Usage Count', slug: 'privacy' },
             { label: 'How szcast Compares', slug: 'compare' },
+            { label: 'Deep Links', slug: 'reference/deep-links' },
             { label: 'Settings Map (34 Tabs)', slug: 'reference/settings-map' },
             { label: 'Changelog & Releases', slug: 'reference/changelog' },
           ],
