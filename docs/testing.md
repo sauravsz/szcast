@@ -11,11 +11,12 @@ The mechanical bar, in one place so it cannot drift. All five pass before a chan
 | --- | --- |
 | The harnesses | `./Scripts/run-tests.sh` |
 | Lint, settings search, translations and migrations | `./Scripts/lint.sh` |
+| Quality budgets (zero non-redacted SwiftLint warnings/errors, file-size and resource ratchets) | `./Scripts/check-quality-budgets.sh` |
 | Pure-layer purity | `grep -rln 'import AppKit\|import SwiftUI\|import Cocoa' szcast/Features/*/Model/` |
 | A clean build | `xcodebuild … -configuration Debug CODE_SIGNING_ALLOWED=NO`, zero **new** warnings |
 | Docs still true | any doc your change made wrong, fixed in the same commit |
 
-PR checks run in `.github/workflows/ci.yml` (Node usage tests, static checks, `lint.sh`, core non-redacted harnesses, and unsigned Debug build). Run the relevant items locally before committing too; the manual sweep at the
+PR checks run in `.github/workflows/ci.yml` (Node usage tests, static checks, `lint.sh`, `check-quality-budgets.sh`, core non-redacted harnesses including `browser-link-test`, `dictation-test`, and `command-workflow-test`, and unsigned Debug build). Run the relevant items locally before committing too; the manual sweep at the
 end of this file is the sixth, judged by what you touched.
 
 ## The harnesses
@@ -145,7 +146,9 @@ If a change touches anything in the right column, the harness on the left is man
 | `hotkey-dispatch-test` | `HotKeys/Service/HotKeyManager.swift` — Secure Input side isolation, shared Control registrations, press/release routing, recording and cancellation; isolated preferences and simulated Carbon registration |
 | `deeplink-test` | `DeepLinks/Model/`, `HotKeys/Model/HotKeyAction+EntryID.swift`, `Settings/SettingsTab.swift` — every bindable command, window command and system action round-trips through its link and its entry ID, stored rows by UUID, snippet paths through percent-encoding, case folding, the channel's scheme, the links that must not resolve (Raycast schemes, the `extensions` host), input decoding, encoding and its refusals (bytes, not characters), batches, field filling, consent classes and keys, the quicklink loop rule, note, chat and window-size links, and every Settings tab slug |
 | `dictation-key-test` | `HotKeys/Service/DictationKeyManager.swift` — shared and separate preference domains, ownership handoff through the real health ticker, and retry cancellation on unbind or termination; isolated preferences, lock files and simulated keyboards |
-| `dictation-test` | `Dictation/Model/DictationModel.swift`, `DictationTextFormatter.swift` — model paths and text formatting |
+| `dictation-test` | `Dictation/Model/DictationModel.swift`, `DictationTextFormatter.swift` — model paths, text formatting, and KeeSZ/secret exclusion checks |
+| `browser-link-test` | `BrowserLink/Model/BrowserLinkProtocol.swift`, `BrowserSite.swift` — protocol message encoding/decoding and site matching |
+| `command-workflow-test` | `CustomCommands/Model/CustomCommand.swift`, `Service/CommandWorkflow.swift` — workflow storage, step execution, branches, validation, cancellation, and history |
 | `dictation-field-test` | Composer rebinding and teardown, field-scoped dictation cancellation, and queued insertion validity; synthetic capture and real AppKit editors |
 | `dictation-cue-test` | System dictation sound paths, stop-before-play ordering and missing resources, without playing audio |
 | `dictation-volume-test` | Volume recovery across fade steps, user changes, output switching, failed writes and cancellation; injected audio controls only |
@@ -414,6 +417,22 @@ Measured at the end of the 2026 refactor, on `main`. Useful as orders of magnitu
 
 Launch time, allocation counts and RSS have never been captured as numbers. The signposts are in place,
 so any of them can be taken from `main` whenever a change makes it worth knowing.
+
+#### December 2026 CI & scale snapshot (non-redacted)
+
+The repo has grown substantially beyond the post-refactor table above; `Scripts/check-quality-budgets.sh`
+ratchets these current ceilings in CI:
+
+| Metric | Value | Budget |
+| --- | --- | --- |
+| Non-redacted Swift files / lines | 1,174 files, 279,303 lines | — |
+| Non-generated files > 1,500 lines | 14 files (`RootPaletteView.swift`: 2,575 lines) | ≤ 14 files, max 2,600 lines |
+| Non-generated files > 1,000 lines | 36 files | informational |
+| Non-redacted SwiftLint errors / warnings | 0 / 0 | 0 / 0 |
+| `szcast/Resources/Localizable.xcstrings` | 7,036,553 B | ≤ 8 MiB |
+| `szcast/Resources/` total (excl. `.DS_Store`) | 25,025,067 B (23.87 MiB) | ≤ 32 MiB |
+| `browser-link-test` (local headless) | 1.1s run, 5.6s compile (7.08s wall) | CI-gated |
+| `dictation-test` (local headless) | 2.3s run, 45.3s compile (48.21s wall) | CI-gated |
 
 ## Manual regression sweep
 

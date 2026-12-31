@@ -3,12 +3,15 @@
 How a build reaches a user. The local development loop is in [development.md](development.md);
 the signing identity itself is in [signing.md](signing.md).
 
-> **This fork releases by hand.** Releases are self-signed with `szcast Self-Signed` and are **not
-> notarized**, so there is no Developer ID chain: users right-click → Open once. The sections below
-> describing the CI workflow, notarization and the `universal` job document the upstream pipeline —
-> `release.yml` is kept intact but **cannot run** without a Developer ID certificate and an App Store
-> Connect key, and it fails loudly at its first signing step. Everything up to and including
-> "Packaging a DMG locally" is what actually applies here. `v1.0.0` was produced that way.
+> **This fork releases by hand.** **Apple Developer ID signing and notarization are deferred to
+> December 2027.** Until then, releases stay on the unsigned / self-signed (`szcast Self-Signed`)
+> arm64-only technical-beta track — there is no Developer ID chain or Homebrew cask, and users
+> right-click → Open once. The sections below describing the CI release workflow, notarization and
+> the `universal` job document the upstream pipeline; `release.yml` is kept intact but **cannot run**
+> without a Developer ID certificate and an App Store Connect key, and fails loudly at its first
+> signing step. Everything up to and including "Packaging a DMG locally" and the
+> [Release readiness checklist](#release-readiness-checklist) is what actually applies here.
+> `v1.0.0` was produced that way.
 
 ## Packaging a DMG locally
 
@@ -22,9 +25,12 @@ It builds a Release `szcast.app` signed with `szcast Self-Signed` and packs it w
 
 ## Signing & Gatekeeper
 
-CI releases are signed with the team's Developer ID, notarized and stapled, so a downloaded DMG
-opens without a Gatekeeper warning. Local builds, `build-dmg.sh` included, keep signing with
-`szcast Self-Signed` and are never notarized. Full details in [signing.md](signing.md).
+Apple Developer ID enrollment and notarization are **deferred to December 2027**. Until that decision
+is revisited, this fork ships on the unsigned / self-signed (`szcast Self-Signed`) technical-beta
+track (arm64 only, manual DMG distribution, right-click → Open on first launch). Local builds,
+`build-dmg.sh` included, sign with `szcast Self-Signed` and are never notarized. When Developer ID
+secrets are later configured, CI releases will sign with Developer ID, notarize and staple so
+downloaded DMGs open without a Gatekeeper warning. Full details in [signing.md](signing.md).
 
 ## How the in-app updater consumes a release
 
@@ -52,8 +58,66 @@ dragging the app out of the DMG. A cask would need a notarized build to be worth
 
 ## Pull request review
 
-There is no CI workflow and no automated reviewer, so the whole bar in
-[testing.md](testing.md#definition-of-done) is run locally before a PR is opened.
+`.github/workflows/ci.yml` runs automated PR checks on every push to `main` and pull request: Node
+usage tests, settings-search catalog check, localization catalog check, migration immutability,
+pure `Model/` import ratchet, `Scripts/lint.sh`, `Scripts/check-quality-budgets.sh`, the core
+non-redacted Swift test harnesses, and an unsigned Debug compile check. Run the full relevant set
+from [testing.md](testing.md#definition-of-done) locally before opening a PR; there is no automated
+code-review bot or UI test runner, so visual sign-off stays manual.
+
+## Release readiness checklist
+
+Run this checklist before tagging or sharing any manual self-signed DMG (`vMAJOR.MINOR.PATCH` or
+`vMAJOR.MINOR.PATCH-beta.N`):
+
+### 1. Pre-build checks
+
+- [ ] Confirm `MARKETING_VERSION` in `project.yml` matches the intended tag and run `xcodegen generate` only if `project.yml` changed.
+- [ ] Run `./Scripts/check-migrations.sh` on full git history so shipped migrations are removed ([migrations.md](migrations.md)).
+- [ ] Confirm `./Scripts/lint.sh` and `./Scripts/check-quality-budgets.sh` pass with zero errors and zero non-redacted SwiftLint warnings.
+- [ ] Confirm `node Scripts/check-settings-search.js`, `node Scripts/check-localizations.js`, and `npm run test:usage` pass.
+- [ ] Run the pure-layer import check from [testing.md](testing.md#purity-checks) and confirm no unapproved AppKit/SwiftUI/Cocoa imports entered `Model/`.
+- [ ] Verify no credentials, `.kdbx`/`.kdb`, backup archives, or local secrets are staged or tracked in git.
+
+### 2. Pre-release verification
+
+- [ ] Confirm `.github/workflows/ci.yml` is green on the target commit (all `checks` and `macos` steps).
+- [ ] Run the relevant local harnesses via `./Scripts/run-tests.sh` (full suite before a stable tag).
+- [ ] Run `xcodebuild build -project szcast.xcodeproj -scheme Szcast -configuration Release CODE_SIGNING_ALLOWED=NO` with zero new warnings.
+- [ ] Confirm `szcast Self-Signed` identity is trusted locally (`security find-identity -v -p codesigning`) for TCC continuity across installs.
+- [ ] Produce DMG via `./Scripts/build-dmg.sh <version>` and confirm arm64 slices on the main app and bundled helpers (`ClipboardTextHelper`, `FileIndexHelper`, `szcast Dictation`).
+- [ ] Run `./Scripts/verify-signature.sh` on the packaged `.app` and confirm `ditto -c -k --keepParent --sequesterRsrc` zip signature if publishing an updater asset alongside the DMG.
+
+### 3. Baseline performance comparison
+
+Compare against the recorded baselines in [testing.md](testing.md#recorded-baselines) on an idle machine using the same build configuration:
+
+- [ ] **Build & binary size:** Release binary growth under **2%** for an ordinary change; note exact byte delta if a feature bundle changed.
+- [ ] **Harness timing:** Record wall time for `./Scripts/run-tests.sh` (and note outliers such as `dictation-test` compile time, ~45s locally).
+- [ ] **Dictation timing:** Run `./Scripts/benchmark-dictation.sh /path/to/sample.wav` (or `--synthetic` for CI-safe conditioning/mel/formatting checks) and compare load time, transcription time, and helper `phys_footprint`.
+- [ ] **Memory & launch:** Spot-check Activity Monitor resident memory stays under the **100 MB** ceiling in idle/palette use (and returns to baseline after closing the palette).
+
+### 4. Critical workflow smoke tests
+
+Test against the built Release artifact (or `szcast Dev.app` first for channel-isolated checks):
+
+- [ ] **Launcher & palette:** Summon/dismiss hotkey, compact-to-expanded transition, search/ranking, Escape / `⌘esc`, and Pop to Root Search.
+- [ ] **Clipboard:** Text/image copy capture, search, pin, paste-back into prior app, and excluded-app filtering.
+- [ ] **Dictation:** Mic capture, local transcription, formatting/insertion, cancel without pasting, and helper teardown.
+- [ ] **Window management & hotkeys:** Window placement command, double-tap/Hyper binding check, and focus return.
+- [ ] **Settings & backup:** Sidebar search jump + flash, toggle persistence across relaunch, and `.szcast` export/import round-trip.
+- [ ] **Appearance & a11y:** Verify Dark and Light over a bright desktop wallpaper, plus Reduce Motion and Reduce Transparency.
+
+### 5. Regression check
+
+- [ ] Walk every scoped manual-sweep section in [testing.md](testing.md#manual-regression-sweep) matching the commits since the previous tag.
+- [ ] Check all links and numbers in release notes (`./Scripts/release-notes.sh` dry run) and confirm self-signed install instructions (right-click → Open, Developer ID deferred to December 2027) are accurate.
+
+### 6. Rollback readiness
+
+- [ ] Keep the previous known-good DMG/zip and its git tag intact on GitHub Releases (never delete or overwrite a published tag).
+- [ ] Confirm any settings or data-format changes remain safe on rollback or clearly warn users to export a `.szcast` backup before upgrading.
+- [ ] Verify rollback procedure: quit szcast, replace `/Applications/szcast.app` with the previous DMG's app bundle, relaunch, and confirm TCC grants remain intact under the same `szcast Self-Signed` identity.
 
 ## Releasing
 
