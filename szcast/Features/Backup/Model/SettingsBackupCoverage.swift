@@ -180,36 +180,8 @@ enum SettingsBackupCoverage {
             "The default model names an external AI destination; importing must not choose one.",
         AppSettingsKey.aiCleanupModel.rawValue:
             "The dictation cleanup AI model stays local to this Mac; importing must not choose one.",
-        AppSettingsKey.aiWebSearch.rawValue:
-            "Whether prompts may reach a search engine is a choice each Mac makes for itself.",
-        AppSettingsKey.aiChoices.rawValue:
-            "Changes the instructions every turn carries, and no other AI setting travels.",
-        AppSettingsKey.aiExpandsReasoning.rawValue:
-            "How much of a reply a reader sees unasked is this Mac's own choice, and no other AI "
-            + "setting travels.",
-        AppSettingsKey.aiResponseLength.rawValue:
-            "Response length shapes every AI reply on this Mac, and no other AI setting travels "
-            + "in a backup.",
-        AppSettingsKey.aiSystemPrompt.rawValue:
-            "Standing instructions to a model are the one AI setting that changes every answer; an "
-            + "import must not carry them onto another Mac unseen.",
-        AppSettingsKey.aiSystemPromptEnabled.rawValue:
-            "Governs whether a turn carries standing instructions at all, so it changes every answer "
-            + "the same way the prompt it gates does.",
-        AppSettingsKey.aiRetention.rawValue:
-            "How long conversations survive is a decision about the chats on this Mac, and an import "
-            + "must never arrive carrying an instruction to delete them.",
-        AppSettingsKey.aiOpensTo.rawValue:
-            "Whether chat reopens on an existing conversation depends on the history this Mac holds, "
-            + "which no other Mac has.",
-        AppSettingsKey.aiNewChatAfter.rawValue:
-            "Paces the same decision as the setting it accompanies, against conversations that stay "
-            + "on the Mac that had them.",
-        AppSettingsKey.aiToolRounds.rawValue:
-            "Decides how much a tool-driven reply may spend on this Mac's own connections; no other "
-            + "AI setting travels, and an import must not raise a spending limit unasked.",
-        AppSettingsKey.aiAgentMemory.rawValue:
-            "Opt-in toggle allowing Agent Mode to read and write <workdir>/memory/MEMORY.md on this Mac.",
+        AppSettingsKey.notetakerModel.rawValue:
+            "The Notetaker AI model stays local to this Mac; importing must not choose one.",
         AppSettingsKey.aiShownModels.rawValue:
             "Names the models of this Mac's own installed tools and connections, which another Mac "
             + "may not have.",
@@ -218,12 +190,6 @@ enum SettingsBackupCoverage {
         AppSettingsKey.aiInstalledOverrides.rawValue:
             "Names a command to run and the variables to run it with; an import must never decide "
             + "which program this Mac launches.",
-        AppSettingsKey.mcpEnabled.rawValue:
-            "Doubles as consent to run third-party MCP servers, one of which is a local process; a "
-            + "flag that grants a capability is never carried by a backup.",
-        AppSettingsKey.mcpServers.rawValue:
-            "An MCP server is a source of executable code and a destination for chat context, and "
-            + "it is meaningless without the machine-local Keychain secrets it describes.",
         AppSettingsKey.quickActionsEnabled.rawValue:
             "Grants keystroke delivery into other apps through the Accessibility permission, and a "
             + "flag that grants a capability is never carried by a backup.",
@@ -267,8 +233,6 @@ enum SettingsBackupCoverage {
             "Focus timer long break duration is a local preference on this Mac.",
         AppSettingsKey.focusTimerShowsInMenuBar.rawValue:
             "Focus timer menu bar display is a local preference on this Mac.",
-        AppSettingsKey.webSearchProvider.rawValue:
-            "Web search engine selection is a local preference on this Mac.",
         AppSettingsKey.launcherRowTitleFontSize.rawValue:
             "Launcher typography sizing is a display-local preference on this Mac.",
         AppSettingsKey.launcherRowSubtitleFontSize.rawValue:
@@ -291,12 +255,6 @@ enum SettingsBackupCoverage {
             "App exclusions list references applications local to this Mac.",
         AppSettingsKey.adaptiveLearningExcludedPaths.rawValue:
             "Folder exclusions list references filesystem paths local to this Mac.",
-        AppSettingsKey.chatFontSize.rawValue:
-            "AI Chat typography sizing is a display-local preference on this Mac.",
-        AppSettingsKey.chatFontFamily.rawValue:
-            "AI Chat font family depends on fonts installed on this Mac.",
-        AppSettingsKey.chatCodeFontFamily.rawValue:
-            "AI Chat code font family depends on fonts installed on this Mac.",
         AppSettingsKey.dictationTranscriptionProvider.rawValue:
             "Transcription provider preference stays local to this Mac.",
         AppSettingsKey.dictationCloudSpeechProvider.rawValue:
@@ -389,12 +347,8 @@ enum SettingsBackupCoverage {
             "Call-end auto-stop preference stays local to this Mac.",
         AppSettingsKey.notetakerMaxDurationMinutes.rawValue:
             "Maximum recording length cap stays local to this Mac.",
-        AppSettingsKey.notetakerDefaultTemplateID.rawValue:
-            "Default meeting note template references local templates on this Mac.",
         AppSettingsKey.notetakerAutonomy.rawValue:
             "Meeting summary synthesis autonomy stays local to this Mac.",
-        AppSettingsKey.notetakerUseFallbackProviders.rawValue:
-            "Notetaker AI fallback provider routing stays local to this Mac.",
         AppSettingsKey.displayTweaksEnabled.rawValue:
             "Display LUT calibration is local to this Mac's attached screens.",
         AppSettingsKey.displayTweaksDisplayID.rawValue:

@@ -37,36 +37,6 @@ extension AppCore {
             }
             FormTextArea.defaultEmojiSuggestionProvider = emojiProvider
             NoteTextView.defaultEmojiSuggestionProvider = emojiProvider
-            ComposerTextView.defaultEmojiSuggestionProvider = emojiProvider
-            ComposerTextView.defaultMentionSuggestionProvider = { [weak self] text, cursor in
-                guard let self,
-                      let trigger = InlineMentionCompletionService.shared.detectTrigger(in: text, cursorLocation: cursor) else {
-                    return nil
-                }
-                let activeChat = aiChatCoordinator.chats.window
-                let skillSlugs: [String]
-                let workFiles: [String]
-                if activeChat.agentConfig.isEnabled {
-                    skillSlugs = AgentSkillLoader.loadSkills(
-                        workDirectory: activeChat.agentConfig.workDirectoryURL
-                    ).map(\.slug)
-                    workFiles = activeChat.agentConfig.workDirectoryURL.map {
-                        WorkDirectoryFileIndex.listRelativeFiles(in: $0, limit: 200)
-                    } ?? []
-                } else {
-                    skillSlugs = []
-                    workFiles = []
-                }
-                let suggestions = InlineMentionCompletionService.shared.suggestions(
-                    for: trigger.token,
-                    mcpSlugs: mcpCoordinator.slugs,
-                    promptSlugs: chatPrompts.prompts.map(\.slug),
-                    skillSlugs: skillSlugs,
-                    workDirectoryFiles: workFiles
-                )
-                guard !suggestions.isEmpty else { return nil }
-                return (trigger.range, suggestions)
-            }
 
             appIndex.start(settings: settings)
             WeatherService.shared.useFahrenheit = settings.weatherUseFahrenheit
@@ -84,8 +54,7 @@ extension AppCore {
             }
             installedAI.launchSettings = { [aiSettings] in aiSettings.launch(for: $0) }
             chatGPTSubscription.launchSettings = { [aiSettings] in aiSettings.launch(for: .codex) }
-            aiChatCoordinator.applyEnabled()
-            mcpCoordinator.applyEnabled()
+            quickAICoordinator.applyEnabled()
             customQuickActions.onChange = { [weak self] _ in
                 self?.quickActionCoordinator.applyCustomQuickActionsPresence()
             }
@@ -120,7 +89,7 @@ extension AppCore {
             paletteCoordinator.onLauncherShown = { [weak self] in
                 guard let self else { return }
                 self.appleShortcutCoordinator.refresh()
-                self.aiChatCoordinator.prepareSelectionForLauncher(
+                self.quickAICoordinator.prepareSelectionForLauncher(
                     from: self.paletteCoordinator.targetApp)
             }
             paletteCoordinator.onScreenOpening = { [weak self] mode in
@@ -414,7 +383,6 @@ extension AppCore {
             dictationCoordinator.prewarm()
         }
         if settingsCoordinator.focusExisting() { return }
-        if aiChatCoordinator.focusExisting() { return }
         if onboardingCoordinator.focusExisting() { return }
         if customCommandCoordinator.focusOutputWindow() { return }
         paletteCoordinator.showPalette(mode: .launcher, restoreAnyMode: true)
@@ -614,14 +582,11 @@ extension AppCore {
         CleanKeyboardService.shared.stopCleaning()
         DisplayTweaksService.shared.restoreGamma()
         displayOptionsObserver = nil
-        chatRouteObservation?.stop()
         observationStops.forEach { $0() }
         observationStops.removeAll()
         memoryPressureMonitor = nil
-        aiChats.reset()
+        quickAICoordinator.reset()
         chatGPTSubscription.stop()
-        mcpOAuth.stop()
-        mcp.stop()
         browserLinkBridge?.stop()
         browserLinkBridge = nil
         extensions.prepareForTermination()

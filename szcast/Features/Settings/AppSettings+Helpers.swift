@@ -5,7 +5,6 @@ extension AppSettings {
         let jakarta = BundledFontDefaults.family
         settingsFontFamily = jakarta
         launcherFontFamily = jakarta
-        defaults.set(jakarta, forKey: AppSettingsKey.chatFontFamily.rawValue)
     }
 
     var paletteMetrics: InterfaceMetrics {

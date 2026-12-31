@@ -95,7 +95,7 @@ extension RootPaletteView {
             guard vm.isVisible, vm.menuOpen, vm.mode == .ai, let modelMenu,
                 modelMenu.displayedQuery == vm.menuQuery
             else { return }
-            let coordinator = core.aiChatCoordinator
+            let coordinator = core.quickAICoordinator
             vm.dispatchModel(
                 at: index, displayed: modelMenu.visibleRows(vm.menuQuery),
                 current: { coordinator.modelOptions },
@@ -103,7 +103,7 @@ extension RootPaletteView {
                     performMenuItem(index, in: content) { coordinator.showSettings() }
                 },
                 selectModel: { option in
-                    performMenuItem(index, in: content) { coordinator.selectModel(option, in: quickAI) }
+                    performMenuItem(index, in: content) { coordinator.selectModel(option) }
                 })
             return
         }

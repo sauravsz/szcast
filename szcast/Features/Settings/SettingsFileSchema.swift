@@ -96,20 +96,9 @@ enum SettingsFileSchema {
         case .quicklinkCommands: return launcher.commandsBinding(for: key, owner: .quicklinks)
         case .appleShortcutsEnabled: return bind(settings, \.appleShortcutsEnabled)
         case .aiEnabled: return bind(settings, \.aiEnabled)
-        case .aiWebSearch: return bind(ai, \.webSearchEnabled)
-        case .aiChoices: return bind(ai, \.choicesEnabled)
-        case .aiExpandsReasoning: return bind(ai, \.expandsReasoning)
-        case .aiResponseLength: return bind(ai, \.responseLength)
-        case .aiSystemPrompt: return bind(ai, \.systemPrompt)
-        case .aiSystemPromptEnabled: return bind(ai, \.systemPromptEnabled)
-        case .aiRetention: return bind(ai, \.retention)
-        case .aiOpensTo: return bind(ai, \.opensTo)
-        case .aiNewChatAfter: return bind(ai, \.newChatAfter)
-        case .aiToolRounds: return bind(ai, \.toolRounds)
-        case .aiAgentMemory: return bind(ai, \.agentMemoryEnabled)
-        case .aiCommands: return launcher.commandsBinding(for: key, owner: .ai)
+        case .aiCommands: return launcher.commandsBinding(for: key, owner: .dictationAndAI)
         case .quickActionLanguage: return bind(quickActions, \.settings.targetLanguage)
-        case .quickActionCommands: return launcher.commandsBinding(for: key, owner: .quickActions)
+        case .quickActionCommands: return launcher.commandsBinding(for: key, owner: .dictationAndAI)
         case .fileSearchEnabled: return bind(settings, \.fileSearchEnabled)
         case .fileSearchScopes: return bind(settings, \.fileSearchScopes)
         case .fileSearchIncludesHiddenFiles: return bind(settings, \.fileSearchIncludesHiddenFiles)
@@ -226,7 +215,6 @@ extension DictationMode: SettingsFileRawValue {}
 extension DictationDestination: SettingsFileRawValue {}
 extension DictationIdleRelease: SettingsFileRawValue {}
 extension JoinWindow: SettingsFileRawValue {}
-extension AIResponseLength: SettingsFileRawValue {}
 extension AutofillProvider: SettingsFileRawValue {}
 
 extension ClipboardRetention: SettingsFileToken {
@@ -239,50 +227,6 @@ extension ClipboardRetention: SettingsFileToken {
         case .sixMonths: 180
         case .year: 365
         case .forever: "forever"
-        }
-    }
-}
-
-extension AIRetention: SettingsFileToken {
-    var settingsToken: SettingsFileJSON {
-        switch self {
-        case .week: 7
-        case .month: 30
-        case .threeMonths: 90
-        case .forever: "forever"
-        }
-    }
-}
-
-extension AIOpensTo: SettingsFileToken {
-    var settingsToken: SettingsFileJSON {
-        switch self {
-        case .recent: "recent"
-        case .newConversation: "newConversation"
-        }
-    }
-}
-
-extension AINewChatAfter: SettingsFileToken {
-    var settingsToken: SettingsFileJSON {
-        switch self {
-        case .twoMinutes: 2
-        case .fiveMinutes: 5
-        case .tenMinutes: 10
-        case .thirtyMinutes: 30
-        case .never: "never"
-        }
-    }
-}
-
-extension AIToolRounds: SettingsFileToken {
-    var settingsToken: SettingsFileJSON {
-        switch self {
-        case .ten: 10
-        case .twentyFive: 25
-        case .fifty: 50
-        case .hundred: 100
-        case .unlimited: "unlimited"
         }
     }
 }

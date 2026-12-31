@@ -186,13 +186,6 @@ final class LauncherCoordinator {
             } else {
                 core.quickAICoordinator.show()
             }
-        case .aiChat:
-            let externalApp = paletteCoordinator.targetApp
-            let wasShowingLauncher = paletteCoordinator.isShowing(.launcher)
-            dismissPalette()
-            core.aiChatCoordinator.toggleWindow(
-                capturingSelectionFrom: externalApp,
-                adoptingLauncherSelection: wasShowingLauncher)
         case .fixGrammar:
             core.quickActionCoordinator.run(.fixGrammar)
         case .rewrite:
@@ -482,7 +475,7 @@ final class LauncherCoordinator {
         case .dictationInsights:
             dismissPalette()
             core.dictationCoordinator.revealInsightsSection()
-            core.settingsCoordinator.showSettings(tab: .dictation)
+            core.settingsCoordinator.showSettings(tab: .dictationAndAI)
         case .switchTranscriptionModel:
             paletteCoordinator.togglePalette(mode: .switchTranscriptionModel, seeding: searchQuery)
         case .transcriptStudio:
@@ -666,7 +659,7 @@ final class LauncherCoordinator {
                 revealing: rowTarget(.windowManagementRooms, for: app))
         case .quickAction:
             core.settingsCoordinator.showSettings(
-                tab: .quickActions, revealing: rowTarget(.quickActionsActions, for: app))
+                tab: .dictationAndAI, revealing: rowTarget(.quickActionsActions, for: app))
         case .customCommand:
             core.settingsCoordinator.showSettings(
                 tab: .commands, revealing: rowTarget(.commandsCustomCommands, for: app))
@@ -708,8 +701,20 @@ final class LauncherCoordinator {
             }
         case .commands: return rowTarget(.commandsCustomCommands, for: app)
         case .quicklinks: return rowTarget(.quicklinksCommands, for: app)
-        case .ai: return rowTarget(.aiCommands, for: app)
-        case .quickActions: return rowTarget(.quickActionsActions, for: app)
+        case .dictationAndAI:
+            switch CommandCatalog.command(for: app) {
+            case .quickAI, .askAIAboutScreenArea:
+                return rowTarget(.aiCommands, for: app)
+            case .fixGrammar, .rewrite, .makeShorter, .makeLonger, .simplify,
+                .changeTone, .toneProfessional, .toneCasual, .toneDirect, .toneAcademic, .toneDiplomatic,
+                .translate, .summarize, .explain, .findActionItems,
+                .convertTypeScript, .slackReply, .emailReply, .summarizeYouTube:
+                return rowTarget(.quickActionsActions, for: app)
+            case .transcriptStudio, .recordMeeting, .transcribeMediaURL:
+                return rowTarget(.notetakerCommands, for: app)
+            default:
+                return .section(.dictationCommands)
+            }
         case .fileSearch: return rowTarget(.fileSearchCommands, for: app)
         case .notes: return rowTarget(.notesCommands, for: app)
         case .snippets: return rowTarget(.snippetsCommands, for: app)
@@ -717,13 +722,6 @@ final class LauncherCoordinator {
         case .clipboard: return rowTarget(.clipboardCommands, for: app)
         case .emoji: return rowTarget(.emojiCommands, for: app)
         case .calendar: return rowTarget(.calendarCommands, for: app)
-        case .dictation:
-            switch CommandCatalog.command(for: app) {
-            case .transcriptStudio, .recordMeeting, .transcribeMediaURL:
-                return rowTarget(.notetakerCommands, for: app)
-            default:
-                return .section(.dictationCommands)
-            }
         case .cleanKeyboard: return rowTarget(.cleanKeyboardCommands, for: app)
         case .totp: return .section(.totpCommands)
         case .duckDuckGoEmail: return rowTarget(.duckDuckGoEmailCommands, for: app)

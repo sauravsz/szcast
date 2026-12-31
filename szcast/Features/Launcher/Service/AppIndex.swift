@@ -1167,7 +1167,9 @@ final class AppIndex {
         from entries: [AppEntry], usage: LauncherRankingStore.Snapshot, hotKeys: HotKeyManager
     ) -> [AppEntry] {
         let eligible = entries.filter {
-            $0.kind != .meeting && $0.settingsOwner != .ai
+            $0.kind != .meeting
+                && $0.id != CommandID.quickAI.rawValue
+                && $0.id != CommandID.askAIAboutScreenArea.rawValue
                 && !($0.bundleID?.hasPrefix(Self.ownBundlePrefix) ?? false)
         }
         let prepared = learning.map {

@@ -749,16 +749,8 @@ final class AppSettings {
         didSet { defaults.set(notetakerMaxDuration.rawValue, forKey: Key.notetakerMaxDurationMinutes.rawValue) }
     }
 
-    var notetakerDefaultTemplateID: String {
-        didSet { defaults.set(notetakerDefaultTemplateID, forKey: Key.notetakerDefaultTemplateID.rawValue) }
-    }
-
     var notetakerAutonomy: MeetingAIAutonomy {
         didSet { defaults.set(notetakerAutonomy.rawValue, forKey: Key.notetakerAutonomy.rawValue) }
-    }
-
-    var notetakerUseFallbackProviders: Bool {
-        didSet { defaults.set(notetakerUseFallbackProviders, forKey: Key.notetakerUseFallbackProviders.rawValue) }
     }
 
     var flightTrackerEnabled: Bool {
@@ -894,10 +886,6 @@ final class AppSettings {
         didSet { defaults.set(notesFolder, forKey: Key.notesFolder.rawValue) }
     }
 
-    /// Off by default: connecting a server is consent to run code szcast did not write.
-    var mcpEnabled: Bool {
-        didSet { defaults.set(mcpEnabled, forKey: Key.mcpEnabled.rawValue) }
-    }
     var aiEnabled: Bool {
         didSet { defaults.set(aiEnabled, forKey: Key.aiEnabled.rawValue) }
     }
@@ -1472,6 +1460,11 @@ final class AppSettings {
             forKey: Key.fileSearchIncludesHiddenFiles.rawValue)
         notesEnabled = defaults.object(forKey: Key.notesEnabled.rawValue) == nil
             || defaults.bool(forKey: Key.notesEnabled.rawValue)
+        // One-time migration: the Enable Dictation toggle was removed, so re-enable any user who turned it off.
+        if defaults.object(forKey: "dictationAlwaysEnabledV1Migrated") == nil {
+            defaults.set(true, forKey: "dictationAlwaysEnabledV1Migrated")
+            defaults.set(true, forKey: Key.dictationEnabled.rawValue)
+        }
         dictationEnabled = defaults.object(forKey: Key.dictationEnabled.rawValue) == nil
             || defaults.bool(forKey: Key.dictationEnabled.rawValue)
         dictationMode =
@@ -1653,11 +1646,8 @@ final class AppSettings {
             || defaults.bool(forKey: Key.notetakerStopWhenCallEnds.rawValue)
         notetakerMaxDuration = Self.storedInt(forKey: Key.notetakerMaxDurationMinutes.rawValue, in: defaults)
             .flatMap(NotetakerMaxDuration.init(rawValue:)) ?? .twoHours
-        notetakerDefaultTemplateID = defaults.string(forKey: Key.notetakerDefaultTemplateID.rawValue) ?? "default"
         notetakerAutonomy = defaults.string(forKey: Key.notetakerAutonomy.rawValue)
             .flatMap(MeetingAIAutonomy.init(rawValue:)) ?? .balanced
-        notetakerUseFallbackProviders = defaults.object(forKey: Key.notetakerUseFallbackProviders.rawValue) == nil
-            || defaults.bool(forKey: Key.notetakerUseFallbackProviders.rawValue)
 
         let displayTweaks = Self.loadDisplayTweaks(from: defaults)
         displayTweaksEnabled = displayTweaks.enabled
@@ -1687,8 +1677,6 @@ final class AppSettings {
         notesFolder = defaults.string(forKey: Key.notesFolder.rawValue)
         aiEnabled = defaults.object(forKey: Key.aiEnabled.rawValue) == nil
             || defaults.bool(forKey: Key.aiEnabled.rawValue)
-        mcpEnabled = defaults.object(forKey: Key.mcpEnabled.rawValue) == nil
-            || defaults.bool(forKey: Key.mcpEnabled.rawValue)
         customCommandsEnabled = defaults.object(forKey: Key.customCommandsEnabled.rawValue) == nil
             || defaults.bool(forKey: Key.customCommandsEnabled.rawValue)
         // These default on, so absence must be distinguished from a stored `false`.

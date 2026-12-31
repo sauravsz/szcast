@@ -334,7 +334,7 @@ struct OnboardingView: View {
                 String(
                     localized: """
                         No download starts now. Download locally later — or switch to cloud \
-                        with your own API key — in Settings › Dictation.
+                        with your own API key — in Settings › Dictation & AI.
                         """
                 )
             )

@@ -58,13 +58,10 @@ extension AppCore {
         track({ _ = $0.notesEnabled }, reproject: { $0.notesCoordinator.applyEnabled() })
         track(
             { _ = $0.notesShowsInMenuBar }, reproject: { $0.notesCoordinator.applyMenuBarItem() })
-        track({ _ = $0.aiEnabled }, reproject: { $0.aiChatCoordinator.applyEnabled() })
+        track({ _ = $0.aiEnabled }, reproject: { $0.quickAICoordinator.applyEnabled() })
         track(
             { _ = $0.appThemePreset },
             reproject: {
-                if $0.settings.appThemePreset == .funUs {
-                    $0.aiSettings.chatFontFamily = BundledFontDefaults.family
-                }
                 $0.applyAppearance()
             })
         track(
@@ -132,11 +129,6 @@ extension AppCore {
                 }
             })
         track(
-            {
-                _ = $0.aiEnabled
-                _ = $0.mcpEnabled
-            }, reproject: { $0.mcpCoordinator.applyEnabled() })
-        track(
             { _ = $0.quickActionsEnabled },
             reproject: { $0.quickActionCoordinator.applyEnabled() })
         track({ _ = $0.calendarEnabled }, reproject: { $0.calendarCoordinator.applyEnabled() })
@@ -198,7 +190,6 @@ extension AppCore {
         track(
             { _ = $0.clipboardRetention },
             reproject: { $0.clipboardCoordinator.applyRetention($0.settings.clipboardRetention) })
-        track(aiSettings, { _ = $0.retention }, reproject: { $0.aiChatCoordinator.applyRetention() })
         track(aiSettings, { _ = $0.launchRevisions }, reproject: { $0.applyInstalledLaunches() })
         track(
             { _ = $0.extensionsShowInLauncher },
@@ -276,7 +267,6 @@ extension AppCore {
             },
             reproject: { $0.applyStatsSettings() }
         )
-        trackChatRoute()
     }
 
     private func applyDictationWordRepoSettings() {
@@ -403,21 +393,6 @@ extension AppCore {
                 reproject(self)
             }
         }
-    }
-
-    /// A chat route that runs its own MCP client decides which servers szcast runs itself.
-    private func trackChatRoute() {
-        chatRouteObservation?.stop()
-        let observer = ChatRouteObservation(
-            evaluate: { [weak self] in
-                self?.aiChatCoordinator.everyChatRunsItsOwnTools ?? false
-            },
-            onChangeApply: { [weak self] _ in
-                self?.mcpCoordinator.applyEnabled()
-            }
-        )
-        chatRouteObservation = observer
-        observer.start()
     }
 
     /// Without a Hyper key the chord means nothing, so a literal ⌃⌥⌘ combo is left as recorded.

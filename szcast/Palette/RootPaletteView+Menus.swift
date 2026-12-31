@@ -88,8 +88,8 @@ extension RootPaletteView {
             closeMenus()
             return
         }
-        let refreshTask = core.aiChatCoordinator.prepareModelSwitcher()
-        let menu = ModelMenu(coordinator: core.aiChatCoordinator, chat: quickAI)
+        let refreshTask = core.quickAICoordinator.prepareModelSwitcher()
+        let menu = ModelMenu(coordinator: core.quickAICoordinator)
         modelMenu = menu
         open(.aiModel, highlighting: menu.initialHighlight)
         let presentation = vm.menuPresentationToken
@@ -99,7 +99,7 @@ extension RootPaletteView {
             guard !refreshTask.isCancelled, openMenu == .aiModel else { return }
             vm.publishModelRefresh(presentation: presentation, focus: focus) {
                 guard let previous = modelMenu else { return }
-                let updated = ModelMenu(coordinator: core.aiChatCoordinator, chat: quickAI)
+                let updated = ModelMenu(coordinator: core.quickAICoordinator)
                 modelMenu = updated
                 let query = vm.menuQuery
                 let preferred =
@@ -122,8 +122,8 @@ extension RootPaletteView {
         let initialHighlight: Int
         var displayedQuery: String?
 
-        init(coordinator: AIChatCoordinator, chat: AIChatState) {
-            let built = AIModelMenu.models(coordinator: coordinator, chat: chat)
+        init(coordinator: QuickAICoordinator) {
+            let built = AIModelMenu.models(coordinator: coordinator)
             content = built.content
             snapshot = built.snapshot
             initialHighlight = built.initialHighlight
@@ -140,7 +140,7 @@ extension RootPaletteView {
         }
     }
 
-    var quickAI: AIChatState { core.aiChats.quickAI }
+    var quickAI: QuickAIState { core.quickAI }
 
     func toggleAIAttachments() {
         if openMenu == .aiAttachments {
@@ -148,17 +148,6 @@ extension RootPaletteView {
             return
         }
         open(.aiAttachments, highlighting: 0)
-    }
-
-    func toggleAIReasoning() {
-        if openMenu == .aiReasoning {
-            closeMenus()
-            return
-        }
-        open(
-            .aiReasoning,
-            highlighting: AIModelMenu.reasoningHighlight(
-                coordinator: core.aiChatCoordinator, chat: quickAI))
     }
 
     /// Every header menu states its own width, so resizing one never moves another.
@@ -336,7 +325,6 @@ extension RootPaletteView {
         case .argumentOptions: .belowHeaderTrailing
         case .inputOptions(let corner): corner
         case .clipboardFilter, .fileSearchFilter, .emojiCategory, .dictionaryScope, .aiModel,
-            .aiReasoning,
             .aiAttachments, .extensionAccessory:
             .belowHeaderTrailing
         case nil: nil

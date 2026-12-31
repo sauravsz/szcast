@@ -2,7 +2,7 @@ enum SettingsTab: CaseIterable, Identifiable {
     case general, appearance, applications, systemSettings, systemActions, commands, quicklinks, appleShortcuts,
         clipboard, snippets, completion, fileSearch, windowManagement, displayTweaks, eyeBreaks, cleanKeyboard,
         notes, calendar, emoji,
-        dictation, modelLibrary, ai, quickActions, extensions, backup, changelog, about, totp,
+        dictationAndAI, extensions, backup, changelog, about, totp,
         duckDuckGoEmail, autofill, keesz, bitwarden, stats, systemsReader, extendedFeatures
     /// The case, never an index: a selectable `List` flattens section and row IDs together.
     var id: Self { self }
@@ -15,8 +15,8 @@ enum SettingsTab: CaseIterable, Identifiable {
         switch slug {
         case "fallbacks", "navigation", "permissions":
             self = .general
-        case "notetaker":
-            self = .dictation
+        case "ai", "dictation", "model-library", "quick-actions", "notetaker":
+            self = .dictationAndAI
         default:
             return nil
         }
@@ -43,10 +43,7 @@ enum SettingsTab: CaseIterable, Identifiable {
         case .notes: "notes"
         case .calendar: "calendar"
         case .emoji: "emoji"
-        case .dictation: "dictation"
-        case .modelLibrary: "model-library"
-        case .ai: "ai"
-        case .quickActions: "quick-actions"
+        case .dictationAndAI: "dictation-ai"
         case .extensions: "extensions"
         case .backup: "backup"
         case .changelog: "changelog"
@@ -73,10 +70,7 @@ enum SettingsTab: CaseIterable, Identifiable {
         case .commands: return String(localized: "Commands")
         case .quicklinks: return String(localized: "Quicklinks")
         case .appleShortcuts: return String(localized: "Apple Shortcuts")
-        case .ai: return String(localized: "AI")
-        case .quickActions: return String(localized: "Quick Actions")
-        case .dictation: return String(localized: "Dictation")
-        case .modelLibrary: return String(localized: "Model Library")
+        case .dictationAndAI: return String(localized: "Dictation & AI")
         case .fileSearch: return String(localized: "File Search")
         case .notes: return String(localized: "Notes")
         case .snippets: return String(localized: "Snippets")
@@ -113,10 +107,7 @@ enum SettingsTab: CaseIterable, Identifiable {
         case .commands: return "terminal"
         case .quicklinks: return "link"
         case .appleShortcuts: return "square.2.layers.3d"
-        case .ai: return "sparkles"
-        case .quickActions: return "wand.and.sparkles"
-        case .dictation: return "waveform"
-        case .modelLibrary: return "square.stack.3d.down.right"
+        case .dictationAndAI: return "waveform.badge.magnifyingglass"
         case .fileSearch: return "doc.text.magnifyingglass"
         case .notes: return "text.page"
         case .snippets: return "curlybraces"
@@ -152,7 +143,7 @@ enum SettingsSection: CaseIterable, Identifiable {
 
     var title: String {
         switch self {
-        case .ai: return String(localized: "AI")
+        case .ai: return String(localized: "Dictation & AI")
         case .coreFeatures: return String(localized: "Core Features")
         case .extendedFeatures: return String(localized: "Extended Features")
         case .systemsAndAbout: return String(localized: "Systems & About")
@@ -162,7 +153,7 @@ enum SettingsSection: CaseIterable, Identifiable {
     var tabs: [SettingsTab] {
         switch self {
         case .ai:
-            return [.ai, .dictation, .modelLibrary, .quickActions]
+            return [.dictationAndAI]
         case .coreFeatures:
             return [
                 .appearance,

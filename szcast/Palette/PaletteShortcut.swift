@@ -50,8 +50,6 @@ enum PaletteShortcut: Equatable {
     case showInFinder
     /// ⌥⌘,, the screen's own settings; ⌘, alone stays the app's.
     case settings
-    /// ⌘J, Quick AI handing its conversation to the AI Chat window.
-    case continueInChat
     /// ⇧⌘P, intercepted before AppKit's `runPageLayout:` so it works even while a menu is open.
     case pin
     /// ⌘., which AppKit binds to `cancelOperation:`, so it arrives as a token instead of a key.
@@ -100,7 +98,6 @@ enum PaletteShortcut: Equatable {
         if command, shift, !option, !control, matches("p") { return .pin }
         if command, shift, !option, !control, matches(",") { return .configureCommand }
         if command, option, matches(",") { return .settings }
-        if command, matches("j") { return .continueInChat }
         return nil
     }
 
@@ -112,7 +109,7 @@ enum PaletteShortcut: Equatable {
             .hideApp, .restart, .edit, .duplicate, .showInFinder, .saveSnippet,
             .recordHotKey, .setAlias, .configureCommand:
             true
-        case .commandDelete, .delete, .deleteAll, .pin, .stop, .favoriteSlot, .continueInChat,
+        case .commandDelete, .delete, .deleteAll, .pin, .stop, .favoriteSlot,
             .newItem, .settings, .copyCalculation:
             false
         }
@@ -126,7 +123,7 @@ enum PaletteShortcut: Equatable {
             .recordHotKey, .setAlias, .configureCommand:
             true
         case .commandDelete, .pasteFile, .quit, .forceQuit, .hideApp, .restart, .pin, .stop,
-            .favoriteSlot, .continueInChat:
+            .favoriteSlot:
             false
         }
     }

@@ -11,7 +11,6 @@ enum BundledFontDefaults {
         for key in [
             AppSettingsKey.settingsFontFamily.rawValue,
             AppSettingsKey.launcherFontFamily.rawValue,
-            AppSettingsKey.chatFontFamily.rawValue,
         ] where defaults.string(forKey: key) == nil {
             defaults.set(family, forKey: key)
         }
@@ -129,22 +128,10 @@ enum AppSettingsKey: String, CaseIterable {
     case aiConnections = "aiConnections"
     case aiDefaultModel = "aiDefaultModel"
     case aiCleanupModel = "aiCleanupModel"
-    case aiWebSearch = "aiWebSearch"
-    case aiChoices = "aiChoices"
-    case aiExpandsReasoning = "aiExpandsReasoning"
-    case aiResponseLength = "aiResponseLength"
-    case aiSystemPrompt = "aiSystemPrompt"
-    case aiSystemPromptEnabled = "aiSystemPromptEnabled"
-    case aiRetention = "aiRetentionDays"
-    case aiOpensTo = "aiOpensTo"
-    case aiNewChatAfter = "aiNewChatAfterMinutes"
-    case aiToolRounds = "aiToolRounds"
-    case aiAgentMemory = "aiAgentMemory"
+    case notetakerModel = "notetakerModel"
     case aiShownModels = "aiShownModels"
     case aiDisabledRoutes = "aiDisabledRoutes"
     case aiInstalledOverrides = "aiInstalledOverrides"
-    case mcpEnabled = "mcpEnabled"
-    case mcpServers = "mcpServers"
     case quickActionsEnabled = "quickActionsEnabled"
     case quickActionModel = "quickActionModel"
     case quickActionModelOverrides = "quickActionModelOverrides"
@@ -237,16 +224,12 @@ enum AppSettingsKey: String, CaseIterable {
     case focusTimerShortBreak = "focusTimerShortBreak"
     case focusTimerLongBreak = "focusTimerLongBreak"
     case focusTimerShowsInMenuBar = "focusTimerShowsInMenuBar"
-    case webSearchProvider = "webSearchProvider"
     case launcherRowTitleFontSize = "launcherRowTitleFontSize"
     case launcherRowSubtitleFontSize = "launcherRowSubtitleFontSize"
     case launcherFontFamily = "launcherFontFamily"
     case settingsRowTitleFontSize = "settingsRowTitleFontSize"
     case settingsRowSubtitleFontSize = "settingsRowSubtitleFontSize"
     case settingsFontFamily = "settingsFontFamily"
-    case chatFontSize = "chatFontSize"
-    case chatFontFamily = "chatFontFamily"
-    case chatCodeFontFamily = "chatCodeFontFamily"
     case totpEnabled = "totpEnabled"
     case keeszEnabled = "keeszEnabled"
     case bitwardenEnabled = "bitwardenEnabled"
@@ -277,9 +260,7 @@ enum AppSettingsKey: String, CaseIterable {
     case notetakerAutoStartOnCall = "notetakerAutoStartOnCall"
     case notetakerStopWhenCallEnds = "notetakerStopWhenCallEnds"
     case notetakerMaxDurationMinutes = "notetakerMaxDurationMinutes"
-    case notetakerDefaultTemplateID = "notetakerDefaultTemplateID"
     case notetakerAutonomy = "notetakerAutonomy"
-    case notetakerUseFallbackProviders = "notetakerUseFallbackProviders"
     case flightTrackerEnabled = "flightTrackerEnabled"
     case weatherUseFahrenheit = "weatherUseFahrenheit"
     case weatherDefaultCity = "weatherDefaultCity"

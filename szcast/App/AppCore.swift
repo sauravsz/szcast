@@ -56,8 +56,6 @@ final class AppCore {
     @ObservationIgnored var launcherSettingsFile: LauncherSettingsFile?
     @ObservationIgnored var appearanceObservation: NSKeyValueObservation?
     @ObservationIgnored var displayOptionsObserver: NotificationToken?
-    /// Observes chat routing inputs so `mcpCoordinator` updates only when the verdict changes.
-    @ObservationIgnored var chatRouteObservation: ChatRouteObservation?
     @ObservationIgnored let iconStyle = IconStyleMonitor()
     let favorites = FavoritesStore()
     let visibility = VisibilityStore()
@@ -83,18 +81,12 @@ final class AppCore {
     let uninstall = UninstallSession()
     let notesStore: NotesStore
     let extensions: ExtensionManager
-    let chatHistory: ChatHistoryStore
-    let aiChats: AIChatSurfacesState
+    let quickAI = QuickAIState()
     let aiSettings = AISettingsStore(
         environmentStore: .keychain,
         isAppleIntelligenceAvailable: { AppleIntelligenceProvider.status().isAvailable })
-    let mcpSettings = MCPSettingsStore()
-    let mcpOAuth = MCPOAuthManager()
-    @ObservationIgnored private(set) lazy var mcp = MCPServerManager(oauth: mcpOAuth)
     let quickActionSettings = QuickActionSettingsStore()
     let customQuickActions = CustomQuickActionStore()
-    let chatPresets = ChatPresetStore()
-    let chatPrompts = ChatPromptStore()
     let chatGPTSubscription = ChatGPTSubscriptionManager()
     let installedAI = InstalledAIManager()
     @ObservationIgnored var appliedLaunchRevisions: [InstalledAIKind: Int] = [:]
@@ -163,15 +155,8 @@ final class AppCore {
     }
 
     private func runDefaultAITextCompletion(systemPrompt: String, userPrompt: String) async throws -> String {
-        let selection: AIModelSelection?
-        if let cleanup = aiSettings.cleanupModel {
-            selection = cleanup
-        } else {
-            aiSettings.resolveDefaultModel()
-            selection = aiSettings.defaultModel
-        }
-        guard let selection else {
-            throw AIProviderError.unavailable(String(localized: "No default text model configured."))
+        guard let selection = aiSettings.cleanupModel else {
+            throw AIProviderError.unavailable(String(localized: "Choose a dictation text model in Model Library."))
         }
         let wordCount = userPrompt.split(whereSeparator: \.isWhitespace).count
         let maxTokens = max(1_024, min(4_096, wordCount * 4 + 512))
@@ -251,6 +236,7 @@ final class AppCore {
         case .grok(let model, let effort): return "grok:\(model):\(effort ?? "")"
         case .openCode(let model, let effort): return "openCode:\(model):\(effort ?? "")"
         case .cursor(let model, let effort): return "cursor:\(model):\(effort ?? "")"
+        case .pi(let model, let effort): return "pi:\(model):\(effort ?? "")"
         case .api(let connection, let model, let effort):
             return "api:\(connection.uuidString):\(model):\(effort ?? "")"
         }
@@ -270,9 +256,9 @@ final class AppCore {
                 self.aiSettings.resolveDefaultModel()
                 guard let selection = self.aiSettings.defaultModel else { return nil }
                 let modelKey = Self.emojiModelCacheKey(for: selection)
-                let displayName = self.aiChatCoordinator.modelTitle(
+                let displayName = self.quickAICoordinator.modelTitle(
                     of: selection,
-                    among: self.aiChatCoordinator.modelOptions
+                    among: self.quickAICoordinator.modelOptions
                 )
                 do {
                     let provider = try AIProviderFactory.make(
@@ -327,7 +313,7 @@ final class AppCore {
         dictionaryStore: dictationCoordinator.dictionaryStore,
         meetingNotetaker: meetingNotetaker,
         openNotetakerSettings: { [unowned self] in
-            self.settingsCoordinator.showSettings(tab: .dictation)
+            self.settingsCoordinator.showSettings(tab: .dictationAndAI)
         },
         showMessage: { [unowned self] in self.showMessage($0, tone: $1) })
     @ObservationIgnored private(set) lazy var quicklinkCoordinator = QuicklinkCoordinator(
@@ -452,16 +438,10 @@ final class AppCore {
         injector: textInjector, appIndex: appIndex, hotKeys: hotKeys, favorites: favorites,
         visibility: visibility, ranking: launcherRanking, aliases: aliases,
         paletteCoordinator: paletteCoordinator, core: self)
-    @ObservationIgnored private(set) lazy var mcpCoordinator = MCPCoordinator(
-        settings: settings, store: mcpSettings, manager: mcp, core: self)
-    /// Its own window and lifecycle, like Settings; Quick AI is the palette's half of the feature.
-    @ObservationIgnored private(set) lazy var aiChatCoordinator = AIChatCoordinator(
-        chats: aiChats, settings: settings, appIndex: appIndex,
+    @ObservationIgnored private(set) lazy var quickAICoordinator = QuickAICoordinator(
+        state: quickAI, settings: settings, palette: palette,
         paletteCoordinator: paletteCoordinator, settingsCoordinator: settingsCoordinator,
         core: self)
-    @ObservationIgnored private(set) lazy var quickAICoordinator = QuickAICoordinator(
-        chats: aiChats, settings: settings, palette: palette,
-        paletteCoordinator: paletteCoordinator, core: self)
     @ObservationIgnored private(set) lazy var deepLinkCoordinator = DeepLinkCoordinator(
         scheme: AppURLScheme.current, settings: settings, hotKeys: hotKeys,
         paletteCoordinator: paletteCoordinator, settingsCoordinator: settingsCoordinator,
@@ -611,11 +591,8 @@ final class AppCore {
     private init() {
         let launcherRanking = LauncherRankingStore()
         let settings = AppSettings()
-        let chatHistory = ChatHistoryStore(directory: AppPaths.applicationSupport())
         self.launcherRanking = launcherRanking
         self.settings = settings
-        self.chatHistory = chatHistory
-        aiChats = AIChatSurfacesState(history: chatHistory)
         appIndex = AppIndex(ranking: launcherRanking, aliases: aliases)
         appIndex.learning = learningStore
         fileIndexer.index.learning = learningStore

@@ -125,12 +125,8 @@ struct RootPaletteView: View {
         case .ai:
             return AIScreen(
                 vm: vm, metrics: metrics, chat: quickAI,
-                coordinator: core.quickAICoordinator, chatCoordinator: core.aiChatCoordinator,
+                coordinator: core.quickAICoordinator,
                 openAttachments: toggleAIAttachments)
-        case .aiHistory:
-            return ChatHistoryScreen(
-                history: core.chatHistory, chat: quickAI, coordinator: core.quickAICoordinator,
-                vm: vm, openActions: openActions, metrics: metrics)
         case .dictionary:
             return DictionaryScreen(session: dictionary, core: core, vm: vm)
         case .calculatorHistory:
@@ -361,7 +357,6 @@ enum OpenMenu: Equatable {
     case emojiCategory
     case dictionaryScope
     case aiModel
-    case aiReasoning
     case aiAttachments
 }
 

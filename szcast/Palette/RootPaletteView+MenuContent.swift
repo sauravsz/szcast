@@ -138,16 +138,11 @@ extension RootPaletteView {
                 guard self.modelMenu === modelMenu, vm.menuQuery == query else { return }
                 activateMenuItem(index)
             }
-        case .aiReasoning:
-            return headerMenu(
-                AIModelMenu.reasoning(
-                    coordinator: core.aiChatCoordinator, chat: quickAI),
-                width: metrics.size.menuWidth)
         case .aiAttachments:
             guard !quickAI.pendingAttachments.isEmpty else { return nil }
             return headerMenu(
                 AIModelMenu.attachments(
-                    coordinator: core.aiChatCoordinator, chat: quickAI),
+                    coordinator: core.quickAICoordinator, chat: quickAI),
                 width: metrics.size.menuWidth)
         case .argumentOptions:
             guard let field = argumentOptionsField,

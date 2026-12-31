@@ -57,13 +57,15 @@ extension SettingsTab {
         case .commands: [.createCustomCommand, .searchCustomCommands]
         case .quicklinks:
             [.createQuicklink, .searchQuicklinks, .importQuicklinks, .exportQuicklinks]
-        case .ai: [.quickAI, .aiChat, .askAIAboutScreenArea]
-        case .quickActions:
+        case .dictationAndAI:
             [
+                .quickAI, .askAIAboutScreenArea,
                 .fixGrammar, .rewrite, .makeShorter, .makeLonger, .simplify,
                 .changeTone, .toneProfessional, .toneCasual, .toneDirect, .toneAcademic, .toneDiplomatic,
                 .translate, .summarize, .explain, .findActionItems,
-                .convertTypeScript, .slackReply, .emailReply, .summarizeYouTube
+                .convertTypeScript, .slackReply, .emailReply, .summarizeYouTube,
+                .dictationInsights, .switchTranscriptionModel,
+                .transcriptStudio, .recordMeeting, .transcribeMediaURL
             ]
         case .fileSearch: [.searchFiles]
         case .notes: [.showNotes, .createNote, .createDailyNote, .searchNotes]
@@ -78,10 +80,6 @@ extension SettingsTab {
         case .emoji: [.searchEmoji]
         case .calendar:
             [.joinNextMeeting, .mySchedule, .createEvent, .copyMeetingLink, .openInCalendar]
-        case .dictation: [
-            .dictationInsights, .switchTranscriptionModel,
-            .transcriptStudio, .recordMeeting, .transcribeMediaURL
-        ]
         case .cleanKeyboard: [.cleanKeyboard]
         case .totp: [.totp]
         case .duckDuckGoEmail: [.generateDuckAddress]

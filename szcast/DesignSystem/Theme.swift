@@ -213,22 +213,6 @@ enum Theme {
         static let settingsRowButton: CGFloat = 24
         /// Inside its tinted tile, whose inset brings it to the row icon's size.
         static let settingsSidebarGlyph: CGFloat = 14
-        /// AI Chat's opening size; the user owns it from there, autosaved.
-        static let aiChatWindow = CGSize(width: 960, height: 660)
-        static let aiChatWindowMinimum = CGSize(width: 680, height: 440)
-        static let aiChatSidebarMinimum: CGFloat = 240
-        static let aiChatSidebarMaximum: CGFloat = 340
-        /// The sidebar's search capsule, a row's height so it lines up with the list below it.
-        static let aiChatSearchField: CGFloat = 28
-        static let aiChatDetailMinimum: CGFloat = 440
-        /// The transcript and composer column; past this a line of prose stops being readable.
-        static let aiChatReadingWidth: CGFloat = 960
-        static let aiChatComposerMaxLines: CGFloat = 15
-        static let aiChatComposerHeightFraction: CGFloat = 0.30
-        /// Every control on the composer's row, Send included, so the row reads as one line.
-        static let aiChatComposerControl: CGFloat = 28
-        /// One slot for every glyph on that row, so a plus and a brand mark weigh the same.
-        static let aiChatComposerGlyph: CGFloat = 16
         static let chatContextGauge: CGFloat = 14
         /// A source chip's title before it middle-truncates, so three chips share a row.
         static let chatSourceTitle: CGFloat = 200

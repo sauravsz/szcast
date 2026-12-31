@@ -131,8 +131,8 @@ enum SettingsSearchCatalog {
     static let entries: [SettingsSearchEntry] =
         general + appearance + applications + systemSettings + systemActions + commands + quicklinks
         + appleShortcuts + clipboard + snippets + completion + fileSearch + windowManagement
-        + cleanKeyboard + notes + calendar + emoji + ai + quickActions + dictation
-        + modelLibrary + extensions + backup + displayTweaks + totp + duckDuckGoEmail
+        + cleanKeyboard + notes + calendar + emoji + dictationAndAI
+        + extensions + backup + displayTweaks + totp + duckDuckGoEmail
         + systemsReader + autofill + keesz + bitwarden + stats + extendedFeatures + changelog + about
 
     private static let general: [SettingsSearchEntry] = [
@@ -385,95 +385,34 @@ enum SettingsSearchCatalog {
             keywords: ["alias", "hotkey", "hide"])
     ]
 
-    private static let ai: [SettingsSearchEntry] = [
+    private static let dictationAndAI: [SettingsSearchEntry] = [
         .init(
-            pane: .ai, keywords: ["chat", "quick ai", "llm", "mcp", "presets"]),
-        .init(.aiAI, "Enable AI", keywords: ["chat", "llm"]),
-        .init(.aiAI, "Model", keywords: ["default model", "llm", "provider", "ai", "select"]),
-        .init(.aiAI, "Reasoning effort", keywords: ["thinking", "effort", "reasoning"]),
+            pane: .dictationAndAI,
+            keywords: [
+                "dictation", "ai", "quick ai", "llm", "speech", "voice", "transcription",
+                "microphone", "models", "model library", "download", "parakeet", "s1-mini",
+                "groq", "deepgram", "openai", "gemini", "ollama", "byok", "providers",
+                "quick actions", "selected text", "rewrite", "translate", "summarize",
+                "vocabulary", "word atlas", "dictionary", "snippets", "auto-learned",
+                "meeting", "meetings", "notes", "notetaker", "transcript", "ask ai",
+                "zoom", "meet", "teams", "call detection", "wispr", "superwhisper", "offline"
+            ]),
+        .init(.aiAI, "Enable Quick AI", keywords: ["quick ai", "llm", "ai"]),
+        .init(
+            .aiAI, "Default model",
+            keywords: ["default model", "llm", "provider", "ai", "select", "gpt", "claude", "grok", "ollama"]),
+        .init(.aiAI, "Notetaker model", keywords: ["notetaker", "meeting", "ask ai", "summary", "llm"]),
         .init(
             .aiAI, "Providers",
             keywords: [
-                "api key", "byok", "openai", "gemini", "groq", "ollama",
-                "manage providers"
+                "api key", "byok", "openai", "gemini", "groq", "ollama", "custom",
+                "codex", "claude", "grok", "opencode", "cursor", "pi", "manage providers"
             ]),
-        .init(.aiChat, "Web search", keywords: ["browse", "internet"]),
-        .init(.aiChat, "Suggested replies", keywords: ["choices", "chips", "follow-up", "buttons"]),
-        .init(.aiChat, "Expand thinking", keywords: ["reasoning", "thoughts", "collapse", "fold", "unfold"]),
-        .init(
-            .aiChat, "Response length",
-            keywords: [
-                "concise", "balanced", "detailed", "brevity", "short", "verbose", "length",
-                "quick ai"
-            ]),
-        .init(.aiChat, "Tool call rounds", keywords: ["mcp", "tools", "limit", "loop", "agent", "unlimited"]),
-        .init(.aiChat, "Agent memory", keywords: ["agent", "memory", "workdir", "markdown", "MEMORY.md"]),
-        .init(
-            .aiConversations, "Opens to",
-            keywords: ["new chat", "last", "summon", "resume", "window", "quick ai"]),
-        .init(
-            .aiConversations, "Start a new conversation after",
-            keywords: ["idle", "timeout", "fresh"]),
-        .init(
-            .aiConversations, "Keep conversations",
-            keywords: ["retention", "delete", "history", "privacy"]),
-        .init(
-            .aiSystemPrompt, "Send a system prompt",
-            keywords: ["instructions", "persona"]),
-        .init(
-            group: .aiChatPresets, "Chat Presets",
-            keywords: ["persona", "assistant", "instructions", "system prompt"]),
-        .init(
-            .aiChatPresets, "Add Chat Preset",
-            keywords: ["new", "assistant", "persona", "instructions", "system prompt"]),
-        .init(
-            group: .aiChatPrompts, "Prompts",
-            keywords: ["templates", "variables", "slash", "shortcuts"]),
-        .init(
-            .aiChatPrompts, "Add Prompt",
-            keywords: ["new", "template", "variable", "prompt"]),
-        .init(
-            .aiMCPServers, "Enable MCP servers",
-            keywords: ["tools", "model context protocol"]),
-        .init(
-            .aiMCPServers, "Add MCP Server",
-            keywords: ["tools", "model context protocol", "stdio"]),
-        .init(
-            group: .aiCommands, "AI commands",
-            keywords: ["shortcut", "launcher", "chat"])
-    ]
-
-    private static let quickActions: [SettingsSearchEntry] = [
-        .init(
-            pane: .quickActions,
-            keywords: ["selected text", "rewrite", "translate", "summarize"]),
-        .init(
-            .quickActionsQuickActions, "Enable Quick Actions",
-            keywords: ["selected text", "accessibility"]),
-        .init(
-            group: .quickActionsActions, "Actions",
-            keywords: ["shortcut", "replace", "preview", "customize"]),
-        .init(
-            .quickActionsActions, "Add Quick Action",
-            keywords: ["new", "custom", "prompt", "instructions", "alias"]),
-        .init(
-            .quickActionsTranslate, "Translate to",
-            keywords: ["language", "locale"])
-    ]
-
-    private static let dictation: [SettingsSearchEntry] = [
-        .init(
-            pane: .dictation,
-            keywords: [
-                "speech", "voice", "transcription", "microphone",
-                "models", "model library", "download", "parakeet",
-                "s1-mini", "groq", "providers", "llm",
-                "vocabulary", "word atlas", "dictionary", "snippets", "auto-learned", "learned words",
-                "meeting", "meetings", "notes", "notetaker", "transcript", "transcript studio",
-                "summary", "action items", "decisions", "my thoughts", "ask ai", "otter", "granola",
-                "zoom", "meet", "teams", "call detection", "wispr"
-            ]),
-        .init(.dictationDictation, "Enable Dictation"),
+        .init(group: .aiCommands, "AI commands", keywords: ["shortcut", "launcher", "quick ai"]),
+        .init(.quickActionsQuickActions, "Enable Quick Actions", keywords: ["selected text", "accessibility"]),
+        .init(group: .quickActionsActions, "Actions", keywords: ["shortcut", "replace", "preview", "customize"]),
+        .init(.quickActionsActions, "Add Quick Action", keywords: ["new", "custom", "prompt", "instructions", "alias"]),
+        .init(.quickActionsTranslate, "Translate to", keywords: ["language", "locale"]),
         .init(.dictationCommands, "Recording mode"),
         .init(.dictationCommands, "Shortcut"),
         .init(.dictationCommands, "Add to Dictionary", keywords: [
@@ -487,7 +426,6 @@ enum SettingsSearchCatalog {
             "blocked", "ignore", "never learn", "csv", "spreadsheet", "words", "word atlas"
         ]),
         .init(.dictationOutput, "Cleanup mode", keywords: ["s1", "polish", "clean", "normalize", "fast", "smart", "rules"]),
-        .init(.dictationOutput, "Cleanup model", keywords: ["cleanup", "polish", "s1-mini", "groq", "byok", "local"]),
         .init(.dictationOutput, "Screen context awareness", keywords: [
             "context", "window", "screen", "accessibility", "vocabulary", "word atlas"
         ]),
@@ -508,42 +446,16 @@ enum SettingsSearchCatalog {
             "obsidian", "vault", "markdown", "read-only"
         ]),
         .init(.dictationOutput, "Share spelling hints", keywords: ["vocabulary", "privacy", "cloud", "hints"]),
-        .init(.dictationOutput, "Audio archive retention", keywords: ["history", "recordings", "m4a", "retention", "days"])
-    ]
-
-    private static let modelLibrary: [SettingsSearchEntry] = [
-        .init(
-            pane: .modelLibrary,
-            keywords: [
-                "models", "model library", "superwhisper", "download", "parakeet",
-                "s1-mini", "gguf", "text models",
-                "deepgram", "groq", "byok", "api key", "cloud", "offline"
-            ]),
+        .init(.dictationOutput, "Audio archive retention", keywords: ["history", "recordings", "m4a", "retention", "days"]),
         .init(group: .modelLibrarySpeech, "Groq API key", keywords: ["cloud", "groq", "whisper", "byok", "api", "stt"]),
         .init(group: .modelLibrarySpeech, "Deepgram model", keywords: ["deepgram", "nova-3", "nova-2", "cloud", "stt"]),
         .init(group: .modelLibrarySpeech, "Deepgram API key", keywords: ["deepgram", "cloud", "byok", "api", "stt"]),
         .init(
             group: .modelLibraryTextModels, "Local Text Models",
-            keywords: ["text models", "s1-mini", "gguf", "download", "import", "offline", "cleanup"]),
-        .init(
-            .modelLibraryAIModels, "Bring Your Own Key (BYOK)",
             keywords: [
-                "byok", "openai", "gemini", "groq", "custom",
-                "api key", "connection", "base url", "endpoint"
-            ]),
-        .init(
-            .modelLibraryAIModels, "Providers",
-            keywords: [
-                "sign in", "connect", "codex", "claude", "grok", "xai", "opencode", "cursor",
-                "api key", "connection", "base url", "openai", "gemini", "groq",
-                "ollama", "ram"
-            ]),
-        .init(.modelLibraryAIModels, "Default model", keywords: ["llm", "gpt", "claude", "grok", "ollama", "ai"]),
-        .init(.modelLibraryAIModels, "Reasoning effort", keywords: ["thinking", "effort", "deepseek"]),
-        .init(.modelLibraryAIModels, "Quick Actions model", keywords: ["quick actions", "llm", "override"]),
-        .init(.modelLibraryAIModels, "Dictation cleanup model", keywords: [
-            "dictation", "cleanup", "polish", "s1-mini", "groq", "byok"
-        ])
+                "text models", "s1-mini", "gguf", "download", "import",
+                "offline", "cleanup", "ollama", "apple intelligence"
+            ])
     ]
 
     private static let notetaker: [SettingsSearchEntry] = [
@@ -554,8 +466,6 @@ enum SettingsSearchCatalog {
         .init(.notetakerDetection, "Maximum recording length", keywords: ["timeout", "cap", "duration", "hours"]),
         .init(.notetakerRecording, "Capture system audio", keywords: ["process tap", "others", "dual track"]),
         .init(.notetakerRecording, "Start meetings muted", keywords: ["mute", "mic"]),
-        .init(.notetakerAI, "Use fallback AI providers", keywords: ["groq", "openai", "anthropic", "gemini", "fallback"]),
-        .init(.notetakerAI, "Default template", keywords: ["1-on-1", "standup", "discovery", "executive", "template"]),
         .init(.notetakerAI, "Summary synthesis style", keywords: ["autonomy", "strict", "balanced", "comprehensive"]),
         .init(.notetakerImport, "Import transcripts & media", keywords: [
             "otter", "granola", "youtube", "podcast", "audio", "cli"

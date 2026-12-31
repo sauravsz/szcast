@@ -3,7 +3,6 @@ import Foundation
 enum CommandID: String, CaseIterable, Sendable {
     /// The palette's chat keeps the id it shipped with, so its hotkeys and fallback still reach it.
     case quickAI = "command:ai-chat"
-    case aiChat = "command:ai-chat-window"
     case fixGrammar = "command:fix-grammar"
     case rewrite = "command:rewrite"
     case makeShorter = "command:make-shorter"
@@ -121,7 +120,6 @@ enum CommandID: String, CaseIterable, Sendable {
     private var nameResource: LocalizedStringResource {
         switch self {
         case .quickAI: return "Quick AI"
-        case .aiChat: return "AI Chat"
         case .fixGrammar: return BuiltInQuickAction.fixGrammar.titleResource
         case .rewrite: return BuiltInQuickAction.rewrite.titleResource
         case .makeShorter: return BuiltInQuickAction.makeShorter.titleResource
@@ -215,7 +213,6 @@ enum CommandID: String, CaseIterable, Sendable {
     var sfSymbol: String {
         switch self {
         case .quickAI: return "sparkles"
-        case .aiChat: return "bubble.left.and.bubble.right"
         case .fixGrammar: return BuiltInQuickAction.fixGrammar.symbol
         case .rewrite: return BuiltInQuickAction.rewrite.symbol
         case .makeShorter: return BuiltInQuickAction.makeShorter.symbol
@@ -359,7 +356,6 @@ enum CommandID: String, CaseIterable, Sendable {
     var boostedTerms: Set<String> {
         switch self {
         case .quickAI: ["ai"]
-        case .aiChat: ["chat"]
         case .askAIAboutScreenArea: ["ask ai", "screen area", "screenshot", "screen ocr", "vision", "ask about screen", "marquee"]
         case .focusTimer: ["focus", "pomodoro", "timer"]
         case .eyeBreaks, .takeEyeBreak, .toggleEyeBreaks: ["lookaway", "eye", "break", "rest", "20-20-20"]

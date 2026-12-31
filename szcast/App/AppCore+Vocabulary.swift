@@ -47,9 +47,6 @@ extension AppCore {
                 return (combined, record.appBundleID, record.createdAt)
             }
 
-        var chatTexts = chatHistory.conversations.prefix(80).map(\.displayTitle)
-        chatTexts.append(contentsOf: chatHistory.recentTextSnippets(limit: 100))
-
         let autoScan = settings.dictationWordRepoAutoScan
         let folderScopes = settings.dictationWordRepoFolders
         let markdownEnabled = settings.dictationWordRepoMarkdownEnabled
@@ -117,7 +114,7 @@ extension AppCore {
             markdownTexts: collected.md.regular,
             noteTitlesAndSnippets: noteTitlesAndSnippets,
             dictationRecords: dictationRecords,
-            chatTexts: chatTexts
+            chatTexts: []
         )
     }
 
