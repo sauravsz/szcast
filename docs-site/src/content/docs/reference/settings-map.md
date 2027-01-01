@@ -58,7 +58,6 @@ Open any section directly using `szcast://settings/<slug>` or step through the s
 | --- | --- |
 | Window Management | `szcast://settings/window-management` |
 | Display Tweaks | `szcast://settings/display-tweaks` |
-| Eye Breaks | `szcast://settings/eye-breaks` |
 | Clean Keyboard | `szcast://settings/clean-keyboard` |
 | System Stats | `szcast://settings/stats` |
 | Calendar | `szcast://settings/calendar` |

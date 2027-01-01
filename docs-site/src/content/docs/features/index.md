@@ -66,4 +66,4 @@ Anonymous daily usage counting is optional and documented in full on [Privacy & 
 - For offline speech-to-text, cleanup modes, and Word Atlas, see [Dictation Overview](/dictation/).
 - For default bindings and in-palette chords, see [Keyboard Shortcuts](/getting-started/shortcuts/).
 - For URL automation and Karabiner integration, see [Deep Links](/reference/deep-links/).
-- For optional AI, Notetaker, Calendar, Extensions, System Stats, Display Tweaks, Eye Breaks, and Clean Keyboard sections, browse the [Settings Map](/reference/settings-map/).
+- For optional AI, Notetaker, Calendar, Extensions, System Stats, Display Tweaks, and Clean Keyboard sections, browse the [Settings Map](/reference/settings-map/).

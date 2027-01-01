@@ -1661,7 +1661,6 @@ run autofill-clipboard-test szcast/Features/Autofill/Service/AutofillClipboard.s
 run browser-link-test      Packages/SzcastBrowserLinkCore/Sources/SzcastBrowserLinkCore/BrowserLinkProtocol.swift \
                            Packages/SzcastBrowserLinkCore/Sources/SzcastBrowserLinkCore/BrowserSite.swift
 run usage-day-test         szcast/Features/UsageCount/Model/*.swift
-run eye-break-test         szcast/Features/EyeBreaks/Model/*.swift
 run focus-timer-test       szcast/Features/FocusTimer/Model/*.swift \
                            szcast/Features/FocusTimer/Service/*.swift
 run completion-query-test  szcast/Features/Completion/Model/CompletionItem.swift \

@@ -88,11 +88,6 @@ struct MenuBarMenu: View {
                 Task { @MainActor in await core.dialogs.manageBrowserSites() }
             }
         }
-        if core.settings.eyeBreaksEnabled {
-            Menu("Eye Breaks") {
-                EyeBreakMenu(coordinator: core.eyeBreakCoordinator)
-            }
-        }
         if core.settings.contextualCompletionEnabled,
             let status = core.completionCoordinator.statusBanner
         {

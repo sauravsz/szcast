@@ -74,18 +74,6 @@ struct ExtendedFeaturesSettingsView: View {
                     targetTab: .displayTweaks
                 )
 
-                featureCard(
-                    title: String(localized: "Eye Breaks"),
-                    help: String(localized: "Automatic eye breaks"),
-                    systemImage: "eye",
-                    isOn: Binding(
-                        get: { settings.eyeBreaksEnabled },
-                        set: { settings.eyeBreaksEnabled = $0 }
-                    ),
-                    targetTab: .eyeBreaks
-                )
-                .settingsAnchor(.extendedEyeBreaks)
-
                 // 5. DuckDuckGo Email
                 featureCard(
                     title: "DuckDuckGo Email",
@@ -167,7 +155,6 @@ struct ExtendedFeaturesSettingsView: View {
             settings.calendarEnabled,
             settings.cleanKeyboardEnabled,
             settings.displayTweaksEnabled,
-            settings.eyeBreaksEnabled,
             settings.duckDuckGoEmailEnabled,
             settings.totpEnabled,
             settings.keeszEnabled,

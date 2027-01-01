@@ -28,11 +28,6 @@ struct SettingsDetailView: View {
             case .completion: CompletionSettingsView()
             case .windowManagement: WindowManagementSettingsView()
             case .displayTweaks: DisplayTweaksSettingsView()
-            case .eyeBreaks:
-                DashboardSettingsPage(tab: .eyeBreaks) {
-                    DashboardPageHeader("Eye Breaks")
-                    EyeBreakSettingsSection()
-                }
             case .cleanKeyboard: CleanKeyboardSettingsView()
             case .clipboard: ClipboardSettingsView()
             case .emoji: EmojiSettingsView()

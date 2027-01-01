@@ -55,7 +55,7 @@ enum DeepLinkConsentPolicy {
             .runShellCommand, .totp, .generateDuckAddress, .cleanKeyboard, .keesz, .bitwarden, .recordMeeting,
             .saveToSystemsReader, .saveBrowserTabToSystemsReader,
             .saveClipboardToSystemsReader, .saveSelectionToSystemsReader,
-            .autofillLogin, .takeEyeBreak, .toggleEyeBreaks, .switchToPreviousRoom, .tidyCurrentRoom, .quit:
+            .autofillLogin, .switchToPreviousRoom, .tidyCurrentRoom, .quit:
             true
         case .quickAI, .calculatorHistory, .clipboardHistory, .searchEmoji, .searchFiles,
             .searchMenuItems, .switchWindows, .switchWindowsBackwards, .createCustomCommand,
@@ -63,7 +63,7 @@ enum DeepLinkConsentPolicy {
             .searchNotes, .createWindowLayout, .switchRoom, .createRoom, .createQuicklink,
             .searchQuicklinks, .importQuicklinks, .exportQuicklinks, .searchSnippets, .createSnippet,
             .exportSettings, .importSettings, .importFromRaycast, .checkForUpdates, .settings, .about,
-            .focusTimer, .eyeBreaks, .cleanClipboardURL, .dictationInsights, .switchTranscriptionModel,
+            .focusTimer, .cleanClipboardURL, .dictationInsights, .switchTranscriptionModel,
             .transcriptStudio, .transcribeMediaURL, .changelog, .systemStats, .wrapped2026,
             .createDailyNote:
             false

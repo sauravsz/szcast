@@ -94,34 +94,6 @@ final class AppSettings {
         didSet { defaults.set(usageCountEnabled, forKey: Key.usageCountEnabled.rawValue) }
     }
 
-    var eyeBreaksEnabled: Bool {
-        didSet { defaults.set(eyeBreaksEnabled, forKey: Key.eyeBreaksEnabled.rawValue) }
-    }
-
-    var eyeBreakInterval: Int {
-        didSet { defaults.set(eyeBreakInterval, forKey: Key.eyeBreakInterval.rawValue) }
-    }
-
-    var eyeBreakDuration: Int {
-        didSet { defaults.set(eyeBreakDuration, forKey: Key.eyeBreakDuration.rawValue) }
-    }
-
-    var eyeBreakStrict: Bool {
-        didSet { defaults.set(eyeBreakStrict, forKey: Key.eyeBreakStrict.rawValue) }
-    }
-
-    var eyeBreakSmartPause: Bool {
-        didSet { defaults.set(eyeBreakSmartPause, forKey: Key.eyeBreakSmartPause.rawValue) }
-    }
-
-    var eyeBreakBlinkMinutes: Int {
-        didSet { defaults.set(eyeBreakBlinkMinutes, forKey: Key.eyeBreakBlinkMinutes.rawValue) }
-    }
-
-    var eyeBreakPostureMinutes: Int {
-        didSet { defaults.set(eyeBreakPostureMinutes, forKey: Key.eyeBreakPostureMinutes.rawValue) }
-    }
-
     /// The launcher icon's visibility; dragging the icon out of the menu bar turns it off.
     var showInMenuBar: Bool {
         didSet { defaults.set(showInMenuBar, forKey: Key.showInMenuBar.rawValue) }
@@ -1328,17 +1300,6 @@ final class AppSettings {
             .flatMap(ClipboardDefaultAction.init) ?? .paste
         launchAtLogin = LaunchAtLogin.isEnabled
         usageCountEnabled = defaults.object(forKey: Key.usageCountEnabled.rawValue) as? Bool ?? true
-        eyeBreaksEnabled = defaults.object(forKey: Key.eyeBreaksEnabled.rawValue) as? Bool ?? false
-        let eyeBreakIntervalValue = defaults.integer(forKey: Key.eyeBreakInterval.rawValue)
-        eyeBreakInterval = (1...120).contains(eyeBreakIntervalValue) ? eyeBreakIntervalValue : 20
-        let eyeBreakDurationValue = defaults.integer(forKey: Key.eyeBreakDuration.rawValue)
-        eyeBreakDuration = (10...120).contains(eyeBreakDurationValue) ? eyeBreakDurationValue : 20
-        eyeBreakStrict = defaults.object(forKey: Key.eyeBreakStrict.rawValue) as? Bool ?? false
-        eyeBreakSmartPause = defaults.object(forKey: Key.eyeBreakSmartPause.rawValue) as? Bool ?? true
-        let eyeBreakBlinkMinutesValue = defaults.integer(forKey: Key.eyeBreakBlinkMinutes.rawValue)
-        eyeBreakBlinkMinutes = (0...60).contains(eyeBreakBlinkMinutesValue) ? eyeBreakBlinkMinutesValue : 0
-        let eyeBreakPostureMinutesValue = defaults.integer(forKey: Key.eyeBreakPostureMinutes.rawValue)
-        eyeBreakPostureMinutes = (0...60).contains(eyeBreakPostureMinutesValue) ? eyeBreakPostureMinutesValue : 0
         showInMenuBar =
             defaults.object(forKey: Key.showInMenuBar.rawValue) == nil
             || defaults.bool(forKey: Key.showInMenuBar.rawValue)

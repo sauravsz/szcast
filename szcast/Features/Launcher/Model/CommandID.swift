@@ -65,9 +65,6 @@ enum CommandID: String, CaseIterable, Sendable {
     case about = "command:about"
     case changelog = "command:changelog"
     case focusTimer = "command:focus-timer"
-    case eyeBreaks = "command:eye-breaks"
-    case takeEyeBreak = "command:take-eye-break"
-    case toggleEyeBreaks = "command:toggle-eye-breaks"
     case captureScreenText = "command:capture-screen-text"
     case askAIAboutScreenArea = "command:ask-ai-about-screen-area"
     case scanQRCode = "command:scan-qr-code"
@@ -182,9 +179,6 @@ enum CommandID: String, CaseIterable, Sendable {
         case .about: return "About szcast"
         case .changelog: return "Changelog"
         case .focusTimer: return "Focus Timer"
-        case .eyeBreaks: return "Eye Breaks"
-        case .takeEyeBreak: return "Take an Eye Break"
-        case .toggleEyeBreaks: return "Pause or Resume Eye Breaks"
         case .captureScreenText: return "Capture Screen Text (OCR)"
         case .askAIAboutScreenArea: return "Ask AI About Screen Area"
         case .scanQRCode: return "Scan QR Code"
@@ -274,9 +268,6 @@ enum CommandID: String, CaseIterable, Sendable {
         case .about: return "info.circle"
         case .changelog: return "clock.arrow.circlepath"
         case .focusTimer: return "timer"
-        case .eyeBreaks: return "eye"
-        case .takeEyeBreak: return "eye.closed"
-        case .toggleEyeBreaks: return "pause.circle"
         case .captureScreenText: return "text.viewfinder"
         case .askAIAboutScreenArea: return "viewfinder"
         case .scanQRCode: return "qrcode.viewfinder"
@@ -358,7 +349,6 @@ enum CommandID: String, CaseIterable, Sendable {
         case .quickAI: ["ai"]
         case .askAIAboutScreenArea: ["ask ai", "screen area", "screenshot", "screen ocr", "vision", "ask about screen", "marquee"]
         case .focusTimer: ["focus", "pomodoro", "timer"]
-        case .eyeBreaks, .takeEyeBreak, .toggleEyeBreaks: ["lookaway", "eye", "break", "rest", "20-20-20"]
         case .autofillLogin: ["autofill", "login", "fill", "site", "password", "bitwarden", "keesz"]
         case .captureScreenText: ["ocr", "screen text", "grab text", "text recognition"]
         case .scanQRCode: ["qr", "scan qr", "barcode", "scan barcode"]

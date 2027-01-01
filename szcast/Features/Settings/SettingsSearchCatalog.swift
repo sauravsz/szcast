@@ -866,9 +866,6 @@ enum SettingsSearchCatalog {
 
     private static let extendedFeatures: [SettingsSearchEntry] = [
         .init(
-            pane: .eyeBreaks,
-            keywords: ["lookaway", "20-20-20", "break reminder", "blink", "posture", "strict", "screen time"]),
-        .init(
             pane: .extendedFeatures,
             keywords: ["extended", "features", "plugins", "integrations", "power tools", "optional", "hub"]),
         .init(

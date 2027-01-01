@@ -1,6 +1,6 @@
 enum SettingsTab: CaseIterable, Identifiable {
     case general, appearance, applications, systemSettings, systemActions, commands, quicklinks, appleShortcuts,
-        clipboard, snippets, completion, fileSearch, windowManagement, displayTweaks, eyeBreaks, cleanKeyboard,
+        clipboard, snippets, completion, fileSearch, windowManagement, displayTweaks, cleanKeyboard,
         notes, calendar, emoji,
         dictationAndAI, extensions, backup, changelog, about, totp,
         duckDuckGoEmail, autofill, keesz, bitwarden, stats, systemsReader, extendedFeatures
@@ -39,7 +39,6 @@ enum SettingsTab: CaseIterable, Identifiable {
         case .fileSearch: "file-search"
         case .windowManagement: "window-management"
         case .displayTweaks: "display-tweaks"
-        case .eyeBreaks: "eye-breaks"
         case .notes: "notes"
         case .calendar: "calendar"
         case .emoji: "emoji"
@@ -77,7 +76,6 @@ enum SettingsTab: CaseIterable, Identifiable {
         case .completion: return String(localized: "Completion")
         case .windowManagement: return String(localized: "Window Management")
         case .displayTweaks: return String(localized: "Display Tweaks")
-        case .eyeBreaks: return String(localized: "Eye Breaks")
         case .cleanKeyboard: return String(localized: "Clean Keyboard")
         case .clipboard: return String(localized: "Clipboard")
         case .emoji: return String(localized: "Emoji & Symbols")
@@ -114,7 +112,6 @@ enum SettingsTab: CaseIterable, Identifiable {
         case .completion: return "text.append"
         case .windowManagement: return "macwindow"
         case .displayTweaks: return "sun.max"
-        case .eyeBreaks: return "eye"
         case .cleanKeyboard: return "keyboard"
         case .clipboard: return "doc.on.clipboard"
         case .emoji: return "face.smiling"
@@ -176,7 +173,6 @@ enum SettingsSection: CaseIterable, Identifiable {
                 .calendar,
                 .cleanKeyboard,
                 .displayTweaks,
-                .eyeBreaks,
                 .duckDuckGoEmail,
                 .totp,
                 .autofill,

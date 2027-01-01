@@ -99,7 +99,7 @@ All 33 public `szcast://settings/<slug>` routes use kebab-case (matching `Settin
 | **Dictation & AI** | `dictation-ai` (also accepts `ai`, `dictation`, `model-library`, `quick-actions`, `notetaker`) |
 | **Notes & Clipboard** | `notes`, `clipboard`, `snippets`, `completion`, `systems-reader` |
 | **Accounts, Privacy & Reference** | `bitwarden`, `autofill`, `duckduckgo-email`, `backup`, `changelog`, `about` |
-| **Mac Tools & Extensions** | `window-management`, `display-tweaks`, `eye-breaks`, `clean-keyboard`, `stats`, `calendar`, `apple-shortcuts`, `extensions`, `extended-features` |
+| **Mac Tools & Extensions** | `window-management`, `display-tweaks`, `clean-keyboard`, `stats`, `calendar`, `apple-shortcuts`, `extensions`, `extended-features` |
 
 ## Built-In Command Slugs
 
@@ -109,7 +109,7 @@ Pass any slug below to `szcast://command/<slug>`:
 - **Window Management:** `create-window-layout`, `capture-window-layout`, `switch-room`, `create-room`, `switch-to-previous-room`, `tidy-current-room`
 - **AI & Quick Actions:** `ai-chat` (Quick AI), `ai-chat-window` (AI Chat window), `fix-grammar`, `rewrite`, `make-shorter`, `make-longer`, `simplify`, `change-tone`, `tone-professional`, `tone-casual`, `tone-direct`, `tone-academic`, `tone-diplomatic`, `translate`, `summarize`, `explain`, `find-action-items`, `convert-typescript`, `slack-reply`, `email-reply`, `summarize-youtube`, `ask-ai-about-screen-area`
 - **Dictation & Notetaker:** `dictation-insights`, `switch-transcription-model`, `transcript-studio`, `record-meeting`, `transcribe-media-url`
-- **Automation, Media & Tools:** `create-custom-command`, `search-custom-commands`, `open-camera`, `capture-screen-text`, `scan-qr-code`, `focus-timer`, `eye-breaks`, `take-eye-break`, `toggle-eye-breaks`, `clean-keyboard`, `system-stats`, `wrapped-2026`, `join-next-meeting`, `my-schedule`, `create-event`, `copy-meeting-link`, `open-in-calendar`, `generate-duck-address`, `save-to-systems-reader`, `save-browser-tab-to-systems-reader`, `save-clipboard-to-systems-reader`, `save-selection-to-systems-reader`, `bitwarden`, `autofill-login`
+- **Automation, Media & Tools:** `create-custom-command`, `search-custom-commands`, `open-camera`, `capture-screen-text`, `scan-qr-code`, `focus-timer`, `clean-keyboard`, `system-stats`, `wrapped-2026`, `join-next-meeting`, `my-schedule`, `create-event`, `copy-meeting-link`, `open-in-calendar`, `generate-duck-address`, `save-to-systems-reader`, `save-browser-tab-to-systems-reader`, `save-clipboard-to-systems-reader`, `save-selection-to-systems-reader`, `bitwarden`, `autofill-login`
 - **Backup, Updates & App:** `export-settings`, `import-settings`, `import-from-raycast`, `check-for-updates`, `settings`, `about`, `changelog`
 
 `open-in-browser`, `run-shell-command`, and `quit` intentionally have no deep links.

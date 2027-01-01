@@ -1,6 +1,6 @@
 ---
 title: Calendar, Display, Focus & Utilities
-description: Reference for Calendar & Meeting Join, Display Tweaks, Eye Breaks, Focus Timer, System Stats, Wrapped 2026, Clean Keyboard, System Actions, and App Uninstall.
+description: Reference for Calendar & Meeting Join, Display Tweaks, Focus Timer, System Stats, Wrapped 2026, Clean Keyboard, System Actions, and App Uninstall.
 ---
 
 Beyond the core launcher and dictation pipeline, szcast includes optional Mac utilities under **Extended Features** and **Systems & About**. Most stay off until you turn them on so idle Macs carry zero unnecessary timers or permissions.
@@ -11,7 +11,6 @@ Beyond the core launcher and dictation pipeline, szcast includes optional Mac ut
 | --- | --- | --- |
 | Calendar & Meeting Join | Off (requires Calendar access) | `szcast://settings/calendar` |
 | Display Tweaks | Off | `szcast://settings/display-tweaks` |
-| Eye Breaks | Off | `szcast://settings/eye-breaks` |
 | Focus Timer | Available via command | Launcher command `focus-timer` |
 | System Stats | On | `szcast://settings/stats` |
 | Wrapped 2026 | Available via command | Launcher command `wrapped-2026` |
@@ -37,17 +36,7 @@ Adjust hardware GPU gamma look-up tables per connected display in **Settings > D
 
 Run **Reset Display Gamma** (`szcast://system-action/reset-display-gamma`) anytime to restore stock linear output.
 
-## Eye Breaks & Focus Timer
-
-### Eye Breaks
-
-Configure break reminders in **Settings > Eye Breaks** or control them via `eye-breaks`, `take-eye-break`, and `toggle-eye-breaks`:
-
-- **Defaults:** `20`-minute break interval (1–120), `20`-second break duration (10–120), **Smart pause** on (waits during detected calls, full-screen apps, and sharing apps; resets countdown after 5 minutes idle), **Strict mode** off (when on, only Emergency Exit ends a break early).
-- **Micro-reminders:** Optional **Blink reminder** and **Posture reminder** intervals (0–60 minutes; `0` disables).
-- **Tracking:** Displays today's active screen time, completed breaks, and skipped breaks locally.
-
-### Focus Timer
+## Focus Timer
 
 Open **Focus Timer** (`szcast://command/focus-timer`) for a Pomodoro timer inside the palette and menu bar. Default durations are **Focus** (`25` minutes, up to 240), **Short Break** (`5` minutes, up to 120), and **Long Break** (`15` minutes, up to 180). Start, pause, resume, reset, or switch modes directly from the screen.
 

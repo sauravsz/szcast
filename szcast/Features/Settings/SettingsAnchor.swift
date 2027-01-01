@@ -171,7 +171,6 @@ extension SettingsAnchor {
     static let statsPerformance = Self(tab: .stats, title: "Performance")
 
     static let extendedFeatures = Self(tab: .extendedFeatures, title: "Extended Features")
-    static let extendedEyeBreaks = Self(tab: .extendedFeatures, title: "Eye Breaks")
 
     static let changelogReleases = Self(tab: .changelog, title: "Releases")
 

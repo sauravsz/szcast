@@ -5,13 +5,6 @@ enum SettingsFileKey: String, CaseIterable, Sendable {
     // Spelled out, so renaming a case can never rename a key in someone's file.
     case launcherShortcut = "general.launcherShortcut"
     case usageCountEnabled = "general.usageCountEnabled"
-    case eyeBreaksEnabled = "general.eyeBreaksEnabled"
-    case eyeBreakInterval = "general.eyeBreakInterval"
-    case eyeBreakDuration = "general.eyeBreakDuration"
-    case eyeBreakStrict = "general.eyeBreakStrict"
-    case eyeBreakSmartPause = "general.eyeBreakSmartPause"
-    case eyeBreakBlinkMinutes = "general.eyeBreakBlinkMinutes"
-    case eyeBreakPostureMinutes = "general.eyeBreakPostureMinutes"
     case showInMenuBar = "general.showInMenuBar"
     case automaticallyCheckForUpdates = "general.automaticallyCheckForUpdates"
     case popToRootTimeout = "general.popToRootSeconds"

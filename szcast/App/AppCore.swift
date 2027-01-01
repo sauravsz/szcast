@@ -447,13 +447,6 @@ final class AppCore {
         paletteCoordinator: paletteCoordinator, settingsCoordinator: settingsCoordinator,
         core: self)
     @ObservationIgnored private(set) lazy var sensoryCoordinator = SensoryCoordinator(settings: settings)
-    @ObservationIgnored private(set) lazy var eyeBreakCoordinator = EyeBreakCoordinator(
-        settings: settings, focus: focusTimerCoordinator,
-        meetingInProgress: { [weak self] in
-            guard let self, self.settings.notetakerEnabled, self.didCreateMeetingNotetaker else { return false }
-            return self.meetingNotetaker.isRecording || self.meetingNotetaker.callDetector.activeCall != nil
-        },
-        notify: { [weak self] in self?.showMessage($0) })
     @ObservationIgnored private(set) lazy var focusTimerCoordinator = FocusTimerCoordinator(
         settings: settings, sensory: sensoryCoordinator,
         showMessage: { [unowned self] in self.showMessage($0, tone: $1) })

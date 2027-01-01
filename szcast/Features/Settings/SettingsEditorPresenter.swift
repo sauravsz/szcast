@@ -404,7 +404,6 @@ extension View {
             .environment(navigation)
             .environment(core)
             .environment(core.settings)
-            .environment(core.eyeBreakCoordinator)
             .environment(core.dictationCoordinator)
             .environment(core.meetingNotetaker)
             .environment(core.transcriptStudio)

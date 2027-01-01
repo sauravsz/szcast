@@ -348,7 +348,6 @@ extension AppCore {
                 paletteCoordinator.showPalette(mode: .launcher)
             }
             usageCounter.start()
-            eyeBreakCoordinator.start()
             backupScheduler.start()
             reportInstall(updateChecker.takeInstallReport())
         }
@@ -567,7 +566,6 @@ extension AppCore {
         // HID remaps first: they outlive the process.
         usageCounter.stop()
         autofillCoordinator.stop()
-        eyeBreakCoordinator.stop()
         hyperKey.prepareForTermination()
         dictationKey.prepareForTermination()
         windowLayoutCoordinator.prepareForTermination()

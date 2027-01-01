@@ -333,26 +333,6 @@ final class LauncherCoordinator {
             settingsCoordinator.showChangelog()
         case .focusTimer:
             paletteCoordinator.togglePalette(mode: .focusTimer, seeding: searchQuery)
-        case .eyeBreaks:
-            dismissPalette()
-            if core.settings.eyeBreaksEnabled {
-                settingsCoordinator.showSettings(tab: .eyeBreaks)
-            } else {
-                settingsCoordinator.showSettings(tab: .extendedFeatures, revealing: .section(.extendedEyeBreaks))
-            }
-        case .takeEyeBreak:
-            dismissPalette()
-            core.eyeBreakCoordinator.takeBreak()
-        case .toggleEyeBreaks:
-            dismissPalette()
-            if core.settings.eyeBreaksEnabled {
-                let coordinator = core.eyeBreakCoordinator
-                coordinator.togglePause()
-                core.showMessage(coordinator.schedule.paused
-                    ? String(localized: "Eye breaks paused") : String(localized: "Eye breaks resumed"))
-            } else {
-                settingsCoordinator.showSettings(tab: .extendedFeatures, revealing: .section(.extendedEyeBreaks))
-            }
         case .totp:
             guard core.settings.totpEnabled else { return }
             paletteCoordinator.togglePalette(mode: .totp, seeding: searchQuery)

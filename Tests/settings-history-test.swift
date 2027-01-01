@@ -148,7 +148,6 @@ struct SettingsHistoryTests {
 
     static func catalogFindsKnownRows() {
         let cases: [(String, SettingsTab)] = [
-            ("lookaway", .eyeBreaks),
             ("hyper", .general),
             ("caps lock", .general),
             ("launch at login", .general),

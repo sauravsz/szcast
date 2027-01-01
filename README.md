@@ -22,7 +22,7 @@ Unlike Spotlight or cloud-gated launchers, szcast runs locally on your Mac. Pres
 - **Notes, clipboard & snippets:** Live Markdown notes, searchable clipboard history (**⌘⇧V**), reusable snippets, opt-in Contextual Completion (**;;**), and a reading list.
 - **AI assistant:** Chat anytime (**⌥ Space**) or rewrite selected text with Apple Intelligence, OpenAI, Gemini, Groq, Ollama, or local models.
 - **Passwords & autofill:** Bitwarden or self-hosted Vaultwarden (sign in in Settings or the launcher), KeePass vaults via KeeSZ with Touch ID, offline two-factor codes (**Hyper+T**), and **⌘⇧L** login autofill.
-- **Mac tools & extensions:** Window snapping, per-monitor brightness, screen text and QR capture (**⌥⇧2**), keyboard cleaning lock, eye breaks, system stats, Raycast extensions, and six adaptive themes.
+- **Mac tools & extensions:** Window snapping, per-monitor brightness, screen text and QR capture (**⌥⇧2**), keyboard cleaning lock, system stats, Raycast extensions, and six adaptive themes.
 
 ## Privacy
 

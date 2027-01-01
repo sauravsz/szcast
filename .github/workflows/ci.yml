@@ -125,7 +125,6 @@ jobs:
             ext-metadata-test \
             autofill-policy-test \
             autofill-clipboard-test \
-            eye-break-test \
             focus-timer-test \
             completion-query-test \
             completion-ranker-test \
