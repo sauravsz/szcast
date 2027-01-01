@@ -1,28 +1,21 @@
 # szcast
 
-**Fast, private native Mac launcher — offline dictation, branching workflows, live Markdown notes, and autofill with no account required.**
+**Fast, private native Mac launcher — Contextual Completion, offline dictation, branching workflows, live Markdown notes, and autofill with no account required.**
 
-Unlike Spotlight or cloud-gated launchers, szcast runs locally on your Mac. Press **⌘ Space** for apps, files, clipboard history, widgets, and branching workflows; trigger opt-in Contextual Completion with **;;**; dictate offline with 10 vocabulary packs; write in live Markdown notes; and fill logins locally.
+Unlike Spotlight or cloud-gated launchers, szcast runs locally on your Mac. Press **⌘ Space** for apps, files, clipboard history, window management, and branching workflows; trigger Contextual Completion with **;;**; dictate offline with 10 vocabulary packs; write in live Markdown notes and Notetaker; and fill logins locally.
 
 [Download](https://github.com/sauravsz/szcast/releases/latest) (**Apple Silicon · macOS 26+ · self-signed technical beta**) · [Website & Interactive Previews](https://szcast.vercel.app) · [Documentation](https://szcast-docs.vercel.app)
-
-<a href="https://szcast.vercel.app/#usage">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="https://szcast.vercel.app/api/active-installations?format=svg&amp;theme=dark" />
-    <img alt="Estimated active installations (UTC)" src="https://szcast.vercel.app/api/active-installations?format=svg&amp;theme=light" width="756" />
-  </picture>
-</a>
 
 ![The szcast launcher showing a “Who am I?” search](docs/screenshot.png)
 
 ## What You Get
 
-- **Launcher & widgets:** Apps, files, links, calculator, currencies, crypto, time zones, emoji, Focus-aware home widgets, and branching workflows (`If`/`Otherwise`/`End If`).
-- **Dictation & meetings:** Offline dictation in 65+ languages (**Accurate** or **Instant**) with rules-first cleanup and 10 vocabulary packs, file transcription, and call notes with speaker labels.
-- **Notes, clipboard & snippets:** Live Markdown notes, searchable clipboard history (**⌘⇧V**), reusable snippets, opt-in Contextual Completion (**;;**), and a reading list.
-- **AI assistant:** Chat anytime (**⌥ Space**) or rewrite selected text with Apple Intelligence, OpenAI, Gemini, Groq, Ollama, or local models.
-- **Passwords & autofill:** Bitwarden or self-hosted Vaultwarden (sign in in Settings or the launcher), KeePass vaults via KeeSZ with Touch ID, offline two-factor codes (**Hyper+T**), and login autofill with an optional shortcut.
-- **Mac tools & extensions:** Window snapping, per-monitor brightness, screen text and QR capture (**⌥⇧2**), keyboard cleaning lock, system stats, Raycast extensions, and six adaptive themes.
+- **Launcher & workflows:** Apps, files, links, calculator, currencies, crypto, time zones, emoji, window management, and branching workflows (`If`/`Otherwise`/`End If` plus `Repeat` and `For Each` loops) with Apple Shortcuts integration.
+- **Contextual Completion & snippets:** Inline **;;** trigger for snippets, project paths, Git refs, and skills with a live caret popup, Rex typed insertion, layered config, and a resizable three-pane Snippets library.
+- **Dictation & Notetaker:** Offline dictation in 65+ languages with rules-first cleanup (**Fast (Rules Only)**, **Smart**, and **Polish Every Time**) and 10 vocabulary packs, file transcription, and an embedded Notetaker with native Markdown rendering and speaker labels.
+- **Notes, clipboard & Quick AI:** Live Markdown notes, searchable clipboard history (**⌘⇧V**), focused Quick AI and local Pi CLI integration (BYOK or local models), and a reading list.
+- **Passwords & autofill:** Bitwarden or self-hosted Vaultwarden (encrypted attachments, SSH keys, and passkey metadata), KeePass vaults via KeeSZ with Touch ID, credential Auto-Type with opt-in Return, offline two-factor codes (**Hyper+T**), and Browser Link autofill (**⌘K** Actions, **⇧⌘U** Add Current Site, optional user-configured shortcut).
+- **Mac tools & extensions:** Display tweaks, screen text and QR capture (**⌥⇧2**), keyboard cleaning lock, system stats, Raycast extensions, scheduled encrypted HPKE backups, flattened Settings, and six adaptive themes.
 
 ## Privacy
 
