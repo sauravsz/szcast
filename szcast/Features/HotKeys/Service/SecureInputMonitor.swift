@@ -22,20 +22,23 @@ final class SecureInputMonitor {
     var onChange: ((Bool) -> Void)?
 
     private let notifyProcs = NotifyProcs()
+    private var isRegistered = false
 
     // The callback holds this object unretained, so the registration must not outlive it.
     isolated deinit {
-        guard let remove = notifyProcs?.remove else { return }
+        guard isRegistered, let remove = notifyProcs?.remove else { return }
         let context = Unmanaged.passUnretained(self).toOpaque()
         for type in Self.notificationTypes { _ = remove(secureInputDidChange, type, context) }
+        isRegistered = false
     }
 
     /// Follows SkyLight's private Secure Input notifications; without them, nothing is reported.
     func start() {
         refresh()
-        guard let register = notifyProcs?.register else { return }
+        guard !isRegistered, let register = notifyProcs?.register else { return }
         let context = Unmanaged.passUnretained(self).toOpaque()
         for type in Self.notificationTypes { _ = register(secureInputDidChange, type, context) }
+        isRegistered = true
     }
 
     func refresh() {
