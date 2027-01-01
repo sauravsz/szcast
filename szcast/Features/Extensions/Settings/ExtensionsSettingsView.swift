@@ -3,7 +3,6 @@ import SwiftUI
 struct ExtensionsSettingsView: View {
     @Environment(AppCore.self) private var core
     @Environment(SettingsNavigationState.self) private var navigation
-    @State private var showsAdvanced = false
     @State private var expanded: String?
     @State private var filter = ""
     @State private var importCandidates: ImportCandidates?
@@ -51,14 +50,9 @@ struct ExtensionsSettingsView: View {
             if settings.extensionsEnabled {
                 install
                 library
-                DisclosureGroup("Import, compatibility and storage", isExpanded: $showsAdvanced) {
-                    VStack(alignment: .leading, spacing: 18) {
-                        otherSources
-                        compatibility
-                        storage
-                    }
-                    .padding(.top, 12)
-                }
+                otherSources
+                compatibility
+                storage
             } else {
                 // Outside the enabled group: leftovers are on disk whether or not extensions are on.
                 storage
@@ -93,8 +87,6 @@ struct ExtensionsSettingsView: View {
                 (expanded, filter) = (name, "")
             case .section(let anchor), .row(let anchor, _):
                 switch anchor {
-                case .extensionsInstall, .extensionsCompatibility, .extensionsStorage:
-                    showsAdvanced = true
                 case .extensionsInstalled: filter = ""
                 default: break
                 }
@@ -486,10 +478,6 @@ private struct ExtensionDisclosure: View {
                         Text(verbatim: subtitle).foregroundStyle(.secondary).lineLimit(1)
                     }
                     Spacer(minLength: 4)
-                    Image(systemName: "chevron.down")
-                        .rotationEffect(.degrees(isExpanded ? 180 : 0))
-                        .foregroundStyle(.secondary)
-                        .accessibilityHidden(true)
                 }
                 .contentShape(.rect)
             }
@@ -507,11 +495,22 @@ private struct ExtensionDisclosure: View {
                 Button(action: onUninstall) {
                     Image(systemName: "trash")
                         .foregroundStyle(Theme.Colors.destructive)
+                        .frame(width: 20, height: 20, alignment: .center)
+                        .contentShape(.rect)
                 }
                 .buttonStyle(.plain)
                 .help("Uninstall")
                 .accessibilityLabel("Uninstall \(installed.title)")
             }
+            Button(action: onToggle) {
+                Image(systemName: "chevron.down")
+                    .rotationEffect(.degrees(isExpanded ? 180 : 0))
+                    .foregroundStyle(.secondary)
+                    .frame(width: 20, height: 20, alignment: .center)
+                    .contentShape(.rect)
+            }
+            .buttonStyle(.plain)
+            .accessibilityHidden(true)
         }
         .id(SettingsTarget.row(.extensionsInstalled, installed.manifest.name))
     }

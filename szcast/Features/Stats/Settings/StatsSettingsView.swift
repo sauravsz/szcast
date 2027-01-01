@@ -171,7 +171,7 @@ struct StatsSettingsView: View {
         @ViewBuilder title: () -> Title
     ) -> some View {
         let titleView = title()
-        SettingsInteractiveCard(isActive: isOn.wrappedValue) {
+        SettingsInteractiveCard(isActive: false) {
             HStack(spacing: 8) {
                 Image(systemName: systemImage)
                     .dashboardFont(size: 13, weight: .semibold)

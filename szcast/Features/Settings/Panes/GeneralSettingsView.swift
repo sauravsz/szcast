@@ -11,7 +11,7 @@ struct GeneralSettingsView: View {
         DashboardSettingsPage(tab: .general) {
             DashboardPageHeader("General")
 
-            DashboardSettingsCard(anchor: .generalGeneral) {
+            DashboardSettingsCard(anchor: .generalGeneral, showsHeader: false) {
                 SettingsRow(title: "Launch szcast", anchor: .generalGeneral) {
                     ShortcutRecorder(action: .togglePalette)
                 }

@@ -63,13 +63,12 @@ struct PermissionsSectionContent: View {
                 PermissionCard(
                     anchor: .generalPermissionsFullDiskAccess,
                     title: "Full Disk Access",
-                    subtitle: "File Search & app leftovers.",
+                    subtitle: fullDiskAccessSubtitle,
                     statusText: fullDiskAccessStatus.title,
                     statusStyle: fullDiskAccess ? .greenSoft : .amberSoft,
                     isGranted: fullDiskAccess,
                     actionTitle: fullDiskAccess ? "Open…" : "Open Privacy Settings…",
                     helpText: "Open Privacy & Security and select Full Disk Access.",
-                    footer: fullDiskAccessFooter,
                     action: { Permissions.openFullDiskAccessSettings() }
                 ) {
                     Image(systemName: "internaldrive.fill")
@@ -153,11 +152,11 @@ struct PermissionsSectionContent: View {
             : (String(localized: "Not granted"), "exclamationmark.triangle.fill", .orange)
     }
 
-    private var fullDiskAccessFooter: LocalizedStringResource? {
+    private var fullDiskAccessSubtitle: LocalizedStringResource {
         if #available(macOS 27.3, *) {
-            return "Open Privacy & Security and select Full Disk Access."
+            return "File Search & app leftovers. Open Privacy & Security and select Full Disk Access."
         }
-        return nil
+        return "File Search & app leftovers."
     }
 
     private var calendarStatus: (title: String, symbol: String, tint: Color) {
@@ -238,6 +237,8 @@ private struct PermissionCard<Icon: View>: View {
                 Spacer(minLength: 0)
             }
 
+            Spacer(minLength: 0)
+
             DashboardDivider()
 
             HStack(spacing: 10) {
@@ -253,6 +254,7 @@ private struct PermissionCard<Icon: View>: View {
                         .help(helpText)
                 }
             }
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         }
     }
 }

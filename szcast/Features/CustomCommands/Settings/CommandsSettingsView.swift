@@ -17,13 +17,29 @@ struct CommandsSettingsView: View {
                     .padding(.horizontal, 24)
                     .padding(.top, 20)
             }
-            Picker("Commands", selection: $section) {
-                Text("szcast Commands").tag(SettingsTab.commands)
-                Text("System Actions").tag(SettingsTab.systemActions)
-                Text("System Settings").tag(SettingsTab.systemSettings)
+            HStack(spacing: 18) {
+                ForEach(
+                    [
+                        (SettingsTab.commands, String(localized: "szcast Commands")),
+                        (SettingsTab.systemActions, String(localized: "System Actions")),
+                        (SettingsTab.systemSettings, String(localized: "System Settings"))
+                    ],
+                    id: \.0
+                ) { tab, title in
+                    DashboardUnderlineTab(
+                        title: title,
+                        isSelected: section == tab
+                    ) {
+                        withAnimation(DashboardCardMotion.gentle) {
+                            section = tab
+                        }
+                    }
+                }
+                Spacer(minLength: 0)
             }
-            .pickerStyle(.segmented)
-            .labelsHidden()
+            .overlay(alignment: .bottom) {
+                DashboardDivider()
+            }
             .padding(.horizontal, 24)
             .padding(.top, isEmbedded ? 16 : 0)
 

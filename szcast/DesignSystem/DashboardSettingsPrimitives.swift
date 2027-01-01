@@ -210,23 +210,38 @@ struct DashboardSettingsCard<Content: View>: View {
     var footer: LocalizedStringResource?
     var padding: CGFloat = 16
     var spacing: CGFloat = 12
+    var showsHeader: Bool = true
     @ViewBuilder let content: () -> Content
 
     var body: some View {
         _ = themePreset
-        return VStack(alignment: .leading, spacing: 10) {
-            if let anchor {
-                DashboardAnchorHeader(anchor: anchor, trailingText: trailingText)
-            } else if let title {
-                HStack(alignment: .firstTextBaseline, spacing: 8) {
-                    Text(title)
-                        .dashboardFont(size: 16, weight: .semibold)
-                        .foregroundStyle(DashboardPalette.ink)
-                    Spacer(minLength: 0)
-                    if let trailingText {
-                        Text(trailingText)
-                            .dashboardFont(size: 11, weight: .medium)
-                            .foregroundStyle(DashboardPalette.muted)
+        return cardContent
+    }
+
+    @ViewBuilder private var cardContent: some View {
+        if showsHeader || anchor == nil {
+            bodyStack
+        } else if let anchor {
+            bodyStack.settingsAnchor(anchor)
+        }
+    }
+
+    private var bodyStack: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            if showsHeader {
+                if let anchor {
+                    DashboardAnchorHeader(anchor: anchor, trailingText: trailingText)
+                } else if let title {
+                    HStack(alignment: .firstTextBaseline, spacing: 8) {
+                        Text(title)
+                            .dashboardFont(size: 16, weight: .semibold)
+                            .foregroundStyle(DashboardPalette.ink)
+                        Spacer(minLength: 0)
+                        if let trailingText {
+                            Text(trailingText)
+                                .dashboardFont(size: 11, weight: .medium)
+                                .foregroundStyle(DashboardPalette.muted)
+                        }
                     }
                 }
             }
