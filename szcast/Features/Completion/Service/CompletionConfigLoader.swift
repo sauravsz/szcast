@@ -21,11 +21,32 @@ final class CompletionConfigLoader {
         ".szcast-completion.json",
         ".szcast-completion.local.toml",
         ".szcast-completion.local.json",
+        ".tabtype.config.toml",
+        ".tabtype.config.json",
+        ".tabtype.config.local.toml",
+        ".tabtype.config.local.json",
         ".tabtype.toml",
         ".tabtype.json",
         ".tabtype.local.toml",
         ".tabtype.local.json",
         ".git"
+    ]
+
+    private static let fallbackProjectMarkers: [String] = [
+        "package.json",
+        "Package.swift",
+        "Cargo.toml",
+        "pyproject.toml",
+        "go.mod",
+        "Makefile",
+        "Justfile",
+        "Taskfile.yml",
+        "Taskfile.yaml",
+        ".claude/skills",
+        ".codex/skills",
+        ".agents/skills",
+        "CLAUDE.md",
+        "AGENTS.md"
     ]
 
     var onChange: (@MainActor (CompletionConfigLoadResult) -> Void)?
@@ -59,29 +80,48 @@ final class CompletionConfigLoader {
         stop()
     }
 
-    /// Walks upward from `url` looking for any szcast/tabtype completion config file or `.git` marker.
-    static func discoverProjectRoot(startingAt url: URL, fileManager: FileManager = .default) -> URL? {
-        let standardized = url.standardizedFileURL
+    /// Walks upward from `url` looking for explicit config/`.git` markers, then non-git project markers.
+    static func discoverProjectRoot(
+        startingAt url: URL,
+        fileManager: FileManager = .default,
+        homeDirectory: URL = FileManager.default.homeDirectoryForCurrentUser
+    ) -> URL? {
+        let standardized = url.resolvingSymlinksInPath().standardizedFileURL
         var isDirectory: ObjCBool = false
-        var current: URL
+        let startDir: URL
         if fileManager.fileExists(atPath: standardized.path, isDirectory: &isDirectory), !isDirectory.boolValue {
-            current = standardized.deletingLastPathComponent()
+            startDir = standardized.deletingLastPathComponent()
         } else {
-            current = standardized
+            startDir = standardized
         }
+
+        let homePath = homeDirectory.resolvingSymlinksInPath().standardizedFileURL.path
+        var current = startDir
+        var fallbackCandidate: URL?
 
         while true {
             for marker in projectMarkers {
                 let candidate = current.appendingPathComponent(marker).path
-                if fileManager.fileExists(atPath: candidate) {
+                var markerIsDir: ObjCBool = false
+                guard fileManager.fileExists(atPath: candidate, isDirectory: &markerIsDir) else { continue }
+                if marker == ".git" || !markerIsDir.boolValue {
                     return current
                 }
             }
-            let parent = current.deletingLastPathComponent()
-            if parent.path == current.path {
-                return nil
+            if fallbackCandidate == nil && current.path != homePath && current.path != "/" {
+                for marker in fallbackProjectMarkers {
+                    let candidate = current.appendingPathComponent(marker).path
+                    if fileManager.fileExists(atPath: candidate) {
+                        fallbackCandidate = current
+                        break
+                    }
+                }
             }
-            current = parent
+            let parentPath = (current.path as NSString).deletingLastPathComponent
+            if parentPath.isEmpty || parentPath == current.path {
+                return fallbackCandidate
+            }
+            current = URL(fileURLWithPath: parentPath, isDirectory: true)
         }
     }
 
@@ -116,6 +156,9 @@ final class CompletionConfigLoader {
                 in: projectRoot, baseName: ".tabtype", layer: .project, prefix: .tabtype,
                 fileManager: fileManager, to: &discovered)
             appendExisting(
+                in: projectRoot, baseName: ".tabtype.config", layer: .project, prefix: .tabtype,
+                fileManager: fileManager, to: &discovered)
+            appendExisting(
                 in: projectRoot, baseName: ".szcast-completion", layer: .project, prefix: .szcast,
                 fileManager: fileManager, to: &discovered)
 
@@ -125,12 +168,18 @@ final class CompletionConfigLoader {
                     in: mainCheckoutRoot, baseName: ".tabtype.local", layer: .mainCheckoutProjectLocal,
                     prefix: .tabtype, fileManager: fileManager, to: &discovered)
                 appendExisting(
+                    in: mainCheckoutRoot, baseName: ".tabtype.config.local", layer: .mainCheckoutProjectLocal,
+                    prefix: .tabtype, fileManager: fileManager, to: &discovered)
+                appendExisting(
                     in: mainCheckoutRoot, baseName: ".szcast-completion.local", layer: .mainCheckoutProjectLocal,
                     prefix: .szcast, fileManager: fileManager, to: &discovered)
             }
 
             appendExisting(
                 in: projectRoot, baseName: ".tabtype.local", layer: .projectLocal, prefix: .tabtype,
+                fileManager: fileManager, to: &discovered)
+            appendExisting(
+                in: projectRoot, baseName: ".tabtype.config.local", layer: .projectLocal, prefix: .tabtype,
                 fileManager: fileManager, to: &discovered)
             appendExisting(
                 in: projectRoot, baseName: ".szcast-completion.local", layer: .projectLocal, prefix: .szcast,
@@ -154,7 +203,7 @@ final class CompletionConfigLoader {
     }
 
     func setProjectRoot(_ root: URL?) {
-        let normalized = root?.standardizedFileURL
+        let normalized = root?.resolvingSymlinksInPath().standardizedFileURL
         guard normalized != projectRoot else { return }
         projectRoot = normalized
         if isStarted {
@@ -251,9 +300,17 @@ final class CompletionConfigLoader {
             desiredPaths.insert(existing.path)
         }
 
-        // Watch every discovered config file directly so in-place writes trigger reload immediately.
+        // Watch every discovered config file directly plus resolved parent dirs for symlinked targets.
         for file in result.discoveredFiles {
             desiredPaths.insert(file.url.path)
+            let resolvedPath = resolveSymlinks(file.url.path)
+            if resolvedPath != file.url.path {
+                let targetParent = URL(fileURLWithPath: resolvedPath).deletingLastPathComponent().path
+                var isDir: ObjCBool = false
+                if fileManager.fileExists(atPath: targetParent, isDirectory: &isDir), isDir.boolValue {
+                    desiredPaths.insert(targetParent)
+                }
+            }
         }
 
         // Replace all active descriptors so renamed/replaced inodes are always reopened cleanly.

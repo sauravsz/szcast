@@ -124,7 +124,8 @@ enum CompletionTOMLParser {
         private var column = 1
 
         init(_ input: String) {
-            self.scalars = Array(input.unicodeScalars)
+            let stripped = input.hasPrefix("\u{FEFF}") ? String(input.dropFirst()) : input
+            self.scalars = Array(stripped.unicodeScalars)
         }
 
         mutating func parseDocument() throws -> [String: CompletionTOMLValue] {
@@ -396,8 +397,14 @@ enum CompletionTOMLParser {
                 return .table(try parseInlineTable(depth: depth + 1))
             case "t", "f":
                 return .bool(try parseBoolean())
+            case "i":
+                if matchWord("inf") { return .double(.infinity) }
+                throw error("Unexpected character 'i' in value", line: line, column: column)
+            case "n":
+                if matchWord("nan") { return .double(.nan) }
+                throw error("Unexpected character 'n' in value", line: line, column: column)
             case "+", "-", "0"..."9":
-                return try parseNumber()
+                return try parseNumberOrDateTime()
             default:
                 throw error("Unexpected character '\(ch)' in value", line: line, column: column)
             }
@@ -497,9 +504,21 @@ enum CompletionTOMLParser {
             throw error("Invalid boolean literal", line: startLine, column: startCol)
         }
 
-        private mutating func parseNumber() throws -> CompletionTOMLValue {
+        private mutating func parseNumberOrDateTime() throws -> CompletionTOMLValue {
             let startLine = line
             let startCol = column
+            if peek() == "+" || peek() == "-" {
+                let sign = peek()!
+                let savedIndex = index
+                let savedLine = line
+                let savedCol = column
+                advance()
+                if matchWord("inf") { return .double(sign == "-" ? -.infinity : .infinity) }
+                if matchWord("nan") { return .double(.nan) }
+                index = savedIndex
+                line = savedLine
+                column = savedCol
+            }
             var tokenScalars: [Unicode.Scalar] = []
             while let ch = peek(), Self.isNumberTokenScalar(ch) {
                 tokenScalars.append(ch)
@@ -508,6 +527,38 @@ enum CompletionTOMLParser {
             let token = String(String.UnicodeScalarView(tokenScalars))
             guard !token.isEmpty else {
                 throw error("Expected number", line: startLine, column: startCol)
+            }
+
+            // Tolerate TOML 1.0 local/offset date-time literals so unrelated metadata keys don't abort loading.
+            if Self.looksLikeDateOrTime(token) {
+                var full = token
+                // Consume immediate `:MM:SS...Z` tail (e.g. `2026-12-31T12:00:00Z` or `09:00:00`).
+                var tailScalars: [Unicode.Scalar] = []
+                while let ch = peek(), Self.isDateTimeTailScalar(ch) {
+                    tailScalars.append(ch)
+                    advance()
+                }
+                full += String(String.UnicodeScalarView(tailScalars))
+                if peek() == " ", let next = peek(offset: 1), next >= "0" && next <= "9" {
+                    let savedIndex = index
+                    let savedLine = line
+                    let savedCol = column
+                    advance()
+                    var timeScalars: [Unicode.Scalar] = []
+                    while let ch = peek(), Self.isDateTimeTailScalar(ch) {
+                        timeScalars.append(ch)
+                        advance()
+                    }
+                    let timePart = String(String.UnicodeScalarView(timeScalars))
+                    if timePart.contains(":") {
+                        full += " " + timePart
+                    } else {
+                        index = savedIndex
+                        line = savedLine
+                        column = savedCol
+                    }
+                }
+                return .string(full)
             }
 
             if token.hasPrefix("0x") || token.hasPrefix("0o") || token.hasPrefix("0b") {
@@ -525,6 +576,35 @@ enum CompletionTOMLParser {
                 return .double(try parseFloat(token, line: startLine, col: startCol))
             }
             return .int(try parseDecimalInt(token, line: startLine, col: startCol))
+        }
+
+        private static func looksLikeDateOrTime(_ token: String) -> Bool {
+            let bytes = Array(token.utf8)
+            // YYYY-MM-DD (optionally followed by T/t/Z/offset/time)
+            if bytes.count >= 10,
+                bytes[4] == UInt8(ascii: "-"),
+                bytes[7] == UInt8(ascii: "-"),
+                bytes[0...3].allSatisfy({ (0x30...0x39).contains($0) }),
+                bytes[5...6].allSatisfy({ (0x30...0x39).contains($0) }),
+                bytes[8...9].allSatisfy({ (0x30...0x39).contains($0) })
+            {
+                return true
+            }
+            // HH:MM:SS
+            if bytes.count >= 5,
+                bytes[2] == UInt8(ascii: ":"),
+                bytes[0...1].allSatisfy({ (0x30...0x39).contains($0) }),
+                bytes[3...4].allSatisfy({ (0x30...0x39).contains($0) })
+            {
+                return true
+            }
+            return false
+        }
+
+        private static func isDateTimeTailScalar(_ ch: Unicode.Scalar) -> Bool {
+            (ch >= "0" && ch <= "9")
+                || ch == ":" || ch == "." || ch == "+" || ch == "-"
+                || ch == "Z" || ch == "z"
         }
 
         private func parsePrefixedInt(_ token: String, line: Int, col: Int) throws -> Int {

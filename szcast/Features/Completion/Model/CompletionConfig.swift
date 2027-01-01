@@ -124,6 +124,20 @@ struct CompletionRawProviderConfig: Equatable, Sendable, Identifiable {
     let emptyHint: String?
 }
 
+/// Controls whether `@skill` completion inserts the `SKILL.md` path or the skill's frontmatter name.
+enum CompletionSkillInsertionMode: String, CaseIterable, Codable, Sendable {
+    case path
+    case name
+
+    static func parse(_ raw: String) -> Self? {
+        switch raw.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() {
+        case "path", "file", "file_path", "filepath": .path
+        case "name", "id", "title": .name
+        default: nil
+        }
+    }
+}
+
 /// Fully merged, validated, and clamped configuration state consumed by `CompletionCoordinator`.
 struct CompletionResolvedConfig: Equatable, Sendable {
     static let `default` = CompletionResolvedConfig()
@@ -132,6 +146,7 @@ struct CompletionResolvedConfig: Equatable, Sendable {
     var popupPosition: CompletionPopupPosition?
     var appPopupPositions: [String: CompletionPopupPosition]
     var fileInsertionMode: CompletionFileInsertionMode?
+    var skillInsertionMode: CompletionSkillInsertionMode?
     var maxBranchAgeDays: Int?
     var caseSensitive: Bool?
     var providers: [String]?
@@ -149,6 +164,7 @@ struct CompletionResolvedConfig: Equatable, Sendable {
         popupPosition: CompletionPopupPosition? = nil,
         appPopupPositions: [String: CompletionPopupPosition] = [:],
         fileInsertionMode: CompletionFileInsertionMode? = nil,
+        skillInsertionMode: CompletionSkillInsertionMode? = nil,
         maxBranchAgeDays: Int? = nil,
         caseSensitive: Bool? = nil,
         providers: [String]? = nil,
@@ -165,6 +181,7 @@ struct CompletionResolvedConfig: Equatable, Sendable {
         self.popupPosition = popupPosition
         self.appPopupPositions = appPopupPositions
         self.fileInsertionMode = fileInsertionMode
+        self.skillInsertionMode = skillInsertionMode
         self.maxBranchAgeDays = maxBranchAgeDays
         self.caseSensitive = caseSensitive
         self.providers = providers
@@ -178,12 +195,24 @@ struct CompletionResolvedConfig: Equatable, Sendable {
         self.warnings = warnings
     }
 
-    /// Returns global/project snippets merged with app-scoped snippets for `bundleID` (app wins on matching key).
-    func snippets(forBundleID bundleID: String?) -> [CompletionSnippetRecord] {
-        guard let bundleID, !bundleID.isEmpty else { return snippets }
-        let matched = appSnippets[bundleID]
-            ?? appSnippets.first(where: { $0.key.caseInsensitiveCompare(bundleID) == .orderedSame })?.value
-        guard let matched, !matched.isEmpty else { return snippets }
+    /// Returns global/project snippets merged with app-scoped snippets for `bundleID` or `appName`.
+    func snippets(forBundleID bundleID: String?, appName: String? = nil) -> [CompletionSnippetRecord] {
+        var matched: [CompletionSnippetRecord] = []
+        if let appName, !appName.isEmpty {
+            let nameMatched = appSnippets[appName]
+                ?? appSnippets.first(where: { $0.key.caseInsensitiveCompare(appName) == .orderedSame })?.value
+            if let nameMatched, !nameMatched.isEmpty {
+                matched = CompletionConfig.mergeSnippets(base: matched, overlay: nameMatched)
+            }
+        }
+        if let bundleID, !bundleID.isEmpty {
+            let idMatched = appSnippets[bundleID]
+                ?? appSnippets.first(where: { $0.key.caseInsensitiveCompare(bundleID) == .orderedSame })?.value
+            if let idMatched, !idMatched.isEmpty {
+                matched = CompletionConfig.mergeSnippets(base: matched, overlay: idMatched)
+            }
+        }
+        guard !matched.isEmpty else { return snippets }
         return CompletionConfig.mergeSnippets(base: snippets, overlay: matched)
     }
 
@@ -232,7 +261,18 @@ struct CompletionResolvedConfig: Equatable, Sendable {
 enum CompletionConfig {
     static let maxIncludePaths = 10
 
-    static let flatAppearanceKeys: Set<String> = [
+    static let camelCaseAppearanceAliases: Set<String> = [
+        "solidTone",
+        "fontSize",
+        "fontColorHex",
+        "rowPadding",
+        "rowHeight",
+        "badgePalette",
+        "popupWidth",
+        "detailWidth"
+    ]
+
+    static let flatAppearanceKeys: Set<String> = Set([
         "material",
         "solid_tone",
         "font_size",
@@ -243,7 +283,7 @@ enum CompletionConfig {
         "badge_palette",
         "popup_width",
         "detail_width"
-    ]
+    ]).union(camelCaseAppearanceAliases)
 
     static let restrictedProjectKeys: Set<String> = Set([
         "trigger",
@@ -252,7 +292,26 @@ enum CompletionConfig {
         "app_popup_positions",
         "popup_position_by_app",
         "file_insertion_mode",
+        "skill_insertion_mode",
         "appearance"
+    ]).union(flatAppearanceKeys)
+
+    private static let knownTopLevelKeys: Set<String> = Set([
+        "trigger",
+        "popup_position",
+        "app_popup_positions",
+        "popup_position_by_app",
+        "file_insertion_mode",
+        "skill_insertion_mode",
+        "max_branch_age_days",
+        "case_sensitive",
+        "providers",
+        "include_paths",
+        "appearance",
+        "snippets",
+        "app_snippets",
+        "custom_providers",
+        "rex_hosts"
     ]).union(flatAppearanceKeys)
 
     /// Resolves layered inputs in strict precedence order with warnings for conflicts, restrictions, and bad syntax.
@@ -272,18 +331,21 @@ enum CompletionConfig {
             for prefix in [CompletionConfigPrefix.tabtype, .szcast] {
                 let matches = inputs.filter { $0.layer == layer && $0.prefix == prefix }
                 guard !matches.isEmpty else { continue }
-                let tomlMatch = matches.last(where: { $0.format == .toml })
-                let jsonMatch = matches.last(where: { $0.format == .json })
-                if let tomlMatch, let jsonMatch {
-                    warnings.append(
-                        CompletionConfigWarning(
-                            layer: layer,
-                            filePath: jsonMatch.filePath,
-                            message: "TOML config overrides JSON config in the same layer; ignoring JSON file"))
-                    chosen.append(tomlMatch)
+                let tomlMatches = matches.filter { $0.format == .toml }
+                let jsonMatches = matches.filter { $0.format == .json }
+                if !tomlMatches.isEmpty && !jsonMatches.isEmpty {
+                    for jsonMatch in jsonMatches {
+                        warnings.append(
+                            CompletionConfigWarning(
+                                layer: layer,
+                                filePath: jsonMatch.filePath,
+                                message: "TOML config overrides JSON config in the same layer; ignoring JSON file"))
+                    }
+                    chosen.append(contentsOf: tomlMatches)
                     selectedPrefixes.insert(prefix)
-                } else if let winner = tomlMatch ?? jsonMatch {
-                    chosen.append(winner)
+                } else {
+                    let winners = tomlMatches.isEmpty ? jsonMatches : tomlMatches
+                    chosen.append(contentsOf: winners)
                     selectedPrefixes.insert(prefix)
                 }
             }
@@ -296,7 +358,14 @@ enum CompletionConfig {
             selectedByLayer[layer] = chosen
         }
 
-        if let globalWinner = selectedByLayer[.global]?.last {
+        if let globalLocalTOML = selectedByLayer[.globalLocal]?.first(where: { $0.format == .toml }) {
+            effectiveGlobalFormat = .toml
+            warnings.append(
+                CompletionConfigWarning(
+                    layer: .globalLocal,
+                    filePath: globalLocalTOML.filePath,
+                    message: "Global local TOML config is active; GUI editing is read-only to avoid silent overrides"))
+        } else if let globalWinner = selectedByLayer[.global]?.last {
             effectiveGlobalFormat = globalWinner.format
         } else if let globalLocalWinner = selectedByLayer[.globalLocal]?.last {
             effectiveGlobalFormat = globalLocalWinner.format
@@ -306,6 +375,7 @@ enum CompletionConfig {
         var popupPosition: CompletionPopupPosition?
         var appPopupPositions: [String: CompletionPopupPosition] = [:]
         var fileInsertionMode: CompletionFileInsertionMode?
+        var skillInsertionMode: CompletionSkillInsertionMode?
         var maxBranchAgeDays: Int?
         var caseSensitive: Bool?
         var providers: [String]?
@@ -343,6 +413,14 @@ enum CompletionConfig {
                             message: "Ignored restricted key '\(key)' in project layer"))
                 }
 
+                for key in table.keys.sorted() where !knownTopLevelKeys.contains(key) {
+                    warnings.append(
+                        CompletionConfigWarning(
+                            layer: layer,
+                            filePath: input.filePath,
+                            message: "Ignored unknown key '\(key)'"))
+                }
+
                 if !layer.isProjectLayer {
                     if let raw = table["trigger"] {
                         if let str = raw.stringValue {
@@ -378,7 +456,16 @@ enum CompletionConfig {
                                     continue
                                 }
                                 if let str = value.stringValue, let parsed = parsePopupPosition(str) {
-                                    appPopupPositions[cleanID] = parsed
+                                    let existingKey = appPopupPositions.keys.first {
+                                        $0.caseInsensitiveCompare(cleanID) == .orderedSame
+                                    } ?? cleanID
+                                    appPopupPositions[existingKey] = parsed
+                                } else if value.tableValue != nil {
+                                    warnings.append(
+                                        warning(
+                                            layer, input,
+                                            "Invalid nested table '\(cleanID)' in '\(dictKey)' — "
+                                                + "quote bundle IDs like \"com.apple.Terminal\""))
                                 } else {
                                     warnings.append(
                                         warning(layer, input, "Invalid popup position for app '\(cleanID)'"))
@@ -392,6 +479,14 @@ enum CompletionConfig {
                             fileInsertionMode = mode
                         } else {
                             warnings.append(warning(layer, input, "Invalid 'file_insertion_mode' value"))
+                        }
+                    }
+
+                    if let raw = table["skill_insertion_mode"] {
+                        if let str = raw.stringValue, let mode = CompletionSkillInsertionMode.parse(str) {
+                            skillInsertionMode = mode
+                        } else {
+                            warnings.append(warning(layer, input, "Invalid 'skill_insertion_mode' value"))
                         }
                     }
 
@@ -417,8 +512,11 @@ enum CompletionConfig {
                             input: input,
                             warnings: &warnings)
                         for (bundleID, records) in parsed {
-                            let existing = appSnippets[bundleID] ?? []
-                            appSnippets[bundleID] = mergeSnippets(base: existing, overlay: records)
+                            let existingKey = appSnippets.keys.first {
+                                $0.caseInsensitiveCompare(bundleID) == .orderedSame
+                            } ?? bundleID
+                            let existing = appSnippets[existingKey] ?? []
+                            appSnippets[existingKey] = mergeSnippets(base: existing, overlay: records)
                         }
                     }
                 }
@@ -546,6 +644,7 @@ enum CompletionConfig {
             popupPosition: popupPosition,
             appPopupPositions: appPopupPositions,
             fileInsertionMode: fileInsertionMode,
+            skillInsertionMode: skillInsertionMode,
             maxBranchAgeDays: maxBranchAgeDays,
             caseSensitive: caseSensitive,
             providers: providers,
@@ -945,15 +1044,33 @@ enum CompletionConfig {
                 warnings.append(warning(layer, input, "Ignored empty bundle ID in 'app_snippets'"))
                 continue
             }
+            if let subTable = value.tableValue,
+                subTable.values.contains(where: { inner in
+                    guard let innerTable = inner.tableValue else { return false }
+                    return innerTable["expand"] == nil && innerTable["url"] == nil
+                        && innerTable.values.contains(where: { $0.tableValue != nil })
+                })
+            {
+                warnings.append(
+                    warning(
+                        layer, input,
+                        "Nested table '\(cleanID)' in 'app_snippets' looks like an unquoted bundle ID; "
+                            + "quote it like [app_snippets.\"com.apple.Terminal\"]"))
+                continue
+            }
             let parsed = parseSnippets(
                 value,
                 source: .app,
-                idPrefix: "config:app:\(cleanID)",
+                idPrefix: "config:app:\(cleanID.lowercased())",
                 layer: layer,
                 input: input,
                 warnings: &warnings)
             if !parsed.isEmpty {
-                result[cleanID] = parsed
+                let existingKey = result.keys.first {
+                    $0.caseInsensitiveCompare(cleanID) == .orderedSame
+                } ?? cleanID
+                let existing = result[existingKey] ?? []
+                result[existingKey] = mergeSnippets(base: existing, overlay: parsed)
             }
         }
         return result

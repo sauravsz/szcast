@@ -51,6 +51,7 @@ struct CompletionConfigTest {
         testRestrictedProjectKeysAndAppearanceClamping()
         testGitWorktreeInheritanceAndHelpers()
         await testConfigLoaderDiscoveryAndHotReload()
+        testTabTypeConfigFilenamesAndAppSnippetsAndTOMLEdges()
 
         print("\(passes) passed, \(failures) failed")
         if failures > 0 { exit(1) }
@@ -759,5 +760,65 @@ struct CompletionConfigTest {
         } catch {
             expect(false, "loader test failed: \(error)")
         }
+    }
+
+    private static func testTabTypeConfigFilenamesAndAppSnippetsAndTOMLEdges() {
+        // Case-insensitive bundle ID merge + app name fallback + skill_insertion_mode.
+        let g1 = """
+        skill_insertion_mode = "name"
+        [app_snippets."com.apple.Terminal"]
+        greet = "hello-upper"
+        [app_snippets."VS Code"]
+        fmt = "prettier"
+        """
+        let g2 = """
+        [app_snippets."com.apple.terminal"]
+        bye = "see-ya"
+        """
+        let merged = CompletionConfig.resolve(inputs: [
+            CompletionConfigInput(layer: .global, format: .toml, data: Data(g1.utf8)),
+            CompletionConfigInput(layer: .globalLocal, format: .toml, data: Data(g2.utf8))
+        ])
+        expect(merged.skillInsertionMode == .name, "skill_insertion_mode parses cleanly")
+        expect(merged.isGlobalReadOnlyInGUI, "globalLocal TOML marks GUI read-only")
+        let termSnippets = merged.snippets(forBundleID: "com.apple.Terminal", appName: "Terminal")
+        let termKeys = Set(termSnippets.map(\.key))
+        expect(termKeys.contains("greet") && termKeys.contains("bye"), "case-insensitive app_snippets merge cleanly")
+        let codeSnippets = merged.snippets(forBundleID: "com.microsoft.VSCode", appName: "VS Code")
+        expect(codeSnippets.contains(where: { $0.key == "fmt" }), "app display name fallback matches app_snippets")
+
+        // TOML UTF-8 BOM, ISO date, inf/nan should not abort file loading.
+        let bomTOML = "\u{FEFF}updated_at = 2026-12-31T12:00:00Z\n[snippets]\nping = \"pong\"\n"
+        let bomResolved = CompletionConfig.resolve(inputs: [
+            CompletionConfigInput(layer: .global, format: .toml, data: Data(bomTOML.utf8))
+        ])
+        expect(bomResolved.snippets.contains(where: { $0.key == "ping" }), "TOML BOM + ISO date still loads snippets")
+        expect(bomResolved.warnings.contains(where: { $0.message.contains("unknown key 'updated_at'") }), "unknown key warns")
+
+        // Unquoted dotted bundle ID warning.
+        let dotted = "[app_snippets.com.apple.Terminal]\nrun = \"echo hi\"\n"
+        let dottedResolved = CompletionConfig.resolve(inputs: [
+            CompletionConfigInput(layer: .global, format: .toml, data: Data(dotted.utf8))
+        ])
+        expect(
+            dottedResolved.warnings.contains(where: { $0.message.contains("unquoted bundle ID") }),
+            "unquoted dotted bundle ID emits actionable warning")
+
+        // Project discovery recognizes .tabtype.config.toml even without .git.
+        let fm = FileManager.default
+        let temp = fm.temporaryDirectory.appendingPathComponent("szcast-ttcfg-\(UUID().uuidString)", isDirectory: true)
+        defer { try? fm.removeItem(at: temp) }
+        let nested = temp.appendingPathComponent("sub/dir", isDirectory: true)
+        try? fm.createDirectory(at: nested, withIntermediateDirectories: true)
+        try? Data("[[snippets]]\nkey = \"p\"\nexpand = \"proj\"\n".utf8)
+            .write(to: temp.appendingPathComponent(".tabtype.config.toml"))
+        let found = CompletionConfigLoader.discoverProjectRoot(startingAt: nested)
+        expect(
+            found?.resolvingSymlinksInPath().path == temp.resolvingSymlinksInPath().path,
+            ".tabtype.config.toml discovered as project root")
+        let disc = CompletionConfigLoader.discoverCandidateFiles(homeDirectory: temp, projectRoot: temp)
+        expect(
+            disc.files.contains(where: { $0.url.lastPathComponent == ".tabtype.config.toml" }),
+            ".tabtype.config.toml listed in discovered files")
     }
 }
