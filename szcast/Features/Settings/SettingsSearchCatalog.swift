@@ -140,7 +140,7 @@ enum SettingsSearchCatalog {
         + appleShortcuts + clipboard + snippets + completion + fileSearch + windowManagement
         + cleanKeyboard + notes + calendar + emoji + dictationAndAI + notetaker
         + extensions + backup + displayTweaks + totp + duckDuckGoEmail
-        + systemsReader + autofill + keesz + bitwarden + stats + extendedFeatures + changelog + about
+        + systemsReader + autofill + keesz + bitwarden + stats + extendedFeatures + about
 
     private static let coreFeatures: [SettingsSearchEntry] = [
         .init(pane: .coreFeatures, keywords: ["features", "core"])
@@ -929,19 +929,10 @@ enum SettingsSearchCatalog {
             keywords: ["diagnostics", "errors", "warnings"])
     ]
 
-    private static let changelog: [SettingsSearchEntry] = [
-        .init(
-            pane: .changelog,
-            keywords: ["release notes", "what's new", "whats new", "version", "history", "updates", "changes"]),
-        .init(
-            group: .changelogReleases, "Release Notes",
-            keywords: ["versions", "features", "fixes", "improvements"])
-    ]
-
     private static let about: [SettingsSearchEntry] = [
         .init(
             pane: .about,
-            keywords: ["version", "licence", "license", "credits"]),
+            keywords: ["version", "licence", "license", "credits", "changelog", "release notes"]),
         .init(
             .aboutAbout, "Check for Updates",
             keywords: ["version", "upgrade", "release"]),

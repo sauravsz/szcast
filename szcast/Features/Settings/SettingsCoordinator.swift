@@ -62,7 +62,9 @@ final class SettingsCoordinator {
     }
 
     func showChangelog() {
-        showSettings(tab: .changelog)
+        if let url = URL(string: "https://github.com/sauravsz/szcast/releases") {
+            NSWorkspace.shared.open(url)
+        }
     }
 
     func showBackupSettings() {

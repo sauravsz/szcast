@@ -116,7 +116,7 @@ struct SettingsHistoryTests {
     static func sidebarCoversEveryPane() {
         expect(SettingsTab.sidebarTabs == [
             .general, .appearance, .coreFeatures, .dictationAndAI, .extensions, .snippets,
-            .extendedFeatures, .backup, .changelog, .about
+            .extendedFeatures, .backup, .about
         ], "flat sidebar follows the intended order")
         expect(SettingsTab.coreFeatureTabs == [
             .applications, .clipboard, .commands, .emoji, .fileSearch,
@@ -127,7 +127,7 @@ struct SettingsHistoryTests {
         for tab in SettingsTab.allCases {
             expect(sidebarSet.contains(tab.sidebarTab), "\(tab.title) maps to a sidebar row")
         }
-        let grouped = [.general, .appearance, .dictationAndAI, .extensions, .snippets, .backup, .changelog, .about]
+        let grouped = [.general, .appearance, .dictationAndAI, .extensions, .snippets, .backup, .about]
             + SettingsTab.coreFeatureTabs
             + SettingsTab.extendedFeatureTabs
         let standalone = SettingsTab.allCases.filter { $0.commandSection == nil && $0 != .coreFeatures }

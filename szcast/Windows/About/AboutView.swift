@@ -3,16 +3,11 @@ import SwiftUI
 
 struct AboutView: View {
     @Environment(AppCore.self) private var core
-    @Environment(SettingsNavigationState.self) private var navigation
 
     private static var version: String {
         let short = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "—"
         let build = Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "—"
         return String(localized: "Version \(short) (\(build))")
-    }
-
-    private var currentShortVersion: String {
-        Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "—"
     }
 
     // Cached, and read from the bundle: the app icon is generic until LaunchServices registers.
@@ -37,7 +32,6 @@ struct AboutView: View {
                     .padding(.vertical, 12)
                     .settingsAnchor(.aboutAbout)
 
-                changelogSection
                 links
             }
 
@@ -85,30 +79,6 @@ struct AboutView: View {
         }
     }
 
-    private var changelogSection: some View {
-        DashboardSettingsCard(title: "Updates & Changes") {
-            Button {
-                navigation.select(.changelog)
-            } label: {
-                HStack(spacing: 12) {
-                    Image(systemName: "clock.arrow.circlepath")
-                        .dashboardFont(size: 14, weight: .medium)
-                        .foregroundStyle(DashboardPalette.rausch)
-                    Text("Changelog & Version History")
-                        .dashboardFont(size: 13, weight: .medium)
-                        .foregroundStyle(DashboardPalette.ink)
-                    Spacer(minLength: 12)
-                    DashboardStatusBadge(text: "v\(currentShortVersion)", style: .neutral)
-                    Image(systemName: "chevron.forward")
-                        .font(.caption.weight(.semibold))
-                        .foregroundStyle(DashboardPalette.muted)
-                }
-                .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-        }
-    }
-
     private var links: some View {
         DashboardSettingsCard(anchor: .aboutLinks) {
             ForEach(Array(AboutLink.all.enumerated()), id: \.element.id) { index, link in
@@ -141,6 +111,10 @@ private struct AboutLink: Identifiable {
     let url: URL
 
     static let all: [AboutLink] = [
+        AboutLink(
+            id: "changelog", glyph: .symbol("clock.arrow.circlepath"), title: String(localized: "Changelog"),
+            detail: "github.com/sauravsz/szcast/releases",
+            url: URL(string: "https://github.com/sauravsz/szcast/releases")!),
         AboutLink(
             id: "website", glyph: .symbol("globe"), title: String(localized: "Website"),
             detail: "szcast.vercel.app",

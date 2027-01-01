@@ -182,8 +182,6 @@ extension SettingsAnchor {
 
     static let extendedFeatures = Self(tab: .extendedFeatures, title: "Extended Features")
 
-    static let changelogReleases = Self(tab: .changelog, title: "Releases")
-
     static let aboutAbout = Self(tab: .about, title: "About")
     static let aboutLinks = Self(tab: .about, title: "Links")
 }

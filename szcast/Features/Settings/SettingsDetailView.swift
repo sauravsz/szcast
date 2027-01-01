@@ -55,8 +55,6 @@ struct SettingsDetailView: View {
                 SystemsReaderSettingsView()
             case .backup:
                 BackupSettingsView()
-            case .changelog:
-                ChangelogSettingsView()
             case .about:
                 AboutView()
             }

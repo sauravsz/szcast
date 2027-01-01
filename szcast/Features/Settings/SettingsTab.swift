@@ -17,7 +17,7 @@ enum SettingsTab: CaseIterable, Identifiable {
     case general, coreFeatures, appearance, applications, systemSettings, systemActions, commands, quicklinks,
         appleShortcuts, clipboard, snippets, completion, fileSearch, windowManagement, displayTweaks,
         cleanKeyboard, notes, calendar, emoji,
-        dictationAndAI, extensions, backup, changelog, about, totp,
+        dictationAndAI, extensions, backup, about, totp,
         duckDuckGoEmail, autofill, keesz, bitwarden, stats, systemsReader, extendedFeatures
     /// The case, never an index: a selectable `List` flattens section and row IDs together.
     var id: Self { self }
@@ -32,6 +32,8 @@ enum SettingsTab: CaseIterable, Identifiable {
             self = .general
         case "ai", "dictation", "model-library", "quick-actions", "notetaker":
             self = .dictationAndAI
+        case "changelog":
+            self = .about
         default:
             return nil
         }
@@ -61,7 +63,6 @@ enum SettingsTab: CaseIterable, Identifiable {
         case .dictationAndAI: "dictation-ai"
         case .extensions: "extensions"
         case .backup: "backup"
-        case .changelog: "changelog"
         case .about: "about"
         case .totp: "totp"
         case .duckDuckGoEmail: "duckduckgo-email"
@@ -99,7 +100,6 @@ enum SettingsTab: CaseIterable, Identifiable {
         case .calendar: return String(localized: "Calendar")
         case .extensions: return String(localized: "Extensions")
         case .backup: return String(localized: "Backup")
-        case .changelog: return String(localized: "Changelog")
         case .about: return String(localized: "About")
         case .totp: return String(localized: "TOTP")
         case .duckDuckGoEmail: return String(localized: "DuckDuckGo Email")
@@ -136,7 +136,6 @@ enum SettingsTab: CaseIterable, Identifiable {
         case .calendar: return "calendar"
         case .extensions: return "puzzlepiece.extension"
         case .backup: return "arrow.up.arrow.down.circle"
-        case .changelog: return "clock.arrow.circlepath"
         case .about: return "info.circle"
         case .totp: return "key.fill"
         case .duckDuckGoEmail: return "envelope.badge.shield.half.filled"
@@ -158,7 +157,6 @@ enum SettingsTab: CaseIterable, Identifiable {
         .snippets,
         .extendedFeatures,
         .backup,
-        .changelog,
         .about
     ]
 
