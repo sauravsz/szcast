@@ -1,5 +1,16 @@
 import SwiftUI
 
+private struct EmbeddedInTabbedSettingsKey: EnvironmentKey {
+    static let defaultValue = false
+}
+
+extension EnvironmentValues {
+    var isEmbeddedInTabbedSettings: Bool {
+        get { self[EmbeddedInTabbedSettingsKey.self] }
+        set { self[EmbeddedInTabbedSettingsKey.self] = newValue }
+    }
+}
+
 /// Soft horizontal rule separating rows inside a Settings card (`1px #EBEBEB` light).
 struct DashboardDivider: View {
     @Environment(\.paletteThemePreset) private var themePreset
@@ -49,9 +60,11 @@ struct DashboardLabeledContentStyle: LabeledContentStyle {
 /// Editorial page header (`display-lg` 22pt medium, `-0.44` tracking, calm muted subtitle).
 struct DashboardPageHeader<Trailing: View>: View {
     @Environment(\.paletteThemePreset) private var themePreset
+    @Environment(\.isEmbeddedInTabbedSettings) private var isEmbedded
     let title: LocalizedStringResource
     var subtitle: LocalizedStringResource?
     var badge: String?
+    private let hasTrailing: Bool
     @ViewBuilder let trailing: () -> Trailing
 
     init(
@@ -63,30 +76,68 @@ struct DashboardPageHeader<Trailing: View>: View {
         self.title = title
         self.subtitle = subtitle
         self.badge = badge
+        self.hasTrailing = true
+        self.trailing = trailing
+    }
+
+    private init(
+        _ title: LocalizedStringResource,
+        subtitle: LocalizedStringResource? = nil,
+        badge: String? = nil,
+        hasTrailing: Bool,
+        @ViewBuilder trailing: @escaping () -> Trailing
+    ) {
+        self.title = title
+        self.subtitle = subtitle
+        self.badge = badge
+        self.hasTrailing = hasTrailing
         self.trailing = trailing
     }
 
     var body: some View {
         _ = themePreset
-        return HStack(alignment: .center, spacing: 12) {
-            VStack(alignment: .leading, spacing: 3) {
-                HStack(spacing: 8) {
-                    Text(title)
-                        .dashboardFont(size: 22, weight: .medium)
-                        .tracking(-0.44)
-                        .foregroundStyle(DashboardPalette.ink)
-                    if let badge {
-                        DashboardStatusBadge(text: badge, style: .neutral)
+        return Group {
+            if isEmbedded {
+                if subtitle != nil || badge != nil || hasTrailing {
+                    HStack(alignment: .center, spacing: 12) {
+                        if subtitle != nil || badge != nil {
+                            VStack(alignment: .leading, spacing: 3) {
+                                if let badge {
+                                    DashboardStatusBadge(text: badge, style: .neutral)
+                                }
+                                if let subtitle {
+                                    Text(subtitle)
+                                        .dashboardFont(size: 13)
+                                        .foregroundStyle(DashboardPalette.muted)
+                                }
+                            }
+                        }
+                        Spacer(minLength: 12)
+                        trailing()
                     }
                 }
-                if let subtitle {
-                    Text(subtitle)
-                        .dashboardFont(size: 13)
-                        .foregroundStyle(DashboardPalette.muted)
+            } else {
+                HStack(alignment: .center, spacing: 12) {
+                    VStack(alignment: .leading, spacing: 3) {
+                        HStack(spacing: 8) {
+                            Text(title)
+                                .dashboardFont(size: 22, weight: .medium)
+                                .tracking(-0.44)
+                                .foregroundStyle(DashboardPalette.ink)
+                            if let badge {
+                                DashboardStatusBadge(text: badge, style: .neutral)
+                            }
+                        }
+                        if let subtitle {
+                            Text(subtitle)
+                                .dashboardFont(size: 13)
+                                .foregroundStyle(DashboardPalette.muted)
+                        }
+                    }
+                    Spacer(minLength: 12)
+                    trailing()
                 }
             }
-            Spacer(minLength: 12)
-            trailing()
         }
     }
 }
@@ -97,7 +148,56 @@ extension DashboardPageHeader where Trailing == EmptyView {
         subtitle: LocalizedStringResource? = nil,
         badge: String? = nil
     ) {
-        self.init(title, subtitle: subtitle, badge: badge) { EmptyView() }
+        self.init(title, subtitle: subtitle, badge: badge, hasTrailing: false) { EmptyView() }
+    }
+}
+
+/// Shared title + scrollable horizontal underline tab bar used by grouped Settings pages.
+struct DashboardTabbedSettingsHeader<Tab: Identifiable & Hashable>: View {
+    @Environment(\.paletteThemePreset) private var themePreset
+    let title: LocalizedStringResource
+    let tabs: [Tab]
+    let selected: Tab
+    let label: (Tab) -> String
+    let onSelect: (Tab) -> Void
+
+    var body: some View {
+        _ = themePreset
+        return VStack(alignment: .leading, spacing: 14) {
+            DashboardPageHeader(title)
+
+            ScrollViewReader { proxy in
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 18) {
+                        ForEach(tabs) { tab in
+                            DashboardUnderlineTab(
+                                title: label(tab),
+                                isSelected: selected == tab
+                            ) {
+                                withAnimation(DashboardCardMotion.gentle) {
+                                    onSelect(tab)
+                                }
+                            }
+                            .id(tab)
+                        }
+                        Spacer(minLength: 0)
+                    }
+                }
+                .overlay(alignment: .bottom) {
+                    DashboardDivider()
+                }
+                .onChange(of: selected, initial: true) { _, tab in
+                    withAnimation(DashboardCardMotion.gentle) {
+                        proxy.scrollTo(tab, anchor: .center)
+                    }
+                }
+            }
+        }
+        .padding(.horizontal, 24)
+        .padding(.top, 20)
+        .padding(.bottom, 4)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(DashboardPalette.canvas)
     }
 }
 

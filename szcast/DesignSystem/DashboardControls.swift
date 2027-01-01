@@ -82,6 +82,7 @@ struct DashboardUnderlineTab: View {
             VStack(spacing: 8) {
                 Text(title)
                     .dashboardFont(size: 13, weight: isSelected ? .semibold : .medium)
+                    .lineLimit(1)
                     .foregroundStyle(
                         isSelected ? DashboardPalette.ink : (isHovered ? DashboardPalette.body : DashboardPalette.muted)
                     )
@@ -89,9 +90,11 @@ struct DashboardUnderlineTab: View {
                     .fill(isSelected ? DashboardPalette.ink : Color.clear)
                     .frame(height: 2)
             }
+            .fixedSize(horizontal: true, vertical: false)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .accessibilityAddTraits(isSelected ? .isSelected : [])
         .onHover { isHovered = $0 }
     }
 }
