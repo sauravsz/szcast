@@ -92,9 +92,10 @@ extension SettingsAnchor {
     static let snippetsLibrary = Self(tab: .snippets, title: "Library")
 
     static let completionCompletion = Self(tab: .completion, title: "Completion")
-    static let completionTrigger = Self(tab: .completion, title: "Trigger & Placement")
+    static let completionTrigger = Self(tab: .completion, title: "Trigger & Search")
+    static let completionCategories = Self(tab: .completion, title: "Providers")
     static let completionAppearance = Self(tab: .completion, title: "Appearance")
-    static let completionCategories = Self(tab: .completion, title: "Categories")
+    static let completionPreview = Self(tab: .completion, title: "Preview")
     static let completionConfig = Self(tab: .completion, title: "Configuration File")
     static let completionDiagnostics = Self(tab: .completion, title: "Diagnostics")
 

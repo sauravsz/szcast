@@ -881,26 +881,44 @@ enum SettingsSearchCatalog {
             .completionCompletion, "Enable contextual completion",
             keywords: ["enable", "keystrokes", "accessibility", "opt-in", "secure input"]),
         .init(
-            .completionTrigger, "Trigger prefix",
+            .completionTrigger, "Trigger sequence",
             keywords: [";;", "prefix", "shortcut", "trigger"]),
         .init(
-            .completionTrigger, "Popup position",
+            .completionTrigger, "Case-sensitive search",
+            keywords: ["case", "sensitive", "matching", "search"]),
+        .init(
+            .completionTrigger, "Max branch age",
+            keywords: ["git", "branch", "age", "days", "stale"]),
+        .init(
+            .completionTrigger, "Skill insertion",
+            keywords: ["skill", "path", "name", "SKILL.md", "insert"]),
+        .init(
+            .completionCategories, "Providers",
+            keywords: [
+                "categories", "order", "drag", "reorder", "recent", "files",
+                "app", "manual", "git", "skills", "docs", "scripts"
+            ]),
+        .init(
+            .completionAppearance, "Popup position",
             keywords: ["caret", "anchor", "center", "top", "bottom", "placement"]),
         .init(
-            .completionAppearance, "Surface style",
-            keywords: ["glass", "solid", "transparency", "material"]),
+            .completionAppearance, "Font size",
+            keywords: ["text", "font", "size", "pt"]),
         .init(
-            .completionAppearance, "Badge palette",
-            keywords: ["minimal", "pastel", "saturated", "colors"]),
+            .completionAppearance, "Font color",
+            keywords: ["text", "color", "hex", "solid"]),
         .init(
-            .completionAppearance, "Text size",
-            keywords: ["font", "size", "pt"]),
+            .completionAppearance, "Row padding",
+            keywords: ["spacing", "padding"]),
         .init(
             .completionAppearance, "Row height",
             keywords: ["rows", "density", "height"]),
         .init(
-            .completionAppearance, "Row padding",
-            keywords: ["spacing", "padding"]),
+            .completionAppearance, "Badge style",
+            keywords: ["minimal", "pastel", "saturated", "colors", "palette"]),
+        .init(
+            .completionAppearance, "Appearance",
+            keywords: ["glass", "dark", "light", "solid", "surface", "transparency"]),
         .init(
             .completionAppearance, "Popup width",
             keywords: ["width", "size", "dimensions"]),
@@ -908,8 +926,8 @@ enum SettingsSearchCatalog {
             .completionAppearance, "Detail pane width",
             keywords: ["preview", "detail", "width"]),
         .init(
-            .completionCategories, "Visible categories",
-            keywords: ["providers", "order", "sidebar", "recent", "files", "git", "skills", "docs", "scripts"]),
+            .completionPreview, "Preview",
+            keywords: ["sample", "live", "popup", "preview"]),
         .init(
             .completionConfig, "Config file",
             keywords: ["json", "toml", "completion.json", "tabtype", "reload", "edit"]),

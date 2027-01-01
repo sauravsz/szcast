@@ -436,7 +436,8 @@ private struct CompletionRowView: View {
                 CompletionBadgePill(
                     label: item.badge,
                     palette: badgePalette,
-                    isLightSurface: isLightSurface)
+                    isLightSurface: isLightSurface,
+                    isSelected: isSelected)
             }
             .padding(.horizontal, max(6, rowPadding))
             .frame(minHeight: rowHeight)
@@ -459,18 +460,19 @@ private struct CompletionRowView: View {
     }
 }
 
-private struct CompletionBadgePill: View {
+struct CompletionBadgePill: View {
     let label: String
     let palette: CompletionBadgePalette
     let isLightSurface: Bool
+    var isSelected = false
 
     var body: some View {
         let style = CompletionBadgeStyle.resolve(
-            label: label, palette: palette, isLightSurface: isLightSurface)
+            label: label, palette: palette, isLightSurface: isLightSurface, isSelected: isSelected)
         Text(label)
-            .font(.system(size: 9.5, weight: .semibold, design: .monospaced))
+            .font(.system(size: 10, weight: .semibold))
             .foregroundStyle(style.foreground)
-            .padding(.horizontal, 5)
+            .padding(.horizontal, 6)
             .padding(.vertical, 2)
             .background(
                 RoundedRectangle(cornerRadius: 4, style: .continuous)
@@ -509,7 +511,8 @@ private struct CompletionDetailPane: View {
                 CompletionBadgePill(
                     label: item.badge,
                     palette: badgePalette,
-                    isLightSurface: isLightSurface)
+                    isLightSurface: isLightSurface,
+                    isSelected: false)
             }
 
             Text(item.source.subtitle)
@@ -661,7 +664,7 @@ private struct CompletionHintItem: View {
     }
 }
 
-private enum CompletionBadgeStyle {
+enum CompletionBadgeStyle {
     struct Colors {
         let foreground: Color
         let background: Color
@@ -670,13 +673,16 @@ private enum CompletionBadgeStyle {
     static func resolve(
         label: String,
         palette: CompletionBadgePalette,
-        isLightSurface: Bool
+        isLightSurface: Bool,
+        isSelected: Bool = false
     ) -> Colors {
         switch palette {
         case .minimal:
-            return Colors(
-                foreground: isLightSurface ? Color.black.opacity(0.60) : Color.white.opacity(0.68),
-                background: isLightSurface ? Color.black.opacity(0.08) : Color.white.opacity(0.12))
+            let fg = minimalForeground(for: label, isLightSurface: isLightSurface)
+            let bg: Color = isSelected
+                ? (isLightSurface ? Color.black.opacity(0.08) : Color.white.opacity(0.11))
+                : .clear
+            return Colors(foreground: fg, background: bg)
         case .pastel:
             let hue = stableHue(for: label)
             return Colors(
@@ -690,6 +696,39 @@ private enum CompletionBadgeStyle {
             return Colors(
                 foreground: Color.white,
                 background: Color(hue: hue, saturation: 0.72, brightness: isLightSurface ? 0.54 : 0.48))
+        }
+    }
+
+    private static func minimalForeground(for label: String, isLightSurface: Bool) -> Color {
+        switch label.trimmingCharacters(in: .whitespacesAndNewlines).uppercased() {
+        case "SKILL", "SKL":
+            return isLightSurface
+                ? Color(red: 0.55, green: 0.16, blue: 0.78)
+                : Color(red: 0.75, green: 0.46, blue: 0.98)
+        case "NPM", "MAKE", "RUN", "SCRIPT":
+            return isLightSurface
+                ? Color(red: 0.02, green: 0.48, blue: 0.64)
+                : Color(red: 0.22, green: 0.76, blue: 0.94)
+        case "GIT", "BR", "TAG", "REM":
+            return isLightSurface
+                ? Color(red: 0.78, green: 0.22, blue: 0.14)
+                : Color(red: 0.96, green: 0.38, blue: 0.25)
+        case "USER", "TXT", "APP", "URL":
+            return isLightSurface
+                ? Color(red: 0.72, green: 0.44, blue: 0.02)
+                : Color(red: 0.98, green: 0.68, blue: 0.18)
+        case "FILE", "PATH":
+            return isLightSurface
+                ? Color(red: 0.14, green: 0.36, blue: 0.78)
+                : Color(red: 0.50, green: 0.70, blue: 0.98)
+        case "DOC":
+            return isLightSurface
+                ? Color(red: 0.10, green: 0.50, blue: 0.26)
+                : Color(red: 0.36, green: 0.82, blue: 0.52)
+        case "REC":
+            return isLightSurface ? Color.black.opacity(0.55) : Color.white.opacity(0.62)
+        default:
+            return isLightSurface ? Color.black.opacity(0.60) : Color.white.opacity(0.68)
         }
     }
 
@@ -732,7 +771,7 @@ private enum CompletionTextHighlight {
     }
 }
 
-private enum CompletionHexColor {
+enum CompletionHexColor {
     static func parse(_ raw: String) -> Color? {
         var trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
         if trimmed.hasPrefix("#") {
