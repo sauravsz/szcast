@@ -1,7 +1,7 @@
 enum SettingsTab: CaseIterable, Identifiable {
-    case general, appearance, applications, systemSettings, systemActions, commands, quicklinks, appleShortcuts,
-        clipboard, snippets, completion, fileSearch, windowManagement, displayTweaks, cleanKeyboard,
-        notes, calendar, emoji,
+    case general, coreFeatures, appearance, applications, systemSettings, systemActions, commands, quicklinks,
+        appleShortcuts, clipboard, snippets, completion, fileSearch, windowManagement, displayTweaks,
+        cleanKeyboard, notes, calendar, emoji,
         dictationAndAI, extensions, backup, changelog, about, totp,
         duckDuckGoEmail, autofill, keesz, bitwarden, stats, systemsReader, extendedFeatures
     /// The case, never an index: a selectable `List` flattens section and row IDs together.
@@ -26,6 +26,7 @@ enum SettingsTab: CaseIterable, Identifiable {
     var slug: String {
         switch self {
         case .general: "general"
+        case .coreFeatures: "core-features"
         case .appearance: "appearance"
         case .applications: "applications"
         case .systemSettings: "system-settings"
@@ -62,6 +63,7 @@ enum SettingsTab: CaseIterable, Identifiable {
     var title: String {
         switch self {
         case .general: return String(localized: "General")
+        case .coreFeatures: return String(localized: "Core Features")
         case .appearance: return String(localized: "Appearance")
         case .applications: return String(localized: "Applications")
         case .systemSettings: return String(localized: "System Settings")
@@ -98,6 +100,7 @@ enum SettingsTab: CaseIterable, Identifiable {
     var systemImage: String {
         switch self {
         case .general: return "switch.2"
+        case .coreFeatures: return "square.stack.3d.up"
         case .appearance: return "paintbrush"
         case .applications: return "square.grid.2x2"
         case .systemSettings: return "gearshape"
@@ -130,59 +133,61 @@ enum SettingsTab: CaseIterable, Identifiable {
         case .extendedFeatures: return "sparkles.rectangle.stack"
         }
     }
-}
+    /// Flat top-level sidebar destinations, in display order.
+    static let sidebarTabs: [SettingsTab] = [
+        .general,
+        .appearance,
+        .coreFeatures,
+        .dictationAndAI,
+        .extensions,
+        .snippets,
+        .extendedFeatures,
+        .backup,
+        .changelog,
+        .about
+    ]
 
-/// Declaration order is display order; not `.Section`, which would shadow SwiftUI's `Section`.
-enum SettingsSection: CaseIterable, Identifiable {
-    case ai, coreFeatures, extendedFeatures, systemsAndAbout
-    /// See `SettingsTab.id`: distinct types keep the two namespaces from colliding.
-    var id: Self { self }
+    /// Horizontal tabs shown inside Core Features, in display order.
+    static let coreFeatureTabs: [SettingsTab] = [
+        .applications,
+        .clipboard,
+        .commands,
+        .emoji,
+        .fileSearch,
+        .notes,
+        .quicklinks,
+        .windowManagement
+    ]
 
-    var title: String {
+    /// Panes grouped inside Extended Features (`extendedFeatures` is the Overview hub).
+    static let extendedFeatureTabs: [SettingsTab] = [
+        .extendedFeatures,
+        .completion,
+        .calendar,
+        .cleanKeyboard,
+        .displayTweaks,
+        .duckDuckGoEmail,
+        .totp,
+        .autofill,
+        .keesz,
+        .bitwarden,
+        .stats,
+        .systemsReader
+    ]
+
+    /// The top-level sidebar row that owns this pane.
+    var sidebarTab: SettingsTab {
         switch self {
-        case .ai: return String(localized: "Dictation & AI")
-        case .coreFeatures: return String(localized: "Core Features")
-        case .extendedFeatures: return String(localized: "Extended Features")
-        case .systemsAndAbout: return String(localized: "Systems & About")
-        }
-    }
-
-    var tabs: [SettingsTab] {
-        switch self {
-        case .ai:
-            return [.dictationAndAI]
-        case .coreFeatures:
-            return [
-                .appearance,
-                .clipboard,
-                .commands,
-                .emoji,
-                .extensions,
-                .fileSearch,
-                .general,
-                .notes,
-                .quicklinks,
-                .snippets,
-                .completion,
-                .windowManagement
-            ]
-        case .extendedFeatures:
-            return [
-                .extendedFeatures,
-                .appleShortcuts,
-                .calendar,
-                .cleanKeyboard,
-                .displayTweaks,
-                .duckDuckGoEmail,
-                .totp,
-                .autofill,
-                .keesz,
-                .bitwarden,
-                .stats,
-                .systemsReader
-            ]
-        case .systemsAndAbout:
-            return [.about, .applications, .backup, .changelog, .systemActions, .systemSettings]
+        case .coreFeatures, .appleShortcuts, .systemActions, .systemSettings:
+            return .coreFeatures
+        default:
+            if Self.coreFeatureTabs.contains(self) {
+                return .coreFeatures
+            }
+            if Self.extendedFeatureTabs.contains(self) {
+                return .extendedFeatures
+            }
+            return self
         }
     }
 }

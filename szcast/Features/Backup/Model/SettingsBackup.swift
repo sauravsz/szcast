@@ -464,10 +464,6 @@ extension SettingsBackup {
             settings.showInMenuBar = show
             count += 1
         }
-        if let automaticallyCheck = s.automaticallyCheckForUpdates {
-            settings.automaticallyCheckForUpdates = automaticallyCheck
-            count += 1
-        }
         if let secs = s.popToRootSeconds, let timeout = PopToRootTimeout(rawValue: secs) {
             settings.popToRootTimeout = timeout
             count += 1
@@ -486,10 +482,6 @@ extension SettingsBackup {
         }
         if let raw = s.language, let language = AppLanguage(rawValue: raw) {
             settings.language = language
-            count += 1
-        }
-        if let raw = s.calcNumberStyle, let style = CalcNumberStyle(rawValue: raw) {
-            settings.calcNumberStyle = style
             count += 1
         }
         if let flag = s.compactMode {
@@ -531,28 +523,12 @@ extension SettingsBackup {
             count += 1
         }
         // Writing through AppSettings is enough; AppCore's sinks re-project the rest.
-        if let flag = s.fileSearchEnabled {
-            settings.fileSearchEnabled = flag
-            count += 1
-        }
-        if let scopes = s.fileSearchScopes {
-            settings.fileSearchScopes = scopes
-            count += 1
-        }
         if let patterns = s.fileSearchIgnorePatterns {
             settings.fileSearchIgnorePatterns = patterns
             count += 1
         }
         if let patterns = s.fileSearchRemovedDefaultPatterns {
             settings.fileSearchRemovedDefaultPatterns = patterns
-            count += 1
-        }
-        if let flag = s.fileSearchShowInLauncher {
-            settings.fileSearchShowInLauncher = flag
-            count += 1
-        }
-        if let flag = s.fileSearchIncludesHiddenFiles {
-            settings.fileSearchIncludesHiddenFiles = flag
             count += 1
         }
         if let flag = s.notesEnabled {
@@ -585,18 +561,6 @@ extension SettingsBackup {
         }
         if let raw = s.snippetsDefaultAction, let action = SnippetDefaultAction(rawValue: raw) {
             settings.snippetsDefaultAction = action
-            count += 1
-        }
-        if let flag = s.navigationEnabled {
-            settings.navigationEnabled = flag
-            count += 1
-        }
-        if let apps = s.menuSearchDisabledApps {
-            settings.menuSearchDisabledApps = apps
-            count += 1
-        }
-        if let flag = s.menuSearchShowsAppleMenu {
-            settings.menuSearchShowsAppleMenu = flag
             count += 1
         }
         if let flag = s.windowManagementEnabled {
@@ -707,10 +671,6 @@ extension SettingsBackup {
         }
         if let raw = s.hideCurrentEvent, let hide = HideCurrentEvent(rawValue: raw) {
             settings.hideCurrentEvent = hide
-            count += 1
-        }
-        if let flag = s.flightTrackerEnabled {
-            settings.flightTrackerEnabled = flag
             count += 1
         }
         if let flag = s.weatherUseFahrenheit {

@@ -29,11 +29,11 @@ final class SettingsCoordinator {
         core.usageCounter.recordUse()
         Task.detached(priority: .utility) { SettingsSearchCatalog.prewarm() }
         if window.focus() {
-            if let tab { navigation?.select(tab, revealing: target) }
+            if let destination = target?.tab ?? tab { navigation?.select(destination, revealing: target) }
             return
         }
-        let navigation = SettingsNavigationState(tab: tab ?? .general)
-        navigation.select(navigation.tab, revealing: target)
+        let navigation = SettingsNavigationState(tab: target?.tab ?? tab ?? .general)
+        if let target { navigation.select(target.tab, revealing: target) }
         let editorPresenter = SettingsEditorPresenter(core: core, navigation: navigation)
         self.navigation = navigation
         self.editorPresenter = editorPresenter

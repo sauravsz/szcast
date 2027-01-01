@@ -6,9 +6,16 @@ import Observation
 final class SettingsNavigationState {
     private var history: SettingsHistory
     private var requests = 0
+    private(set) var lastCoreFeatureTab: SettingsTab = .applications
 
     init(tab: SettingsTab) {
-        history = SettingsHistory(current: tab)
+        let target = tab.commandSection.map(SettingsTarget.section)
+        let destination = target?.tab ?? (tab == .coreFeatures ? .applications : tab)
+        if SettingsTab.coreFeatureTabs.contains(destination) {
+            lastCoreFeatureTab = destination
+        }
+        history = SettingsHistory(current: destination)
+        if let target { select(target.tab, revealing: target) }
     }
 
     var tab: SettingsTab { history.current }
@@ -23,14 +30,23 @@ final class SettingsNavigationState {
     private(set) var externalNavigationToken = 0
 
     /// A search result navigates and asks the pane to reveal one section; a sidebar row just navigates.
-    func select(_ tab: SettingsTab, revealing target: SettingsTarget? = nil, fromSearch: Bool = false) {
-        history.select(tab)
+    func select(_ tab: SettingsTab, revealing requested: SettingsTarget? = nil, fromSearch: Bool = false) {
+        let target = requested ?? tab.commandSection.map(SettingsTarget.section)
+        let rawDestination = target?.tab ?? tab
+        let destination = rawDestination == .coreFeatures ? lastCoreFeatureTab : rawDestination
+        if SettingsTab.coreFeatureTabs.contains(destination) {
+            lastCoreFeatureTab = destination
+        }
+        history.select(destination)
         if !fromSearch {
             externalNavigationToken += 1
         }
         // Any navigation puts the previous pulse out, so a stale light can't outlive its pane.
         flashing = nil
-        guard let target else { return }
+        guard let target else {
+            scrollRequest = nil
+            return
+        }
         requests += 1
         scrollRequest = SettingsScrollRequest(target: target, token: requests)
     }
@@ -52,8 +68,21 @@ final class SettingsNavigationState {
         scrollRequest = nil
     }
 
-    func goBack() { history.goBack() }
-    func goForward() { history.goForward() }
+    func goBack() {
+        history.goBack()
+        rememberCoreTabIfNeeded()
+    }
+
+    func goForward() {
+        history.goForward()
+        rememberCoreTabIfNeeded()
+    }
+
+    private func rememberCoreTabIfNeeded() {
+        if SettingsTab.coreFeatureTabs.contains(history.current) {
+            lastCoreFeatureTab = history.current
+        }
+    }
 
     static func adjacentTab(from current: SettingsTab, delta: Int, in tabs: [SettingsTab]) -> SettingsTab? {
         guard !tabs.isEmpty else { return nil }

@@ -13,37 +13,50 @@ struct SettingsDetailView: View {
         // Not a `TabView`: `NSTabView` re-hosts on selection and breaks the recorder.
         return Group {
             switch navigation.tab {
-            case .general: GeneralSettingsView()
-            case .appearance: AppearanceSettingsView()
-            case .applications: ApplicationsSettingsView()
-            case .systemSettings: SystemSettingsSettingsView()
-            case .systemActions: SystemActionsSettingsView()
-            case .commands: CommandsSettingsView()
-            case .quicklinks: QuicklinksSettingsView()
-            case .appleShortcuts: AppleShortcutsSettingsView()
-            case .dictationAndAI: DictationSettingsView()
-            case .fileSearch: FileSearchSettingsView()
-            case .notes: NotesSettingsView()
-            case .snippets: SnippetsSettingsView()
-            case .completion: CompletionSettingsView()
-            case .windowManagement: WindowManagementSettingsView()
-            case .displayTweaks: DisplayTweaksSettingsView()
-            case .cleanKeyboard: CleanKeyboardSettingsView()
-            case .clipboard: ClipboardSettingsView()
-            case .emoji: EmojiSettingsView()
-            case .calendar: CalendarSettingsView()
-            case .extensions: ExtensionsSettingsView()
-            case .backup: BackupSettingsView()
-            case .changelog: ChangelogSettingsView()
-            case .about: AboutView()
-            case .totp: TOTPSettingsView()
-            case .duckDuckGoEmail: DuckDuckGoEmailSettingsView()
-            case .autofill: AutofillSettingsView()
-            case .keesz: KeeSZSettingsView()
-            case .bitwarden: BitwardenSettingsView()
-            case .stats: StatsSettingsView()
-            case .systemsReader: SystemsReaderSettingsView()
-            case .extendedFeatures: ExtendedFeaturesSettingsView()
+            case .general:
+                GeneralSettingsView()
+            case .appearance:
+                AppearanceSettingsView()
+            case .coreFeatures, .applications, .commands, .systemSettings, .systemActions,
+                .appleShortcuts, .quicklinks, .fileSearch, .notes, .windowManagement, .clipboard,
+                .emoji:
+                CoreFeaturesSettingsView()
+            case .dictationAndAI:
+                DictationSettingsView()
+            case .extensions:
+                ExtensionsSettingsView()
+            case .snippets:
+                SnippetsSettingsView()
+            case .extendedFeatures:
+                ExtendedFeaturesSettingsView()
+            case .completion:
+                CompletionSettingsView()
+            case .displayTweaks:
+                DisplayTweaksSettingsView()
+            case .cleanKeyboard:
+                CleanKeyboardSettingsView()
+            case .calendar:
+                CalendarSettingsView()
+            case .totp:
+                TOTPSettingsView()
+            case .duckDuckGoEmail:
+                DuckDuckGoEmailSettingsView()
+            case .autofill:
+                AutofillSettingsView()
+            case .keesz:
+                KeeSZSettingsView()
+            case .bitwarden:
+                BitwardenSettingsView()
+            case .stats:
+                StatsSettingsView()
+            case .systemsReader:
+                SystemsReaderSettingsView()
+            case .backup:
+                BackupSettingsView()
+            case .changelog:
+                ChangelogSettingsView()
+            case .about:
+                AboutView()
             }
         }
         .dashboardFont(size: settings.settingsRowSubtitleFontSize)
@@ -52,5 +65,45 @@ struct SettingsDetailView: View {
         .background(DashboardPalette.canvas)
         // One host for every pane, above their scroll views so a callout is never clipped.
         .shortcutRecorderPopoverHost()
+    }
+}
+
+private struct CoreFeaturesSettingsView: View {
+    @Environment(SettingsNavigationState.self) private var navigation
+
+    private var selectedTab: SettingsTab {
+        SettingsTab.coreFeatureTabs.contains(navigation.tab)
+            ? navigation.tab
+            : navigation.lastCoreFeatureTab
+    }
+
+    var body: some View {
+        VStack(spacing: 0) {
+            DashboardTabbedSettingsHeader(
+                title: "Core Features",
+                tabs: SettingsTab.coreFeatureTabs,
+                selected: selectedTab,
+                label: \.title
+            ) { tab in
+                navigation.select(tab)
+            }
+
+            Group {
+                switch selectedTab {
+                case .applications: ApplicationsSettingsView()
+                case .clipboard: ClipboardSettingsView()
+                case .commands: CommandsSettingsView()
+                case .emoji: EmojiSettingsView()
+                case .fileSearch: FileSearchSettingsView()
+                case .notes: NotesSettingsView()
+                case .quicklinks: QuicklinksSettingsView()
+                case .windowManagement: WindowManagementSettingsView()
+                default: ApplicationsSettingsView()
+                }
+            }
+            .environment(\.isEmbeddedInTabbedSettings, true)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+        }
+        .background(DashboardPalette.canvas)
     }
 }

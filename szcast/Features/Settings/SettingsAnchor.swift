@@ -17,7 +17,6 @@ struct SettingsAnchor: Hashable, Sendable {
 extension SettingsAnchor {
     static let generalSearch = Self(tab: .general, title: "Search")
     static let generalHyperKey = Self(tab: .general, title: "Hyper Key")
-    static let generalCalculator = Self(tab: .general, title: "Calculator")
     static let generalWeather = Self(tab: .general, title: "Weather")
     static let generalGeneral = Self(tab: .general, title: "General")
     static let generalFallbacks = Self(tab: .general, title: "Fallbacks")
@@ -29,7 +28,6 @@ extension SettingsAnchor {
     static let generalPermissionsFullDiskAccess = Self(tab: .general, title: "Full Disk Access")
     static let generalPermissionsCalendars = Self(tab: .general, title: "Calendars")
     static let generalPermissionsMicrophone = Self(tab: .general, title: "Microphone")
-    static let generalDeepLinks = Self(tab: .general, title: "Deeplinks")
 
     static let appearanceAppearance = Self(tab: .appearance, title: "Appearance")
     static let appearanceCompactShortcuts = Self(tab: .appearance, title: "Compact Shortcuts")
@@ -37,13 +35,9 @@ extension SettingsAnchor {
     static let applicationsSearchScopes = Self(tab: .applications, title: "Search Scopes")
     static let applicationsApplications = Self(tab: .applications, title: "Applications")
 
-    static let systemSettingsSystemSettings = Self(tab: .systemSettings, title: "System Settings")
-
-    static let systemActionsSystemActions = Self(tab: .systemActions, title: "System Actions")
-
-    static let commandsLaunchShortcut = Self(tab: .commands, title: "Launch szcast")
-    static let commandsSuggestedShortcuts = Self(tab: .commands, title: "Suggested Shortcuts")
-    static let commandsCommands = Self(tab: .commands, title: "Commands")
+    static let systemSettingsSystemSettings = Self(tab: .commands, title: "System Settings")
+    static let systemActionsSystemActions = Self(tab: .commands, title: "System Actions")
+    static let commandsCommands = Self(tab: .commands, title: "szcast Commands")
     static let commandsCustomCommands = Self(tab: .commands, title: "Custom Commands")
 
     static let quicklinksQuicklinks = Self(tab: .quicklinks, title: "Quicklinks")
@@ -51,9 +45,9 @@ extension SettingsAnchor {
     static let quicklinksBehaviour = Self(tab: .quicklinks, title: "Behaviour")
     static let quicklinksImportExport = Self(tab: .quicklinks, title: "Import & Export")
 
-    static let appleShortcutsAppleShortcuts = Self(tab: .appleShortcuts, title: "Apple Shortcuts")
+    static let appleShortcutsAppleShortcuts = Self(tab: .commands, title: "Apple Shortcuts")
     static let appleShortcutsShortcuts = Self(
-        tab: .appleShortcuts,
+        tab: .commands,
         title: LocalizedStringResource("apple-shortcuts-section", defaultValue: "Shortcuts"))
 
     static let aiAI = Self(tab: .dictationAndAI, title: "Quick AI")
@@ -76,11 +70,7 @@ extension SettingsAnchor {
     static let notetakerImport = Self(tab: .dictationAndAI, title: "Import & CLI")
     static let notetakerCommands = Self(tab: .dictationAndAI, title: "Commands")
 
-    static let fileSearchFileSearch = Self(tab: .fileSearch, title: "File Search")
-    static let fileSearchFullDiskAccess = Self(tab: .fileSearch, title: "Full Disk Access")
-    static let fileSearchIndex = Self(tab: .fileSearch, title: "Index")
     static let fileSearchCommands = Self(tab: .fileSearch, title: "Commands")
-    static let fileSearchSearchScopes = Self(tab: .fileSearch, title: "Search Scopes")
     static let fileSearchIgnorePatterns = Self(tab: .fileSearch, title: "Ignore Patterns")
 
     static let notesNotes = Self(tab: .notes, title: "Notes")
@@ -177,6 +167,18 @@ extension SettingsAnchor {
 
     static let aboutAbout = Self(tab: .about, title: "About")
     static let aboutLinks = Self(tab: .about, title: "Links")
+}
+
+extension SettingsTab {
+    /// Keep existing settings URLs working without exposing duplicate sidebar destinations.
+    var commandSection: SettingsAnchor? {
+        switch self {
+        case .appleShortcuts: .appleShortcutsAppleShortcuts
+        case .systemActions: .systemActionsSystemActions
+        case .systemSettings: .systemSettingsSystemSettings
+        default: nil
+        }
+    }
 }
 
 enum SettingsTarget: Hashable, Sendable {

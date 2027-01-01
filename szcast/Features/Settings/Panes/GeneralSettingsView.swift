@@ -1,15 +1,10 @@
 import SwiftUI
-#if canImport(SzcastCalcCore)
-import SzcastCalcCore
-#endif
 
 struct GeneralSettingsView: View {
     @Environment(AppCore.self) private var core
     @Environment(AppSettings.self) private var settings
-    @Environment(SettingsNavigationState.self) private var navigation
     private var launcherRanking: LauncherRankingStore { core.launcherRanking }
     @State private var confirmingRankingReset = false
-    @State private var inputSources: [InputSourceSwitcher.Option] = []
 
     var body: some View {
         @Bindable var settings = settings
@@ -17,6 +12,11 @@ struct GeneralSettingsView: View {
             DashboardPageHeader("General")
 
             DashboardSettingsCard(anchor: .generalGeneral) {
+                SettingsRow(title: "Launch szcast", anchor: .generalGeneral) {
+                    ShortcutRecorder(action: .togglePalette)
+                }
+                DashboardDivider()
+
                 DashboardLabeledRow {
                     SettingsRowTitle(.generalGeneral, "Language")
                         .dashboardFont(size: settings.settingsRowTitleFontSize, weight: .medium)
@@ -79,19 +79,6 @@ struct GeneralSettingsView: View {
                 DashboardDivider()
 
                 DashboardLabeledRow {
-                    SettingsRowTitle(.generalGeneral, "Automatically check for updates")
-                        .dashboardFont(size: settings.settingsRowTitleFontSize, weight: .medium)
-                        .foregroundStyle(DashboardPalette.ink)
-                } control: {
-                    Toggle("", isOn: $settings.automaticallyCheckForUpdates)
-                        .labelsHidden()
-                        .toggleStyle(.switch)
-                        .tint(DashboardPalette.switchTint)
-                }
-
-                DashboardDivider()
-
-                DashboardLabeledRow {
                     SettingsRowTitle(.generalGeneral, "Pop to Root Search")
                         .dashboardFont(size: settings.settingsRowTitleFontSize, weight: .medium)
                         .foregroundStyle(DashboardPalette.ink)
@@ -122,60 +109,9 @@ struct GeneralSettingsView: View {
                     .frame(maxWidth: 260)
                 }
                 .help("When the search field is empty.")
-
-                // Empty only when TIS fails; one layout still lists, so the row stays put.
-                if !inputSources.isEmpty {
-                    DashboardDivider()
-                    DashboardLabeledRow {
-                        SettingsRowTitle(.generalGeneral, "Auto-switch input source")
-                            .dashboardFont(size: settings.settingsRowTitleFontSize, weight: .medium)
-                            .foregroundStyle(DashboardPalette.ink)
-                    } control: {
-                        Picker("", selection: $settings.autoSwitchInputSourceID) {
-                            Text("None").tag(nil as String?)
-                            ForEach(inputSources) { source in
-                                Text(source.title).tag(Optional(source.id))
-                            }
-                        }
-                        .labelsHidden()
-                        .frame(maxWidth: 180)
-                    }
-                    .help("While the launcher is open.")
-                }
             }
 
             HyperKeySettingsSection()
-
-            DashboardSettingsCard(anchor: .generalCalculator) {
-                DashboardLabeledRow {
-                    SettingsRowTitle(.generalCalculator, "Number format")
-                        .dashboardFont(size: settings.settingsRowTitleFontSize, weight: .medium)
-                        .foregroundStyle(DashboardPalette.ink)
-                } control: {
-                    Picker("", selection: $settings.calcNumberStyle) {
-                        ForEach(CalcNumberStyle.allCases) { style in
-                            let sample = core.regionNumberFormat.format(for: style).localized("1,234,567.89")
-                            Text(verbatim: "\(style.title) (\(sample))").tag(style)
-                        }
-                    }
-                    .labelsHidden()
-                    .frame(maxWidth: 200)
-                }
-                .help("With a decimal comma, use ; to separate arguments.")
-
-                DashboardDivider()
-
-                DashboardLabeledRow {
-                    SettingsRowTitle(.generalCalculator, "Enable Flight Tracker")
-                        .dashboardFont(size: settings.settingsRowTitleFontSize, weight: .medium)
-                        .foregroundStyle(DashboardPalette.ink)
-                } control: {
-                    Toggle("", isOn: $settings.flightTrackerEnabled)
-                        .labelsHidden()
-                        .toggleStyle(.switch)
-                        .tint(DashboardPalette.switchTint)
-                }
-            }
 
             DashboardSettingsCard(anchor: .generalWeather) {
                 DashboardLabeledRow {
@@ -289,8 +225,6 @@ struct GeneralSettingsView: View {
             NavigationSectionContent()
 
             PermissionsSectionContent()
-
-            AllowedDeepLinksSection()
         }
         .confirmationDialog(
             "Reset learned launcher ranking?",
@@ -305,16 +239,5 @@ struct GeneralSettingsView: View {
         } message: {
             Text("szcast will relearn your preferred results as you use the launcher.")
         }
-        .onAppear(perform: refreshInputSources)
-        .onReceive(
-            DistributedNotificationCenter.default().publisher(
-                for: InputSourceSwitcher.sourcesDidChange)
-        ) { _ in
-            refreshInputSources()
-        }
-    }
-
-    private func refreshInputSources() {
-        inputSources = core.inputSourceSwitcher.options(selecting: settings.autoSwitchInputSourceID)
     }
 }

@@ -110,24 +110,63 @@ struct SettingsHistoryTests {
     }
 
     // MARK: - Sidebar taxonomy
-    // The sidebar renders groups, so a pane in none is unreachable but still compiles.
-
     static func sidebarCoversEveryPane() {
-        let grouped = SettingsSection.allCases.flatMap(\.tabs)
-        expect(
-            Set(grouped) == Set(SettingsTab.allCases),
-            "every pane appears in exactly one sidebar group")
-        expect(grouped.count == SettingsTab.allCases.count, "and none appears twice")
+        expect(SettingsTab.sidebarTabs == [
+            .general, .appearance, .coreFeatures, .dictationAndAI, .extensions, .snippets,
+            .extendedFeatures, .backup, .changelog, .about
+        ], "flat sidebar follows the intended order")
+        expect(SettingsTab.coreFeatureTabs == [
+            .applications, .clipboard, .commands, .emoji, .fileSearch,
+            .notes, .quicklinks, .windowManagement
+        ], "core features follow the intended order")
+        let sidebarSet = Set(SettingsTab.sidebarTabs)
+        expect(sidebarSet.count == SettingsTab.sidebarTabs.count, "no duplicate sidebar rows")
+        for tab in SettingsTab.allCases {
+            expect(sidebarSet.contains(tab.sidebarTab), "\(tab.title) maps to a sidebar row")
+        }
+        let grouped = [.general, .appearance, .dictationAndAI, .extensions, .snippets, .backup, .changelog, .about]
+            + SettingsTab.coreFeatureTabs
+            + SettingsTab.extendedFeatureTabs
+        let standalone = SettingsTab.allCases.filter { $0.commandSection == nil && $0 != .coreFeatures }
+        expect(Set(grouped) == Set(standalone), "every standalone pane belongs to the sidebar or a tabbed group")
+        expect(grouped.count == standalone.count, "no pane appears in two groups")
+        expect(SettingsTab(slug: "core-features") == .coreFeatures, "core-features slug resolves")
+
+        let coreNavigation = SettingsNavigationState(tab: .coreFeatures)
+        expect(coreNavigation.tab == .applications, "opening Core Features lands on Applications initially")
+        coreNavigation.select(.clipboard)
+        coreNavigation.select(.general)
+        coreNavigation.select(.coreFeatures)
+        expect(coreNavigation.tab == .clipboard, "returning to Core Features remembers the last tab")
+        coreNavigation.goBack()
+        coreNavigation.goBack()
+        expect(coreNavigation.tab == .clipboard, "Back returns to the concrete Core Features tab")
+        coreNavigation.select(.general)
+        coreNavigation.select(.coreFeatures)
+        expect(coreNavigation.tab == .clipboard, "Back preserves lastCoreFeatureTab")
+
+        let routes: [(SettingsTab, SettingsAnchor)] = [
+            (.appleShortcuts, .appleShortcutsAppleShortcuts), (.systemActions, .systemActionsSystemActions),
+            (.systemSettings, .systemSettingsSystemSettings)
+        ]
+        for (legacy, anchor) in routes {
+            let navigation = SettingsNavigationState(tab: legacy)
+            expect(navigation.tab == .commands, "old URLs open Commands")
+            expect(navigation.tab.sidebarTab == .coreFeatures, "Commands belongs to Core Features")
+            expect(navigation.scrollRequest?.target == .section(anchor), "old URLs reveal their subsection")
+            navigation.select(.general)
+            navigation.select(legacy, revealing: .row(anchor, "Example"))
+            expect(navigation.tab == .commands && navigation.scrollRequest?.target == .row(anchor, "Example"),
+                   "launcher jumps preserve the specific command")
+        }
     }
 
-    /// A selectable `List` flattens section and row IDs into one namespace.
     static func sidebarIdentityNamespacesAreDisjoint() {
-        let sections = Set(SettingsSection.allCases.map { AnyHashable($0.id) })
         let tabs = Set(SettingsTab.allCases.map { AnyHashable($0.id) })
+        expect(tabs.count == SettingsTab.allCases.count, "every pane's identity is its own")
         expect(
-            sections.isDisjoint(with: tabs),
-            "no sidebar group shares an identity with a pane")
-        expect(tabs.count == SettingsTab.allCases.count, "and every pane's identity is its own")
+            Set(SettingsTab.coreFeatureTabs).isDisjoint(with: Set(SettingsTab.extendedFeatureTabs)),
+            "Core and Extended tabs do not overlap")
     }
 
     // MARK: - Search catalog
@@ -136,7 +175,7 @@ struct SettingsHistoryTests {
     static func catalogCoversEveryPane() {
         let covered = Set(SettingsSearchCatalog.entries.map(\.tab))
         expect(
-            covered == Set(SettingsTab.allCases),
+            covered == Set(SettingsTab.allCases.filter { $0.commandSection == nil }),
             "every pane is reachable from Settings search")
     }
 
@@ -151,20 +190,23 @@ struct SettingsHistoryTests {
             ("hyper", .general),
             ("caps lock", .general),
             ("launch at login", .general),
-            ("automatically check for updates", .general),
+            ("deeplinks", .general),
             ("popup", .completion),
             ("fallbacks", .general),
             ("navigation", .general),
             ("accessibility", .general),
             ("theme preset", .appearance),
-            ("launch szcast", .commands),
+            ("launch szcast", .general),
             ("paste history", .clipboard),
             ("window manage", .windowManagement),
             ("skin tone", .emoji),
             ("quick ai", .dictationAndAI),
             ("shortcut", .dictationAndAI),
             ("shortcuts", .dictationAndAI),
-            ("apple shortcuts", .appleShortcuts)
+            ("apple shortcuts", .commands),
+            ("system actions", .commands),
+            ("system settings", .commands),
+            ("ignore patterns", .fileSearch)
         ]
         for (query, tab) in cases {
             let found = SettingsSearchCatalog.results(for: query).first
@@ -177,14 +219,17 @@ struct SettingsHistoryTests {
         let shortcutsResults = SettingsSearchCatalog.results(for: "shortcuts")
         expect(
             shortcutsResults.first?.tab == .dictationAndAI && shortcutsResults.first?.title == "Shortcut"
-                && shortcutsResults.contains(where: { $0.tab == .appleShortcuts && $0.anchor == nil }),
+                && shortcutsResults.contains(where: { $0.anchor == .appleShortcutsAppleShortcuts }),
             "“shortcuts” ranks Dictation & AI › Shortcut first while keeping Apple Shortcuts")
-        let popupResults = SettingsSearchCatalog.results(for: "popup")
-        expect(
-            popupResults.contains(where: {
-                $0.tab == .general && $0.title == "Automatically check for updates"
-            }),
-            "“popup” keeps General › Automatically check for updates in results")
+        let retired = Set([
+            "Automatically check for updates", "Auto-switch input source", "Number format",
+            "Enable Flight Tracker", "Enable navigation", "Show Apple menu items", "Suggested Shortcuts"
+        ])
+        expect(!SettingsSearchCatalog.entries.contains { retired.contains($0.title) }, "retired controls are gone")
+        expect(SettingsSearchCatalog.entries.filter { $0.tab == .fileSearch }.compactMap(\.anchor)
+               == [.fileSearchCommands, .fileSearchIgnorePatterns], "File Search exposes only commands and ignore patterns")
+        expect(SettingsSearchCatalog.results(for: "deeplinks").first?.anchor == .generalPermissions,
+               "deeplinks lead to Permissions")
     }
 
     /// The anchor carries the pane, so a row filed under the wrong one cannot be written.

@@ -5,19 +5,53 @@ struct CommandsSettingsView: View {
     @Environment(CustomCommandCoordinator.self) private var coordinator
     @Environment(AppSettings.self) private var settings
 
-    var body: some View {
-        @Bindable var settings = settings
-        DashboardSettingsPage(tab: .commands) {
-            DashboardPageHeader("Commands")
+    @Environment(SettingsNavigationState.self) private var navigation
+    @Environment(\.isEmbeddedInTabbedSettings) private var isEmbedded
+    @State private var section: SettingsTab = .commands
+    @State private var showsAppleShortcuts = false
 
-            DashboardSettingsCard(anchor: .commandsLaunchShortcut) {
-                SettingsRow(title: "Launch szcast", anchor: .commandsLaunchShortcut) {
-                    ShortcutRecorder(action: .togglePalette)
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            if !isEmbedded {
+                DashboardPageHeader("Commands")
+                    .padding(.horizontal, 24)
+                    .padding(.top, 20)
+            }
+            Picker("Commands", selection: $section) {
+                Text("szcast Commands").tag(SettingsTab.commands)
+                Text("System Actions").tag(SettingsTab.systemActions)
+                Text("System Settings").tag(SettingsTab.systemSettings)
+            }
+            .pickerStyle(.segmented)
+            .labelsHidden()
+            .padding(.horizontal, 24)
+            .padding(.top, isEmbedded ? 16 : 0)
+
+            DashboardSettingsPage(tab: .commands) {
+                switch section {
+                case .systemActions: SystemActionsSettingsView()
+                case .systemSettings: SystemSettingsSettingsView()
+                default: szcastCommands
                 }
             }
+        }
+        .onChange(of: navigation.scrollRequest, initial: true) { _, request in
+            guard let anchor = request?.target.anchor, anchor.tab == .commands else { return }
+            switch anchor {
+            case .systemActionsSystemActions: section = .systemActions
+            case .systemSettingsSystemSettings: section = .systemSettings
+            case .appleShortcutsAppleShortcuts, .appleShortcutsShortcuts:
+                section = .commands
+                showsAppleShortcuts = true
+            default: section = .commands
+            }
+        }
+        .releasesFocusOnOutsideClick()
+    }
 
-            SuggestedHotKeysSection()
-
+    private var szcastCommands: some View {
+        @Bindable var settings = settings
+        return VStack(alignment: .leading, spacing: 20) {
             LauncherCategorySwitchSection(
                 kind: .command, anchor: .commandsCommands, title: "Enable Commands")
 
@@ -27,7 +61,14 @@ struct CommandsSettingsView: View {
                 searchPrompt: "Search commands…",
                 emptyMessage: LocalizedStringResource("commands-empty", defaultValue: "Nothing here yet."))
 
-            ExtensionCommandsSettingsSection()
+            DisclosureGroup(isExpanded: $showsAppleShortcuts) {
+                AppleShortcutsSettingsView()
+                    .padding(.top, 10)
+            } label: {
+                Text("Apple Shortcuts")
+                    .dashboardFont(size: 16, weight: .semibold)
+                    .foregroundStyle(DashboardPalette.ink)
+            }
 
             DashboardFeatureSwitchCard(
                 anchor: .commandsCustomCommands,
@@ -97,61 +138,11 @@ struct CommandsSettingsView: View {
             }
             .settingsEnabled(settings.customCommandsEnabled)
         }
-        .releasesFocusOnOutsideClick()
     }
 
     private var sortedCommands: [CustomCommand] {
         store.commands.filter { $0.workflow == nil }.sorted {
             $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending
-        }
-    }
-}
-
-private struct SuggestedHotKeysSection: View {
-    @Environment(AppCore.self) private var core
-    @Environment(AppIndex.self) private var appIndex
-    @Environment(HotKeyManager.self) private var hotKeys
-
-    private var suggestions: [SuggestedHotKey] {
-        var candidates: [SuggestedHotKeyCandidate] = []
-        var boundActions = Set<HotKeyAction>()
-        for entry in appIndex.apps {
-            guard let action = entry.hotKeyAction else { continue }
-            if hotKeys.binding(for: action) != nil {
-                boundActions.insert(action)
-                continue
-            }
-            candidates.append(
-                SuggestedHotKeyCandidate(
-                    id: entry.id,
-                    title: entry.name,
-                    entryKey: entry.preferenceKey,
-                    action: action))
-        }
-        return SuggestedHotKeys.rank(
-            candidates: candidates,
-            visits: core.launcherRanking.visits,
-            boundActions: boundActions,
-            limit: 6)
-    }
-
-    var body: some View {
-        let items = suggestions
-        DashboardSettingsCard(anchor: .commandsSuggestedShortcuts) {
-            if items.isEmpty {
-                SettingsRowTitle(.commandsSuggestedShortcuts, "Use commands more to see suggestions.")
-                    .dashboardFont(size: 12)
-                    .foregroundStyle(DashboardPalette.muted)
-            } else {
-                ForEach(Array(items.enumerated()), id: \.element.id) { index, item in
-                    if index > 0 {
-                        DashboardDivider()
-                    }
-                    SettingsRow(title: item.title) {
-                        ShortcutRecorder(action: item.action)
-                    }
-                }
-            }
         }
     }
 }
@@ -208,45 +199,6 @@ struct CustomCommandSettingsRow: View {
                 .tint(DashboardPalette.switchTint)
                 .help("Enabled")
                 .accessibilityLabel("Enable \(command.name)")
-        }
-    }
-}
-
-private struct ExtensionCommandsSettingsSection: View {
-    @Environment(AppIndex.self) private var appIndex
-    @Environment(VisibilityStore.self) private var visibility
-    @State private var query = ""
-
-    private var entries: [AppEntry] {
-        let scoped = appIndex.apps.filter { $0.kind == .extensionCommand }
-        guard !query.isEmpty else { return scoped }
-        let matched = Set(appIndex.matches(query).map(\.id))
-        return scoped.filter { matched.contains($0.id) }
-    }
-
-    var body: some View {
-        DashboardSettingsCard(
-            title: "Extension Commands",
-            trailingText: entries.isEmpty ? nil : "\(entries.count)"
-        ) {
-            if appIndex.apps.contains(where: { $0.kind == .extensionCommand }) {
-                DashboardSearchPill(
-                    "Search extension commands…",
-                    text: $query,
-                    clearAccessibilityLabel: String(localized: "Clear extension command search")
-                )
-                DashboardDivider()
-                LauncherItemsList(
-                    entries: entries,
-                    query: query,
-                    isEnabled: visibility.isKindEnabled(.extensionCommand),
-                    emptyMessage: LocalizedStringResource("No extension commands found.")
-                )
-            } else {
-                Text("No extension commands installed yet. Install extensions from the Extensions tab.")
-                    .dashboardFont(size: 12)
-                    .foregroundStyle(DashboardPalette.muted)
-            }
         }
     }
 }

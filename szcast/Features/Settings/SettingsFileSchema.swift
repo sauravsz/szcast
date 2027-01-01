@@ -30,6 +30,13 @@ enum SettingsFileSchema {
             SettingsFileBinding(key, root, path, accept: accept)
         }
 
+        // Keep old settings files readable without letting retired options override app policy.
+        func fixed<Value: SettingsFileValue>(_ value: Value) -> SettingsFileBinding {
+            SettingsFileBinding(key, read: { value.settingsJSON }) { json in
+                Value(settingsJSON: json) == nil ? [.invalidValue(key)] : []
+            }
+        }
+
         switch key {
         case .launcherShortcut:
             return shortcuts.binding(
@@ -38,10 +45,10 @@ enum SettingsFileSchema {
             return bind(settings, \.usageCountEnabled) { !$0 || settings.usageCountEnabled ? $0 : nil }
         case .autofillProvider: return bind(settings, \.autofillProvider)
         case .showInMenuBar: return bind(settings, \.showInMenuBar)
-        case .automaticallyCheckForUpdates: return bind(settings, \.automaticallyCheckForUpdates)
+        case .automaticallyCheckForUpdates: return fixed(settings.automaticallyCheckForUpdates)
         case .popToRootTimeout: return bind(settings, \.popToRootTimeout)
         case .escapeKeyBehavior: return bind(settings, \.escapeKeyBehavior)
-        case .autoSwitchInputSource: return bind(settings, \.autoSwitchInputSourceID)
+        case .autoSwitchInputSource: return fixed(settings.autoSwitchInputSourceID)
         case .language: return bind(settings, \.language)
         case .appearance: return bind(settings, \.appearance)
         case .animationsEnabled: return bind(settings, \.animationsEnabled)
@@ -59,7 +66,7 @@ enum SettingsFileSchema {
         case .hyperKeyQuickPress: return bind(settings, \.hyperKeyQuickPress)
         case .hyperKeySecureInputCompatibility:
             return bind(settings, \.hyperKeySecureInputCompatibility)
-        case .calcNumberStyle: return bind(settings, \.calcNumberStyle)
+        case .calcNumberStyle: return fixed(settings.calcNumberStyle)
         case .launcherShowsSuggestions: return bind(settings, \.launcherShowsSuggestions)
         case .rootSearchSensitivity: return bind(settings, \.rootSearchSensitivity)
         case .applicationsEnabled: return launcher.kindBinding(for: key, kind: .application)
@@ -85,13 +92,13 @@ enum SettingsFileSchema {
         case .aiCommands: return launcher.commandsBinding(for: key, owner: .dictationAndAI)
         case .quickActionLanguage: return bind(quickActions, \.settings.targetLanguage)
         case .quickActionCommands: return launcher.commandsBinding(for: key, owner: .dictationAndAI)
-        case .fileSearchEnabled: return bind(settings, \.fileSearchEnabled)
-        case .fileSearchScopes: return bind(settings, \.fileSearchScopes)
-        case .fileSearchIncludesHiddenFiles: return bind(settings, \.fileSearchIncludesHiddenFiles)
+        case .fileSearchEnabled: return fixed(settings.fileSearchEnabled)
+        case .fileSearchScopes: return fixed(settings.fileSearchScopes)
+        case .fileSearchIncludesHiddenFiles: return fixed(settings.fileSearchIncludesHiddenFiles)
         case .fileSearchIgnorePatterns: return bind(settings, \.fileSearchIgnorePatterns)
         case .fileSearchRemovedDefaultPatterns:
             return bind(settings, \.fileSearchRemovedDefaultPatterns)
-        case .fileSearchShowInLauncher: return bind(settings, \.fileSearchShowInLauncher)
+        case .fileSearchShowInLauncher: return fixed(settings.fileSearchShowInLauncher)
         case .fileSearchCommands: return launcher.commandsBinding(for: key, owner: .fileSearch)
         case .notesEnabled: return bind(settings, \.notesEnabled)
         case .notesRendersMarkdown: return bind(settings, \.notesRendersMarkdown)
@@ -118,9 +125,9 @@ enum SettingsFileSchema {
         case .snippetsFolder: return bind(settings, \.snippetsFolder, accept: folder)
         case .snippetsCommands: return launcher.commandsBinding(for: key, owner: .snippets)
         case .snippetsDefaultAction: return bind(settings, \.snippetsDefaultAction)
-        case .navigationEnabled: return bind(settings, \.navigationEnabled)
-        case .menuSearchShowsAppleMenu: return bind(settings, \.menuSearchShowsAppleMenu)
-        case .menuSearchDisabledApps: return bind(settings, \.menuSearchDisabledApps)
+        case .navigationEnabled: return fixed(settings.navigationEnabled)
+        case .menuSearchShowsAppleMenu: return fixed(settings.menuSearchShowsAppleMenu)
+        case .menuSearchDisabledApps: return fixed(settings.menuSearchDisabledApps)
         case .navigationCommands: return launcher.commandsBinding(for: key, owner: .general)
         case .windowManagementEnabled: return bind(settings, \.windowManagementEnabled)
         case .windowManagementShowInLauncher:
@@ -166,7 +173,7 @@ enum SettingsFileSchema {
         case .hideCurrentEvent: return bind(settings, \.hideCurrentEvent)
         case .calendarCommands: return launcher.commandsBinding(for: key, owner: .calendar)
         case .extensionsShowInLauncher: return bind(settings, \.extensionsShowInLauncher)
-        case .flightTrackerEnabled: return bind(settings, \.flightTrackerEnabled)
+        case .flightTrackerEnabled: return fixed(settings.flightTrackerEnabled)
         case .weatherUseFahrenheit: return bind(settings, \.weatherUseFahrenheit)
         case .weatherDefaultCity: return bind(settings, \.weatherDefaultCity)
         }

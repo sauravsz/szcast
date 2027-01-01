@@ -2,9 +2,7 @@ import SwiftUI
 
 struct SystemActionsSettingsView: View {
     var body: some View {
-        DashboardSettingsPage(tab: .systemActions) {
-            DashboardPageHeader("System Actions")
-
+        VStack(alignment: .leading, spacing: 20) {
             LauncherCategorySwitchSection(
                 kind: .systemAction, anchor: .systemActionsSystemActions,
                 title: "Enable System Actions")
@@ -16,6 +14,5 @@ struct SystemActionsSettingsView: View {
                 emptyMessage: LocalizedStringResource(
                     "system-actions-empty", defaultValue: "Nothing here yet."))
         }
-        .releasesFocusOnOutsideClick()
     }
 }

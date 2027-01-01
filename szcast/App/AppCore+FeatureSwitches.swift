@@ -6,9 +6,6 @@ extension AppCore {
 
     func observeFeatureSwitches() {
         track(
-            { _ = $0.automaticallyCheckForUpdates },
-            reproject: { $0.updateCoordinator.applyAutomaticChecking() })
-        track(
             {
                 _ = $0.windowManagementEnabled
                 _ = $0.windowManagementShowInLauncher
@@ -44,17 +41,6 @@ extension AppCore {
             { _ = $0.clipboardEnabled }, reproject: { $0.clipboardCoordinator.applyEnabled() })
         track(
             { _ = $0.clipboardTextSearchEnabled }, reproject: { $0.applyClipboardTextSearch() })
-        track({ _ = $0.fileSearchEnabled }, reproject: { $0.fileSearchCoordinator.applyEnabled() })
-        track(
-            { _ = $0.fileSearchShowInLauncher },
-            reproject: { $0.fileSearchCoordinator.applyLauncherFiles() })
-        // Two features, one switch: each coordinator gates only its own command and mode.
-        track(
-            { _ = $0.navigationEnabled },
-            reproject: {
-                $0.windowSwitchCoordinator.applyEnabled()
-                $0.menuSearchCoordinator.applyEnabled()
-            })
         track({ _ = $0.notesEnabled }, reproject: { $0.notesCoordinator.applyEnabled() })
         track(
             { _ = $0.notesShowsInMenuBar }, reproject: { $0.notesCoordinator.applyMenuBarItem() })
@@ -150,8 +136,6 @@ extension AppCore {
             }, reproject: { $0.calendarCoordinator.applyClock() })
         track(
             {
-                _ = $0.fileSearchScopes
-                _ = $0.fileSearchIncludesHiddenFiles
                 _ = $0.fileSearchIgnorePatterns
                 _ = $0.fileSearchRemovedDefaultPatterns
             }, reproject: {
@@ -242,11 +226,6 @@ extension AppCore {
         track(
             { _ = $0.weatherUseFahrenheit },
             reproject: { WeatherService.shared.useFahrenheit = $0.settings.weatherUseFahrenheit })
-        track(
-            { _ = $0.flightTrackerEnabled },
-            reproject: {
-                FlightTrackerService.shared.isEnabled = $0.settings.flightTrackerEnabled
-            })
         track({ _ = $0.snippetsFolder }, reproject: { $0.applySnippetsFolder() })
         track({ _ = $0.notesFolder }, reproject: { $0.applyNotesFolder() })
         track(

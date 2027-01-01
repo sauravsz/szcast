@@ -131,6 +131,8 @@ struct PermissionsSectionContent: View {
                         .accessibilityHidden(true)
                 }
             }
+
+            AllowedDeepLinksSection()
         }
         .onAppear {
             isVisible = true

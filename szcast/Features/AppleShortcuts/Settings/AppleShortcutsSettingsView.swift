@@ -17,9 +17,7 @@ struct AppleShortcutsSettingsView: View {
 
     var body: some View {
         @Bindable var settings = settings
-        DashboardSettingsPage(tab: .appleShortcuts) {
-            DashboardPageHeader("Apple Shortcuts")
-
+        VStack(alignment: .leading, spacing: 14) {
             DashboardFeatureSwitchCard(
                 anchor: .appleShortcutsAppleShortcuts,
                 enableTitle: "Enable Apple Shortcuts",

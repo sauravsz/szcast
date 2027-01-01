@@ -3,17 +3,29 @@ import SwiftUI
 /// Commands a link from outside may run unasked; removing one makes its next link ask again.
 struct AllowedDeepLinksSection: View {
     @Environment(AppCore.self) private var core
+    @Environment(AppSettings.self) private var settings
 
     var body: some View {
         let links = core.deepLinkCoordinator.allowedLinks
-        DashboardSettingsCard(
-            anchor: .generalDeepLinks,
-            trailingText: links.isEmpty ? nil : "\(links.count)",
-            footer: "Links run these commands without asking."
-        ) {
+        DashboardSettingsCard {
+            HStack {
+                SettingsRowTitle(.generalPermissions, "Deeplinks")
+                    .dashboardFont(size: settings.settingsRowTitleFontSize, weight: .semibold)
+                    .foregroundStyle(DashboardPalette.ink)
+                Spacer()
+                if !links.isEmpty {
+                    Text(verbatim: "\(links.count)")
+                        .dashboardFont(size: settings.settingsRowSubtitleFontSize)
+                        .foregroundStyle(DashboardPalette.muted)
+                }
+            }
             if links.isEmpty {
                 Text("None. A link from another app or a web page asks before it runs a command.")
-                    .dashboardFont(size: 13)
+                    .dashboardFont(size: settings.settingsRowSubtitleFontSize)
+                    .foregroundStyle(DashboardPalette.muted)
+            } else {
+                Text("Links run these commands without asking.")
+                    .dashboardFont(size: settings.settingsRowSubtitleFontSize)
                     .foregroundStyle(DashboardPalette.muted)
             }
             ForEach(Array(links.enumerated()), id: \.element.id) { index, link in

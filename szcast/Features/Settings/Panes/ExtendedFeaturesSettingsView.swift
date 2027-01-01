@@ -3,7 +3,6 @@ import SwiftUI
 struct ExtendedFeaturesSettingsView: View {
     @Environment(AppSettings.self) private var settings
     @Environment(SettingsNavigationState.self) private var navigation
-    @Environment(AppCore.self) private var core
 
     private let columns = [
         GridItem(.flexible(), spacing: 14),
@@ -26,18 +25,6 @@ struct ExtendedFeaturesSettingsView: View {
             }
 
             LazyVGrid(columns: columns, alignment: .leading, spacing: 14) {
-                // 1. Apple Shortcuts
-                featureCard(
-                    title: "Apple Shortcuts",
-                    help: "Run Siri and Shortcuts app automations directly from the launcher.",
-                    systemImage: "square.2.layers.3d",
-                    isOn: Binding(
-                        get: { settings.appleShortcutsEnabled },
-                        set: { settings.appleShortcutsEnabled = $0 }
-                    ),
-                    targetTab: .appleShortcuts
-                )
-
                 // 2. Calendar & Meetings
                 featureCard(
                     title: "Calendar & Meetings",
@@ -62,7 +49,19 @@ struct ExtendedFeaturesSettingsView: View {
                     targetTab: .cleanKeyboard
                 )
 
-                // 4. Display Tweaks & Gamma Control
+                // 4. Contextual Completion
+                featureCard(
+                    title: "Contextual Completion",
+                    help: "Type a short trigger anywhere to search snippets, project files, Git refs, and paths.",
+                    systemImage: "text.append",
+                    isOn: Binding(
+                        get: { settings.contextualCompletionEnabled },
+                        set: { settings.contextualCompletionEnabled = $0 }
+                    ),
+                    targetTab: .completion
+                )
+
+                // 5. Display Tweaks & Gamma Control
                 featureCard(
                     title: "Display Tweaks & Gamma Control",
                     help: "Direct GPU transfer curves, 3-point calibration, and OLED contrast tuning.",
@@ -151,9 +150,9 @@ struct ExtendedFeaturesSettingsView: View {
 
     private var featureStates: [Bool] {
         [
-            settings.appleShortcutsEnabled,
             settings.calendarEnabled,
             settings.cleanKeyboardEnabled,
+            settings.contextualCompletionEnabled,
             settings.displayTweaksEnabled,
             settings.duckDuckGoEmailEnabled,
             settings.totpEnabled,

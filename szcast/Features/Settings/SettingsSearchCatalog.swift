@@ -58,7 +58,7 @@ enum SettingsSearchCatalog {
         var isEmpty: Bool { terms.isEmpty }
     }
 
-    /// Bare "shortcut"/"shortcuts" should land on the Dictation shortcut row rather than the Apple Shortcuts pane.
+    /// Bare "shortcut"/"shortcuts" should land on the Dictation shortcut row rather than the Apple Shortcuts subsection.
     private static let chosenFirst: [String: (anchor: SettingsAnchor, title: String)] = [
         "shortcut": (.dictationCommands, "Shortcut"),
         "shortcuts": (.dictationCommands, "Shortcut")
@@ -129,14 +129,21 @@ enum SettingsSearchCatalog {
     }
 
     static let entries: [SettingsSearchEntry] =
-        general + appearance + applications + systemSettings + systemActions + commands + quicklinks
+        general + coreFeatures + appearance + applications + systemSettings + systemActions + commands + quicklinks
         + appleShortcuts + clipboard + snippets + completion + fileSearch + windowManagement
         + cleanKeyboard + notes + calendar + emoji + dictationAndAI
         + extensions + backup + displayTweaks + totp + duckDuckGoEmail
         + systemsReader + autofill + keesz + bitwarden + stats + extendedFeatures + changelog + about
 
+    private static let coreFeatures: [SettingsSearchEntry] = [
+        .init(pane: .coreFeatures, keywords: ["features", "core"])
+    ]
+
     private static let general: [SettingsSearchEntry] = [
         .init(pane: .general, keywords: ["preferences", "settings", "fallbacks", "navigation", "permissions"]),
+        .init(
+            .generalGeneral, "Launch szcast",
+            keywords: ["show launcher", "global shortcut", "hotkey", "shortcut", "summon", "palette"]),
         .init(
             .generalGeneral, "Language",
             keywords: ["localization", "translation", "locale", "region"]),
@@ -150,17 +157,11 @@ enum SettingsSearchCatalog {
             .generalGeneral, "Share daily usage count",
             keywords: ["privacy", "analytics", "telemetry", "daily", "installation", "opt out"]),
         .init(
-            .generalGeneral, "Automatically check for updates",
-            keywords: ["software", "update", "automatic", "disable", "popup"]),
-        .init(
             .generalGeneral, "Pop to Root Search",
             keywords: ["reset", "timeout", "back"]),
         .init(
             .generalGeneral, "Escape Key Behavior",
             keywords: ["escape", "esc", "back", "close", "navigate"]),
-        .init(
-            .generalGeneral, "Auto-switch input source",
-            keywords: ["keyboard", "layout", "language", "abc"]),
         .init(
             .generalHyperKey, "Hyper Key",
             keywords: ["modifier", "remap", "caps lock", "capslock"]),
@@ -173,12 +174,6 @@ enum SettingsSearchCatalog {
         .init(
             .generalHyperKey, "Secure Input Compatibility",
             keywords: ["password", "secure input", "right control"]),
-        .init(
-            .generalCalculator, "Number format",
-            keywords: ["decimal", "comma", "separator", "locale", "region", "thousands"]),
-        .init(
-            .generalCalculator, "Enable Flight Tracker",
-            keywords: ["flight", "tracker", "airline", "gate", "status"]),
         .init(
             .generalWeather, "Temperature unit",
             keywords: ["weather", "celsius", "fahrenheit", "region", "degrees"]),
@@ -207,17 +202,11 @@ enum SettingsSearchCatalog {
             group: .generalNavigation, "Navigation",
             keywords: ["window", "switch", "menu bar", "focus", "raise"]),
         .init(
-            .generalNavigation, "Enable navigation",
-            keywords: ["window switcher", "menu bar", "accessibility"]),
-        .init(
             group: .generalNavigationCommands, "Navigation commands",
             keywords: ["shortcut", "hotkey", "alias", "launcher"]),
         .init(
-            .generalMenuSearch, "Show Apple menu items",
-            keywords: ["apple menu", "about this mac", "recent items", "sleep", "logo"]),
-        .init(
-            .generalMenuSearch, "Excluded Applications",
-            keywords: ["exclude", "password manager", "ignore", "privacy", "menu bar"]),
+            group: .generalMenuSearch, "Search Menu Bar Items",
+            keywords: ["menu bar", "navigation", "shortcut"]),
         .init(
             group: .generalPermissions, "Permissions",
             keywords: ["privacy", "tcc", "access", "grant"]),
@@ -234,8 +223,8 @@ enum SettingsSearchCatalog {
             .generalPermissionsMicrophone, "Microphone",
             keywords: ["dictation", "recording", "privacy", "grant"]),
         .init(
-            group: .generalDeepLinks, "Deeplinks",
-            keywords: ["link", "url", "szcast://", "allow", "karabiner", "shortcuts", "automation"])
+            .generalPermissions, "Deeplinks",
+            keywords: ["link", "deep links", "url", "szcast://", "allow", "revoke", "karabiner", "shortcuts", "automation"])
     ]
 
     private static let appearance: [SettingsSearchEntry] = [
@@ -307,7 +296,7 @@ enum SettingsSearchCatalog {
 
     private static let systemSettings: [SettingsSearchEntry] = [
         .init(
-            pane: .systemSettings,
+            group: .systemSettingsSystemSettings, "System Settings",
             keywords: ["panes", "preferences", "macos"]),
         .init(
             .systemSettingsSystemSettings, "Enable System Settings",
@@ -316,7 +305,7 @@ enum SettingsSearchCatalog {
 
     private static let systemActions: [SettingsSearchEntry] = [
         .init(
-            pane: .systemActions,
+            group: .systemActionsSystemActions, "System Actions",
             keywords: ["sleep", "lock", "restart", "shut down", "empty trash"]),
         .init(
             .systemActionsSystemActions, "Enable System Actions",
@@ -326,13 +315,10 @@ enum SettingsSearchCatalog {
     private static let commands: [SettingsSearchEntry] = [
         .init(
             pane: .commands,
-            keywords: ["custom", "script", "shell", "terminal", "hotkey", "launch"]),
+            keywords: ["custom", "script", "shell", "terminal", "hotkey"]),
         .init(
-            .commandsLaunchShortcut, "Launch szcast",
-            keywords: ["show launcher", "global shortcut", "hotkey", "shortcut", "summon", "palette"]),
-        .init(
-            group: .commandsSuggestedShortcuts, "Suggested Shortcuts",
-            keywords: ["suggested", "recommended", "frequent", "hotkey", "shortcut"]),
+            group: .commandsCommands, "szcast Commands",
+            keywords: ["built-in", "aliases", "hotkeys"]),
         .init(
             .commandsCommands, "Enable Commands",
             keywords: ["hide", "visibility"]),
@@ -376,7 +362,7 @@ enum SettingsSearchCatalog {
     ]
 
     private static let appleShortcuts: [SettingsSearchEntry] = [
-        .init(pane: .appleShortcuts, keywords: ["shortcuts app", "automation", "workflow"]),
+        .init(group: .appleShortcutsAppleShortcuts, "Apple Shortcuts", keywords: ["shortcuts app", "automation", "workflow"]),
         .init(
             .appleShortcutsAppleShortcuts, "Enable Apple Shortcuts",
             keywords: ["shortcuts app", "automation", "workflow"]),
@@ -478,23 +464,8 @@ enum SettingsSearchCatalog {
             pane: .fileSearch,
             keywords: ["files", "folders", "find", "disk"]),
         .init(
-            .fileSearchFileSearch, "Enable File Search",
-            keywords: ["index", "disk", "show in launcher", "root search"]),
-        .init(
-            group: .fileSearchFullDiskAccess, "Full Disk Access",
-            keywords: ["permission", "privacy", "grant", "fda"]),
-        .init(
-            group: .fileSearchIndex, "File index",
-            keywords: ["rebuild", "refresh", "reindex", "indexed files"]),
-        .init(
             group: .fileSearchCommands, "File search commands",
-            keywords: ["shortcut", "launcher"]),
-        .init(
-            group: .fileSearchSearchScopes, "Search Scopes",
-            keywords: ["folders", "locations", "home", "whole disk", "add folder"]),
-        .init(
-            .fileSearchSearchScopes, "Include hidden files",
-            keywords: ["dotfiles", "dot folders", "invisible"]),
+            keywords: ["files", "shortcut", "hotkey"]),
         .init(
             group: .fileSearchIgnorePatterns, "Ignore Patterns",
             keywords: ["exclude", "glob", "node_modules", "skip", "ignore folder"])
@@ -715,11 +686,14 @@ enum SettingsSearchCatalog {
             .extensionsExtensions, "Enable extensions",
             keywords: ["raycast", "third party", "javascript"]),
         .init(
-            .extensionsInstall, "Search extensions",
-            keywords: ["store", "browse", "install"]),
+            .extensionsInstall, "Browse & Install",
+            keywords: ["store", "browse", "install", "search extensions"]),
         .init(
-            .extensionsInstall, "Install from GitHub",
+            .extensionsInstall, "Import from GitHub",
             keywords: ["source", "build", "repository", "package manager", "pnpm", "npm", "yarn", "bun"]),
+        .init(
+            .extensionsInstall, "Install from the store only",
+            keywords: ["security", "sources", "policy"]),
         .init(
             .extensionsInstall, "Import from Raycast",
             keywords: ["migrate", "existing"]),
@@ -729,7 +703,7 @@ enum SettingsSearchCatalog {
         .init(
             group: .extensionsInstalled, "Installed extensions",
             keywords: [
-                "library", "uninstall", "update", "preferences", "appearance", "alias", "shortcut"
+                "library", "uninstall", "update", "preferences", "appearance", "alias", "shortcut", "extension commands"
             ]),
         .init(
             group: .extensionsCompatibility, "Compatibility",

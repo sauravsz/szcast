@@ -99,12 +99,8 @@ final class AppSettings {
         didSet { defaults.set(showInMenuBar, forKey: Key.showInMenuBar.rawValue) }
     }
 
-    var automaticallyCheckForUpdates: Bool {
-        didSet {
-            defaults.set(
-                automaticallyCheckForUpdates, forKey: Key.automaticallyCheckForUpdates.rawValue)
-        }
-    }
+    // Fixed preferences never read legacy overrides, including after a settings restore.
+    let automaticallyCheckForUpdates = true
 
     /// The physical key remapped to the Hyper chord; `HyperKeyManager` reacts via its observer.
     var hyperKey: HyperKeyPhysicalKey {
@@ -285,9 +281,7 @@ final class AppSettings {
     }
 
     /// Which separators the calculator reads and writes; `.system` follows Language & Region.
-    var calcNumberStyle: CalcNumberStyle {
-        didSet { defaults.set(calcNumberStyle.rawValue, forKey: Key.calcNumberStyle.rawValue) }
-    }
+    let calcNumberStyle: CalcNumberStyle = .system
 
     /// Scales the palette and its floating siblings only. Read through `InterfaceSize.metrics`.
     var interfaceSize: InterfaceSize {
@@ -350,15 +344,7 @@ final class AppSettings {
         didSet { defaults.set(openOnCursorScreen, forKey: Key.openOnCursorScreen.rawValue) }
     }
 
-    var autoSwitchInputSourceID: String? {
-        didSet {
-            guard let autoSwitchInputSourceID else {
-                defaults.removeObject(forKey: Key.autoSwitchInputSource.rawValue)
-                return
-            }
-            defaults.set(autoSwitchInputSourceID, forKey: Key.autoSwitchInputSource.rawValue)
-        }
-    }
+    let autoSwitchInputSourceID: String? = nil
 
     /// Lets the panel be dragged by its top edge; off by default, so most launches never grab it.
     var paletteDraggable: Bool {
@@ -383,15 +369,10 @@ final class AppSettings {
         }
     }
 
-    // Feature switches, off out of the box, and off means fully off.
-    var fileSearchEnabled: Bool {
-        didSet { defaults.set(fileSearchEnabled, forKey: Key.fileSearchEnabled.rawValue) }
-    }
-
-    /// Tilde-abbreviated, so a backup taken on one machine still points somewhere on another.
-    var fileSearchScopes: [String] {
-        didSet { defaults.set(fileSearchScopes, forKey: Key.fileSearchScopes.rawValue) }
-    }
+    let fileSearchEnabled = true
+    let fileSearchScopes = FileSearchScope.defaultScopes
+    let fileSearchShowInLauncher = true
+    let fileSearchIncludesHiddenFiles = false
 
     /// Only what the user added; the shipped rules are compiled into `FileSearchIgnoreList`.
     var fileSearchIgnorePatterns: [String] {
@@ -405,19 +386,6 @@ final class AppSettings {
             defaults.set(
                 fileSearchRemovedDefaultPatterns,
                 forKey: Key.fileSearchRemovedDefaultPatterns.rawValue)
-        }
-    }
-
-    var fileSearchShowInLauncher: Bool {
-        didSet {
-            defaults.set(fileSearchShowInLauncher, forKey: Key.fileSearchShowInLauncher.rawValue)
-        }
-    }
-
-    var fileSearchIncludesHiddenFiles: Bool {
-        didSet {
-            defaults.set(
-                fileSearchIncludesHiddenFiles, forKey: Key.fileSearchIncludesHiddenFiles.rawValue)
         }
     }
 
@@ -725,9 +693,7 @@ final class AppSettings {
         didSet { defaults.set(notetakerAutonomy.rawValue, forKey: Key.notetakerAutonomy.rawValue) }
     }
 
-    var flightTrackerEnabled: Bool {
-        didSet { defaults.set(flightTrackerEnabled, forKey: Key.flightTrackerEnabled.rawValue) }
-    }
+    let flightTrackerEnabled = true
 
     var weatherUseFahrenheit: Bool {
         didSet { defaults.set(weatherUseFahrenheit, forKey: Key.weatherUseFahrenheit.rawValue) }
@@ -913,20 +879,9 @@ final class AppSettings {
         }
     }
 
-    var navigationEnabled: Bool {
-        didSet { defaults.set(navigationEnabled, forKey: Key.navigationEnabled.rawValue) }
-    }
-
-    var menuSearchDisabledApps: [String] {
-        didSet { defaults.set(menuSearchDisabledApps, forKey: Key.menuSearchDisabledApps.rawValue) }
-    }
-
-    /// Off: the Apple menu is the same on every app, so it would only pad every snapshot.
-    var menuSearchShowsAppleMenu: Bool {
-        didSet {
-            defaults.set(menuSearchShowsAppleMenu, forKey: Key.menuSearchShowsAppleMenu.rawValue)
-        }
-    }
+    let navigationEnabled = true
+    let menuSearchDisabledApps: [String] = []
+    let menuSearchShowsAppleMenu = false
 
     /// Consent to run third-party JavaScript: it confirms, defaults off, rides no backup.
     var extensionsEnabled: Bool {
@@ -1303,9 +1258,6 @@ final class AppSettings {
         showInMenuBar =
             defaults.object(forKey: Key.showInMenuBar.rawValue) == nil
             || defaults.bool(forKey: Key.showInMenuBar.rawValue)
-        automaticallyCheckForUpdates =
-            defaults.object(forKey: Key.automaticallyCheckForUpdates.rawValue) == nil
-            || defaults.bool(forKey: Key.automaticallyCheckForUpdates.rawValue)
         hyperKey =
             defaults.string(forKey: Key.hyperKey.rawValue).flatMap(HyperKeyPhysicalKey.init)
             ?? .capsLock
@@ -1345,9 +1297,6 @@ final class AppSettings {
         appThemePreset = storedPreset
         Theme.activePreset = storedPreset
         language = Self.storedLanguage
-        calcNumberStyle =
-            defaults.string(forKey: Key.calcNumberStyle.rawValue).flatMap(CalcNumberStyle.init)
-            ?? .system
         interfaceSize =
             defaults.string(forKey: Key.interfaceSize.rawValue).flatMap(InterfaceSize.init)
             ?? .standard
@@ -1395,7 +1344,6 @@ final class AppSettings {
         openOnCursorScreen =
             defaults.object(forKey: Key.openOnCursorScreen.rawValue) == nil
             || defaults.bool(forKey: Key.openOnCursorScreen.rawValue)
-        autoSwitchInputSourceID = defaults.string(forKey: Key.autoSwitchInputSource.rawValue)
         paletteDraggable = defaults.bool(forKey: Key.paletteDraggable.rawValue)
         animationsEnabled =
             defaults.object(forKey: Key.animationsEnabled.rawValue) == nil
@@ -1405,20 +1353,10 @@ final class AppSettings {
             as? [String: [Double]] ?? [:]
         paletteExpandedCenterDisplays =
             Set(defaults.stringArray(forKey: Key.paletteExpandedCenterDisplays.rawValue) ?? [])
-        fileSearchEnabled = defaults.object(forKey: Key.fileSearchEnabled.rawValue) == nil
-            || defaults.bool(forKey: Key.fileSearchEnabled.rawValue)
-        // Unset seeds home; a stored empty array is a cleared list that searches nothing.
-        fileSearchScopes =
-            defaults.stringArray(forKey: Key.fileSearchScopes.rawValue)
-            ?? FileSearchScope.defaultScopes
         fileSearchIgnorePatterns =
             defaults.stringArray(forKey: Key.fileSearchIgnorePatterns.rawValue) ?? []
         fileSearchRemovedDefaultPatterns =
             defaults.stringArray(forKey: Key.fileSearchRemovedDefaultPatterns.rawValue) ?? []
-        fileSearchShowInLauncher = defaults.object(forKey: Key.fileSearchShowInLauncher.rawValue) == nil
-            || defaults.bool(forKey: Key.fileSearchShowInLauncher.rawValue)
-        fileSearchIncludesHiddenFiles = defaults.bool(
-            forKey: Key.fileSearchIncludesHiddenFiles.rawValue)
         notesEnabled = defaults.object(forKey: Key.notesEnabled.rawValue) == nil
             || defaults.bool(forKey: Key.notesEnabled.rawValue)
         // One-time migration: the Enable Dictation toggle was removed, so re-enable any user who turned it off.
@@ -1708,11 +1646,6 @@ final class AppSettings {
         hideCurrentEvent =
             Self.storedInt(forKey: Key.hideCurrentEvent.rawValue, in: defaults)
             .flatMap(HideCurrentEvent.init(rawValue:)) ?? .dontHide
-        navigationEnabled = defaults.object(forKey: Key.navigationEnabled.rawValue) == nil
-            || defaults.bool(forKey: Key.navigationEnabled.rawValue)
-        menuSearchDisabledApps =
-            defaults.stringArray(forKey: Key.menuSearchDisabledApps.rawValue) ?? []
-        menuSearchShowsAppleMenu = defaults.bool(forKey: Key.menuSearchShowsAppleMenu.rawValue)
         windowManagementEnabled = defaults.object(forKey: Key.windowManagementEnabled.rawValue) == nil
             || defaults.bool(forKey: Key.windowManagementEnabled.rawValue)
         windowManagementShowInLauncher =
@@ -1769,9 +1702,6 @@ final class AppSettings {
         focusTimerShowsInMenuBar =
             defaults.object(forKey: Key.focusTimerShowsInMenuBar.rawValue) == nil
             || defaults.bool(forKey: Key.focusTimerShowsInMenuBar.rawValue)
-        flightTrackerEnabled =
-            defaults.object(forKey: Key.flightTrackerEnabled.rawValue) == nil
-            || defaults.bool(forKey: Key.flightTrackerEnabled.rawValue)
         weatherUseFahrenheit =
             defaults.object(forKey: Key.weatherUseFahrenheit.rawValue) as? Bool
             ?? (Locale.current.measurementSystem == .us)
