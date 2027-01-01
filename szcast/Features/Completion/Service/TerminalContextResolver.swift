@@ -708,8 +708,16 @@ struct TerminalContextResolver: TerminalContextResolving, Sendable {
         }
 
         let resolvedPath: String
-        if trimmed.hasPrefix("file://"), let url = URL(string: trimmed) {
-            resolvedPath = url.path
+        if trimmed.hasPrefix("file://") {
+            if let url = URL(string: trimmed) {
+                resolvedPath = url.path
+            } else if let encoded = trimmed.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed),
+                let url = URL(string: encoded)
+            {
+                resolvedPath = url.path
+            } else {
+                return nil
+            }
         } else if trimmed.hasPrefix("/") {
             resolvedPath = trimmed
         } else {
@@ -722,5 +730,34 @@ struct TerminalContextResolver: TerminalContextResolving, Sendable {
             isDirectory.boolValue
         else { return nil }
         return URL(fileURLWithPath: resolvedPath, isDirectory: true).standardizedFileURL
+    }
+
+    /// Extracts an existing directory URL from an AX `documentURL` string (supports editors & Finder).
+    static func directoryURL(fromDocumentURL raw: String?) -> URL? {
+        guard let trimmed = raw?.trimmingCharacters(in: .whitespacesAndNewlines), !trimmed.isEmpty else {
+            return nil
+        }
+        let path: String
+        if trimmed.hasPrefix("file://") {
+            if let url = URL(string: trimmed) {
+                path = url.path
+            } else if let encoded = trimmed.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed),
+                let url = URL(string: encoded)
+            {
+                path = url.path
+            } else {
+                return nil
+            }
+        } else if trimmed.hasPrefix("/") {
+            path = trimmed
+        } else {
+            return nil
+        }
+        var isDirectory: ObjCBool = false
+        guard FileManager.default.fileExists(atPath: path, isDirectory: &isDirectory) else {
+            return nil
+        }
+        let url = URL(fileURLWithPath: path, isDirectory: isDirectory.boolValue).standardizedFileURL
+        return isDirectory.boolValue ? url : url.deletingLastPathComponent()
     }
 }

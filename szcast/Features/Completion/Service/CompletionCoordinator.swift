@@ -108,6 +108,7 @@ final class CompletionCoordinator {
         let providers: [String]?
         let maxBranchAgeDays: Int?
         let fileInsertionMode: CompletionFileInsertionMode?
+        let skillInsertionMode: CompletionSkillInsertionMode?
         let includePaths: [String]?
         let customProviders: [CompletionRawProviderConfig]
     }
@@ -138,6 +139,7 @@ final class CompletionCoordinator {
     @ObservationIgnored private var activeRepoFiles: [String] = []
     @ObservationIgnored private var activeTerminalCWD: URL?
     @ObservationIgnored private var activeProjectRoot: URL?
+    @ObservationIgnored private var explicitProjectRoot: URL?
     @ObservationIgnored private var remoteSessionSpec: SSHRemoteSessionSpec?
     @ObservationIgnored private var activeRemoteResult: CompletionRemoteFetchResult?
     @ObservationIgnored private var contextScanTask: Task<Void, Never>?
@@ -171,7 +173,7 @@ final class CompletionCoordinator {
         configLoader: CompletionConfigLoader = CompletionConfigLoader(),
         terminalContextResolver: any TerminalContextResolving = TerminalContextResolver(),
         projectScanner: CompletionProjectScanner = CompletionProjectScanner(),
-        pathService: CompletionPathService = CompletionPathService(),
+        pathService: CompletionPathService = CompletionPathService(canReadProtectedFolder: { _ in true }),
         customRunner: CompletionCustomRunner = CompletionCustomRunner(),
         remoteSession: CompletionRemoteSession = CompletionRemoteSession(),
         onRexTypedInsert: RexTypedInsertHandler? = nil
@@ -253,6 +255,10 @@ final class CompletionCoordinator {
         _ = triggerListener.start()
     }
 
+    var isListenerRunning: Bool {
+        triggerListener.isRunning
+    }
+
     func stop() {
         cancelAsyncTasks()
         customRunner.cancelActiveProcesses()
@@ -266,6 +272,16 @@ final class CompletionCoordinator {
         observers.removeAll()
         secureInputMonitor.onChange = nil
         isSecureInputPaused = false
+        catalogItems = []
+        projectItems = []
+        customScanItems = []
+        activeRepoFiles = []
+        activeTerminalCWD = nil
+        activeProjectRoot = nil
+        explicitProjectRoot = nil
+        activeProjectRootPath = nil
+        activeMainCheckoutPath = nil
+        lastScanSignature = nil
         scanStatusBanner = nil
         liveStatusBanner = nil
         remoteStatusBanner = nil
@@ -356,9 +372,11 @@ final class CompletionCoordinator {
     }
 
     func setProjectRoot(_ root: URL?) {
-        activeProjectRoot = root?.standardizedFileURL
+        let normalized = root?.resolvingSymlinksInPath().standardizedFileURL
+        explicitProjectRoot = normalized
+        activeProjectRoot = normalized
         activeProjectRootPath = activeProjectRoot?.path
-        configLoader.setProjectRoot(root)
+        configLoader.setProjectRoot(normalized)
         if let result = configLoader.lastResult {
             applyConfigResult(result)
         }
@@ -500,7 +518,9 @@ final class CompletionCoordinator {
         popupPosition = effectiveConfig.popupPosition(
             forBundleID: target?.externalApp?.bundleIdentifier)
         appearance = effectiveConfig.appearance
-        rebuildCatalog(forBundleID: target?.externalApp?.bundleIdentifier)
+        rebuildCatalog(
+            forBundleID: target?.externalApp?.bundleIdentifier,
+            appName: target?.externalApp?.localizedName)
         refreshMatches()
 
         let controller = ensurePopupController()
@@ -512,7 +532,11 @@ final class CompletionCoordinator {
         isVisible = true
         triggerListener.isPopupActive = true
         syncActiveTapRouting()
-        activeTap.enable()
+        if !activeTap.enable() {
+            dismiss()
+            showMessage("Couldn't start contextual completion keyboard hook. Check Accessibility access.", .danger)
+            return
+        }
         scheduleContextRefresh(for: target?.externalApp)
     }
 
@@ -681,7 +705,9 @@ final class CompletionCoordinator {
                     items = []
                 } else {
                     items = catalogItems.filter {
-                        $0.isRecordableInLearning && isSourceAllowed($0.source)
+                        $0.isRecordableInLearning
+                            && isSourceAllowed($0.source)
+                            && snapshot.items[$0.id] != nil
                     }
                 }
             } else if selectedCategory == .git {
@@ -740,14 +766,16 @@ final class CompletionCoordinator {
                 items: scopedItems,
                 query: scopedQuery,
                 learningSnapshot: snapshot,
-                context: context)
+                context: context,
+                caseSensitive: effectiveConfig.caseSensitive ?? false)
         case .literalAt(let literal):
             let allowedItems = allowedSources == nil
                 ? catalogItems
                 : catalogItems.filter { isSourceAllowed($0.source) }
             displayedMatches = CompletionFuzzyRanker.filterLiteralAt(
                 items: allowedItems,
-                literalQuery: literal)
+                literalQuery: literal,
+                caseSensitive: effectiveConfig.caseSensitive ?? false)
         case .path(let rawPath, let prefix):
             refreshPathMatches(rawPath: rawPath, prefix: prefix)
         case .search(let term):
@@ -762,7 +790,8 @@ final class CompletionCoordinator {
                 items: filteredItems,
                 query: term,
                 learningSnapshot: snapshot,
-                context: context)
+                context: context,
+                caseSensitive: effectiveConfig.caseSensitive ?? false)
         }
 
         if selectedIndex >= displayedMatches.count {
@@ -965,8 +994,16 @@ final class CompletionCoordinator {
         let snippet = Snippet(name: label, text: rawTemplate, keyword: item.key, isEnabled: true)
         Task { @MainActor [weak self] in
             do {
+                await snippetsStore.start()
                 try await snippetsStore.create(snippet)
-                self?.showMessage("Saved \"\(label)\" as a snippet.", .success)
+                guard let self else { return }
+                self.rebuildCatalog(
+                    forBundleID: self.activeTarget?.externalApp?.bundleIdentifier,
+                    appName: self.activeTarget?.externalApp?.localizedName)
+                if self.isVisible {
+                    self.refreshMatches()
+                }
+                self.showMessage("Saved \"\(label)\" as a snippet.", .success)
             } catch {
                 self?.showMessage("Couldn't save \"\(label)\": \(error.localizedDescription)", .danger)
             }
@@ -1000,9 +1037,7 @@ final class CompletionCoordinator {
         effectiveConfig = result.config
         discoveredConfigFiles = result.discoveredFiles
         activeMainCheckoutPath = result.mainCheckoutRoot?.path
-        if let root = result.projectRoot {
-            activeProjectRootPath = root.path
-        }
+        activeProjectRootPath = result.projectRoot?.path
         let validation = CompletionProviderSpec.validateMerged(effectiveConfig.customProviders)
         customProviders = validation.providers
         customProviderSpecs = validation.providers
@@ -1072,11 +1107,13 @@ final class CompletionCoordinator {
         return allowedSources.contains(source)
     }
 
-    private func rebuildCatalog(forBundleID bundleID: String?) {
+    private func rebuildCatalog(forBundleID bundleID: String?, appName: String? = nil) {
         let storedSnippets = snippetsStore.map {
             CompletionTemplate.bridgeStoredSnippets($0.snippets, folders: $0.folders)
         } ?? []
-        let configSnippets = effectiveConfig.snippets(forBundleID: bundleID)
+        let configSnippets = effectiveConfig.snippets(
+            forBundleID: bundleID,
+            appName: appName ?? activeTarget?.externalApp?.localizedName)
         // Precedence: built-ins < SnippetsStore < config global/project < config app_snippets[bundleID].
         let userSnippets = CompletionConfig.mergeSnippets(base: storedSnippets, overlay: configSnippets)
         let catalog = CompletionTemplate.mergedCatalog(userSnippets: userSnippets)
@@ -1110,6 +1147,7 @@ final class CompletionCoordinator {
             providers: effectiveConfig.providers,
             maxBranchAgeDays: effectiveConfig.maxBranchAgeDays,
             fileInsertionMode: effectiveConfig.fileInsertionMode,
+            skillInsertionMode: effectiveConfig.skillInsertionMode,
             includePaths: effectiveConfig.includePaths,
             customProviders: effectiveConfig.customProviders)
     }
@@ -1214,7 +1252,8 @@ final class CompletionCoordinator {
         let configuredRexHosts = rexHosts
         let descriptor = app.map(TerminalAppDescriptor.init(app:))
         let bundleID = descriptor?.bundleID
-        let explicitRoot = activeProjectRoot
+        let pinnedRoot = explicitProjectRoot
+        let documentURL = app.flatMap { AccessibilityText.focusedWindowMetadata(for: $0).documentURL }
 
         contextScanTask = Task { [weak self] in
             if Self.isRexApp(descriptor) {
@@ -1245,11 +1284,19 @@ final class CompletionCoordinator {
             let cwdResult = await resolver.resolve(app: descriptor)
             guard !Task.isCancelled, let self, self.contextScanGeneration == generation else { return }
 
-            let cwd = cwdResult.cwd
-            self.activeTerminalCWD = cwd
-            let discoveredRoot = cwd.flatMap { CompletionConfigLoader.discoverProjectRoot(startingAt: $0) }
-                ?? (cwd == nil ? explicitRoot : nil)
-            self.activeProjectRoot = discoveredRoot?.standardizedFileURL
+            let fallbackDir = cwdResult.cwd ?? TerminalContextResolver.directoryURL(fromDocumentURL: documentURL)
+            self.activeTerminalCWD = fallbackDir
+            let discoveredRoot = fallbackDir.flatMap { CompletionConfigLoader.discoverProjectRoot(startingAt: $0) }
+                ?? pinnedRoot
+            let nextRoot = discoveredRoot?.resolvingSymlinksInPath().standardizedFileURL
+            if nextRoot != self.activeProjectRoot {
+                self.projectItems = []
+                self.customScanItems = []
+                self.activeRepoFiles = []
+                self.lastScanSignature = nil
+            }
+            self.activeProjectRoot = nextRoot
+            self.activeProjectRootPath = nextRoot?.path
             self.configLoader.setProjectRoot(self.activeProjectRoot)
 
             await self.runProjectScan(
@@ -1280,35 +1327,52 @@ final class CompletionCoordinator {
         bundleID: String?,
         forceRescan: Bool = false
     ) async {
-        let scanner = projectScanner
         let configSnapshot = effectiveConfig
+        let scanner = CompletionProjectScanner(
+            homeDirectory: projectScanner.homeDirectory,
+            skillInsertionMode: configSnapshot.skillInsertionMode ?? .path,
+            gitTimeout: projectScanner.gitTimeout,
+            now: projectScanner.now)
         let allowedSnapshot = allowedSources
         let providersSnapshot = customProviders
         let signature = currentScanSignature(projectRoot: projectRoot)
 
-        async let builtInScan = scanner.scan(
-            projectRoot: projectRoot,
-            config: configSnapshot,
-            allowedSources: allowedSnapshot)
-
-        let customResults: [CompletionProviderRunResult]
-        if let projectRoot {
-            customResults = await customRunner.runScans(
-                providers: providersSnapshot,
+        let builtInTask = Task {
+            await scanner.scan(
                 projectRoot: projectRoot,
-                allowedSources: allowedSnapshot,
-                forceRescan: forceRescan)
-        } else {
+                config: configSnapshot,
+                allowedSources: allowedSnapshot)
+        }
+        let customTask = Task { [customRunner] () -> [CompletionProviderRunResult] in
+            if let projectRoot {
+                return await customRunner.runScans(
+                    providers: providersSnapshot,
+                    projectRoot: projectRoot,
+                    allowedSources: allowedSnapshot,
+                    forceRescan: forceRescan)
+            }
             await customRunner.pruneCache(allowedSources: allowedSnapshot)
-            customResults = []
+            return []
         }
 
-        let result = await builtInScan
-        guard !Task.isCancelled, contextScanGeneration == generation else { return }
+        // Publish built-in Files/Folders/Skills/Git immediately without blocking behind slow shell providers.
+        let result = await builtInTask.value
+        guard !Task.isCancelled, contextScanGeneration == generation else {
+            customTask.cancel()
+            return
+        }
 
         lastScanSignature = signature
         projectItems = result.items
         activeRepoFiles = result.repoFiles
+        rebuildCatalog(forBundleID: bundleID)
+        if isVisible {
+            refreshMatches()
+            updatePopupFrameIfVisible()
+        }
+
+        let customResults = await customTask.value
+        guard !Task.isCancelled, contextScanGeneration == generation else { return }
 
         var mergedCustomItems: [CompletionItem] = []
         var banners: [String] = []
@@ -1522,8 +1586,18 @@ final class CompletionCoordinator {
     }
 
     private static func extractRexHosts(from files: [CompletionConfigDiscoveredFile]) -> [RexHostMapping] {
+        // Mirror CompletionConfig.resolve precedence: TOML overrides JSON per (layer, prefix).
+        var winningFiles: [CompletionConfigDiscoveredFile] = []
+        for layer in CompletionConfigLayer.allCases {
+            for prefix in [CompletionConfigPrefix.tabtype, .szcast] {
+                let matches = files.filter { $0.layer == layer && $0.prefix == prefix }
+                guard !matches.isEmpty else { continue }
+                let tomlMatches = matches.filter { $0.format == .toml }
+                winningFiles.append(contentsOf: tomlMatches.isEmpty ? matches : tomlMatches)
+            }
+        }
         var rawEntries: [[String: String]] = []
-        for file in files {
+        for file in winningFiles {
             guard let data = try? Data(contentsOf: file.url) else { continue }
             switch file.format {
             case .toml:

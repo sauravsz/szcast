@@ -357,13 +357,16 @@ final class CompletionActiveTap {
         session?.updateRouting(routing)
     }
 
-    func enable() {
+    @discardableResult
+    func enable() -> Bool {
         if let session, session.isActive {
             session.updateRouting(routingState)
-            return
+            return true
         }
+        let readySemaphore = DispatchSemaphore(value: 0)
         let session = Session(
             initialRouting: routingState,
+            readySemaphore: readySemaphore,
             onAction: onAction,
             onSecureInputActivated: onSecureInputActivated)
         self.session = session
@@ -371,6 +374,13 @@ final class CompletionActiveTap {
         thread.name = "com.sauravsz.szcast.completion-active-tap"
         thread.qualityOfService = .userInteractive
         thread.start()
+        // Wait briefly so fast keystrokes after the trigger don't leak into the target app.
+        let waited = readySemaphore.wait(timeout: .now() + 0.08)
+        if waited == .success, !session.isInstalled {
+            self.session = nil
+            return false
+        }
+        return true
     }
 
     func disable() {
@@ -387,26 +397,34 @@ final class CompletionActiveTap {
 
         private struct State {
             var isActive = true
+            var didInstall = false
             var routing: RoutingState
             var installation: Installation?
         }
 
         private let state: Mutex<State>
+        private let readySemaphore: DispatchSemaphore?
         private let onAction: @MainActor @Sendable (CompletionKeyAction) -> Void
         private let onSecureInputActivated: @MainActor @Sendable () -> Void
 
         init(
             initialRouting: RoutingState,
+            readySemaphore: DispatchSemaphore? = nil,
             onAction: @escaping @MainActor @Sendable (CompletionKeyAction) -> Void,
             onSecureInputActivated: @escaping @MainActor @Sendable () -> Void
         ) {
             self.state = Mutex(State(routing: initialRouting))
+            self.readySemaphore = readySemaphore
             self.onAction = onAction
             self.onSecureInputActivated = onSecureInputActivated
         }
 
         var isActive: Bool {
             state.withLock { $0.isActive }
+        }
+
+        var isInstalled: Bool {
+            state.withLock { $0.didInstall && $0.isActive }
         }
 
         func updateRouting(_ routing: RoutingState) {
@@ -427,7 +445,14 @@ final class CompletionActiveTap {
 
         func run() {
             autoreleasepool {
+                var signaled = false
+                func signalReady() {
+                    guard !signaled else { return }
+                    signaled = true
+                    readySemaphore?.signal()
+                }
                 defer {
+                    signalReady()
                     state.withLock {
                         $0.isActive = false
                         $0.installation = nil
@@ -453,9 +478,11 @@ final class CompletionActiveTap {
                 defer { CFRunLoopRemoveSource(runLoop, source, .defaultMode) }
                 let shouldRun = state.withLock { state in
                     guard state.isActive else { return false }
+                    state.didInstall = true
                     state.installation = Installation(port: port, runLoop: runLoop)
                     return true
                 }
+                signalReady()
                 guard shouldRun else { return }
                 CFRunLoopRun()
             }
