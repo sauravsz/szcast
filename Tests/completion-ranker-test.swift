@@ -21,6 +21,7 @@ struct CompletionRankerTest {
         testDeterministicTieBreakAndLimit()
         testLiteralAtFilter()
         testAdaptiveRankerIntegration()
+        testCaseSensitiveRankingAndLiteralAt()
 
         print("\(passes) passed, \(failures) failed")
         if failures > 0 { exit(1) }
@@ -201,5 +202,19 @@ struct CompletionRankerTest {
     private static func isValidRanges(_ ranges: [Range<Int>], in text: String) -> Bool {
         let count = text.count
         return ranges.allSatisfy { $0.lowerBound >= 0 && $0.upperBound <= count && $0.lowerBound < $0.upperBound }
+    }
+
+    private static func testCaseSensitiveRankingAndLiteralAt() {
+        let upper = CompletionItem(id: "u", source: .manual, kind: .text, key: "Deploy", label: "Deploy")
+        let lower = CompletionItem(id: "l", source: .manual, kind: .text, key: "deploy", label: "deploy")
+        let ranked = CompletionFuzzyRanker.rank(
+            items: [upper, lower], query: "Deploy", caseSensitive: true)
+        expect(ranked.map(\.item.id) == ["u"], "caseSensitive rank keeps only exact-case match")
+
+        let atUpper = CompletionItem(id: "au", source: .manual, kind: .text, key: "@Team", label: "@Team")
+        let atLower = CompletionItem(id: "al", source: .manual, kind: .text, key: "@team", label: "@team")
+        let lit = CompletionFuzzyRanker.filterLiteralAt(
+            items: [atUpper, atLower], literalQuery: "Team", caseSensitive: true)
+        expect(lit.map(\.item.id) == ["au"], "caseSensitive literalAt keeps only exact-case match")
     }
 }

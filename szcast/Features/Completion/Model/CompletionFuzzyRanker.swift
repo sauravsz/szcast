@@ -36,7 +36,8 @@ enum CompletionFuzzyRanker {
         learningSnapshot: LearningScopeSnapshot? = nil,
         context: LearningContext? = nil,
         now: Double = Date().timeIntervalSinceReferenceDate,
-        limit: Int = 100
+        limit: Int = 100,
+        caseSensitive: Bool = false
     ) -> [CompletionMatch] {
         guard limit > 0, !items.isEmpty else { return [] }
 
@@ -51,7 +52,7 @@ enum CompletionFuzzyRanker {
         }
 
         let needleRaw = Array(trimmed)
-        let needleFolded = foldPlain(needleRaw)
+        let needleFolded = caseSensitive ? needleRaw : foldPlain(needleRaw)
         guard !needleFolded.isEmpty else {
             return rankEmpty(
                 items: items,
@@ -69,11 +70,15 @@ enum CompletionFuzzyRanker {
 
         for item in items {
             let labelHit = scoreField(
-                text: item.label, needleRaw: needleRaw, needleFolded: needleFolded)
+                text: item.label, needleRaw: needleRaw, needleFolded: needleFolded,
+                caseSensitive: caseSensitive)
             let keyHit = scoreField(
-                text: item.key, needleRaw: needleRaw, needleFolded: needleFolded)
+                text: item.key, needleRaw: needleRaw, needleFolded: needleFolded,
+                caseSensitive: caseSensitive)
             let descHit = item.description.flatMap {
-                scoreField(text: $0, needleRaw: needleRaw, needleFolded: needleFolded)
+                scoreField(
+                    text: $0, needleRaw: needleRaw, needleFolded: needleFolded,
+                    caseSensitive: caseSensitive)
             }
 
             let labelWeighted = labelHit.map { $0.score * 1.0 } ?? -Double.infinity
@@ -125,23 +130,27 @@ enum CompletionFuzzyRanker {
         return Array(matches.prefix(limit))
     }
 
-    /// Matches `"@" + literalQuery` literally as a case- and diacritic-insensitive substring.
+    /// Matches `"@" + literalQuery` literally as a substring (case-sensitive when requested).
     static func filterLiteralAt(
         items: [CompletionItem],
-        literalQuery: String
+        literalQuery: String,
+        caseSensitive: Bool = false
     ) -> [CompletionMatch] {
-        let needleFolded = foldPlain(Array("@" + literalQuery))
+        let rawNeedle = Array("@" + literalQuery)
+        let needleFolded = caseSensitive ? rawNeedle : foldPlain(rawNeedle)
         guard !needleFolded.isEmpty else { return [] }
 
         var matches: [CompletionMatch] = []
         for item in items {
-            let keyStart = substringStart(in: item.key, needleFolded: needleFolded)
-            let labelHit = substringRanges(in: item.label, needleFolded: needleFolded)
+            let keyStart = substringStart(
+                in: item.key, needleFolded: needleFolded, caseSensitive: caseSensitive)
+            let labelHit = substringRanges(
+                in: item.label, needleFolded: needleFolded, caseSensitive: caseSensitive)
             let expansionStart = item.expansion.flatMap {
-                substringStart(in: $0, needleFolded: needleFolded)
+                substringStart(in: $0, needleFolded: needleFolded, caseSensitive: caseSensitive)
             }
             let descStart = item.description.flatMap {
-                substringStart(in: $0, needleFolded: needleFolded)
+                substringStart(in: $0, needleFolded: needleFolded, caseSensitive: caseSensitive)
             }
 
             let score: Double
@@ -212,11 +221,12 @@ enum CompletionFuzzyRanker {
     private static func scoreField(
         text: String,
         needleRaw: [Character],
-        needleFolded: [Character]
+        needleFolded: [Character],
+        caseSensitive: Bool
     ) -> FieldScore? {
         guard !text.isEmpty else { return nil }
         let hayRaw = Array(text)
-        let hayFolded = foldWithOrigins(hayRaw)
+        let hayFolded = caseSensitive ? rawWithOrigins(hayRaw) : foldWithOrigins(hayRaw)
         let needleCount = needleFolded.count
         let hayCount = hayFolded.count
         guard hayCount >= needleCount, needleCount > 0 else { return nil }
@@ -354,16 +364,22 @@ enum CompletionFuzzyRanker {
         return positions
     }
 
-    private static func substringStart(in text: String, needleFolded: [Character]) -> Int? {
-        substringRanges(in: text, needleFolded: needleFolded)?.start
+    private static func substringStart(
+        in text: String,
+        needleFolded: [Character],
+        caseSensitive: Bool
+    ) -> Int? {
+        substringRanges(in: text, needleFolded: needleFolded, caseSensitive: caseSensitive)?.start
     }
 
     private static func substringRanges(
         in text: String,
-        needleFolded: [Character]
+        needleFolded: [Character],
+        caseSensitive: Bool
     ) -> (start: Int, ranges: [Range<Int>])? {
         guard !text.isEmpty, !needleFolded.isEmpty else { return nil }
-        let hayFolded = foldWithOrigins(Array(text))
+        let hayRaw = Array(text)
+        let hayFolded = caseSensitive ? rawWithOrigins(hayRaw) : foldWithOrigins(hayRaw)
         guard hayFolded.count >= needleFolded.count else { return nil }
         let maxStart = hayFolded.count - needleFolded.count
         for start in 0...maxStart where matchesAt(hayFolded, start: start, needle: needleFolded) {
@@ -392,6 +408,30 @@ enum CompletionFuzzyRanker {
             let folded = String(ch).folding(
                 options: [.caseInsensitive, .diacriticInsensitive], locale: nil)
             result.append(contentsOf: folded)
+        }
+        return result
+    }
+
+    private static func rawWithOrigins(_ chars: [Character]) -> [FoldedChar] {
+        var result: [FoldedChar] = []
+        result.reserveCapacity(chars.count)
+        for (idx, ch) in chars.enumerated() {
+            let isSep: Bool
+            let isCamel: Bool
+            if idx == 0 {
+                isSep = true
+                isCamel = false
+            } else {
+                let prev = chars[idx - 1]
+                isSep = isSeparator(prev)
+                isCamel = !isSep && isUppercaseChar(ch) && isLowerOrDigitChar(prev)
+            }
+            result.append(
+                FoldedChar(
+                    scalar: ch,
+                    origIndex: idx,
+                    isSeparatorBoundary: isSep,
+                    isCamelBoundary: isCamel))
         }
         return result
     }
