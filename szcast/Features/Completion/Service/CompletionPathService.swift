@@ -82,8 +82,11 @@ struct CompletionPathService: Sendable {
             }
         }
 
-        for entry in resolution.entries where seenPaths.insert(entry.absolutePath).inserted {
-            items.append(CompletionPathMatcher.pathItem(from: entry))
+        for entry in resolution.entries {
+            let dedupKey = Self.canonicalPath(URL(fileURLWithPath: entry.absolutePath))
+            if seenPaths.insert(dedupKey).inserted {
+                items.append(CompletionPathMatcher.pathItem(from: entry))
+            }
         }
 
         // Add repo-deep last-segment matches when searching inside an active repository root.
@@ -125,7 +128,9 @@ struct CompletionPathService: Sendable {
                 if repoMatches.count >= maxRepoMatches { break }
             }
 
-            for entry in repoMatches.prefix(maxRepoMatches) where seenPaths.insert(entry.absolutePath).inserted {
+            for entry in repoMatches.prefix(maxRepoMatches) {
+                let dedupKey = Self.canonicalPath(URL(fileURLWithPath: entry.absolutePath))
+                guard seenPaths.insert(dedupKey).inserted else { continue }
                 items.append(CompletionPathMatcher.pathItem(from: entry))
                 if items.count >= maxEntries { break }
             }
@@ -165,9 +170,12 @@ struct CompletionPathService: Sendable {
 
     private static func defaultListDirectory(_ url: URL) throws -> [CompletionDirectoryEntry] {
         let fm = FileManager.default
-        let names: [String]
+        let childURLs: [URL]
         do {
-            names = try fm.contentsOfDirectory(atPath: url.path)
+            childURLs = try fm.contentsOfDirectory(
+                at: url,
+                includingPropertiesForKeys: [.isDirectoryKey, .isSymbolicLinkKey],
+                options: [])
         } catch let error as NSError {
             if isPermissionError(error) {
                 throw CompletionPathMatcher.DirectoryListError.permissionDenied
@@ -182,15 +190,21 @@ struct CompletionPathService: Sendable {
         }
 
         var entries: [CompletionDirectoryEntry] = []
-        entries.reserveCapacity(names.count)
-        for name in names {
-            let childPath = url.appendingPathComponent(name).path
-            var isDir: ObjCBool = false
-            let exists = fm.fileExists(atPath: childPath, isDirectory: &isDir)
+        entries.reserveCapacity(childURLs.count)
+        for childURL in childURLs {
+            let name = childURL.lastPathComponent
+            let values = try? childURL.resourceValues(forKeys: [.isDirectoryKey, .isSymbolicLinkKey])
+            let isDir: Bool
+            if values?.isSymbolicLink == true {
+                var dirFlag: ObjCBool = false
+                isDir = fm.fileExists(atPath: childURL.path, isDirectory: &dirFlag) && dirFlag.boolValue
+            } else {
+                isDir = values?.isDirectory == true
+            }
             entries.append(
                 CompletionDirectoryEntry(
                     name: name,
-                    isDirectory: exists && isDir.boolValue))
+                    isDirectory: isDir))
         }
         return entries
     }

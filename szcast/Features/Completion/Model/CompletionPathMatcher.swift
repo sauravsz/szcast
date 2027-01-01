@@ -271,18 +271,25 @@ enum CompletionPathMatcher {
 
         for segment in query.directorySegments {
             var nextFrontier: [CandidateDir] = []
+            var seenFrontierPaths: Set<String> = []
             for current in frontier {
                 if segment == "." {
-                    nextFrontier.append(current)
+                    let norm = normalizeLexicalPath(current.url.path)
+                    if seenFrontierPaths.insert(norm).inserted {
+                        nextFrontier.append(current)
+                    }
                     continue
                 }
                 if segment == ".." {
                     let parentURL = current.url.deletingLastPathComponent()
-                    let nextSegments = current.displaySegments.isEmpty
-                        ? [".."]
-                        : Array(current.displaySegments.dropLast())
-                    nextFrontier.append(
-                        CandidateDir(url: parentURL, displaySegments: nextSegments, score: current.score))
+                    let norm = normalizeLexicalPath(parentURL.path)
+                    if seenFrontierPaths.insert(norm).inserted {
+                        let nextSegments = current.displaySegments.isEmpty
+                            ? [".."]
+                            : Array(current.displaySegments.dropLast())
+                        nextFrontier.append(
+                            CandidateDir(url: parentURL, displaySegments: nextSegments, score: current.score))
+                    }
                     continue
                 }
 
@@ -406,13 +413,7 @@ enum CompletionPathMatcher {
                         isDirectory: item.isDirectory,
                         isRepoDeepMatch: false),
                     score: candidate.score + leafScore))
-
-                if scoredEntries.count >= entryCap {
-                    didTruncate = true
-                    break
-                }
             }
-            if didTruncate { break }
         }
 
         scoredEntries.sort { lhs, rhs in
@@ -421,6 +422,11 @@ enum CompletionPathMatcher {
             let cmp = lhs.entry.relativeDisplayPath.localizedCaseInsensitiveCompare(rhs.entry.relativeDisplayPath)
             if cmp != .orderedSame { return cmp == .orderedAscending }
             return lhs.entry.relativeDisplayPath < rhs.entry.relativeDisplayPath
+        }
+
+        if scoredEntries.count > entryCap {
+            didTruncate = true
+            scoredEntries = Array(scoredEntries.prefix(entryCap))
         }
 
         return CompletionPathResolution(

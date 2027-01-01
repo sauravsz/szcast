@@ -71,6 +71,7 @@ struct CompletionProjectTest {
         await testDocsAndDisabledProviders()
         await testNonGitWalkAndSensitiveFiltering()
         await testTerminalContextResolverAndSubprocessTimeout()
+        await testFoldersFrontmatterBlockAndPriority()
 
         print("\(passes) passed, \(failures) failed")
         if failures > 0 { exit(1) }
@@ -430,9 +431,12 @@ struct CompletionProjectTest {
 
             let scanner = CompletionProjectScanner(homeDirectory: home)
             let scan = await scanner.scan(projectRoot: root, config: .default, allowedSources: [.files])
-            let labels = scan.items.map(\.label)
-            expect(labels == ["environment.swift", "src/index.ts"],
-                   "non-git walk skips ignored/hidden/sensitive files (got \(labels))")
+            let fileLabels = scan.items.filter { $0.badge == "FILE" }.map(\.label)
+            let dirLabels = scan.items.filter { $0.badge == "DIR" }.map(\.label)
+            expect(fileLabels == ["environment.swift", "src/index.ts"],
+                   "non-git walk skips ignored/hidden/sensitive files (got \(fileLabels))")
+            expect(dirLabels == ["src/"],
+                   "non-git walk includes safe project folders (got \(dirLabels))")
         } catch {
             expect(false, "non-git walk test failed: \(error)")
         }
@@ -479,5 +483,60 @@ struct CompletionProjectTest {
         let elapsed = ContinuousClock.now - start
         expect(output?.timedOut == true, "subprocess timeout marks output as timedOut")
         expect(elapsed < .seconds(2), "subprocess timeout terminates promptly (elapsed \(elapsed))")
+    }
+
+    private static func testFoldersFrontmatterBlockAndPriority() async {
+        // YAML block scalar, BOM, nested metadata key should not clobber top-level name/description.
+        let yaml = """
+        \u{FEFF}
+        ---
+        name: deploy-app
+        description: >-
+          Deploy the staging stack
+          safely with checks.
+        metadata:
+          name: nested-wrong
+          description: nested-wrong-desc
+        ---
+        # Body
+        """
+        let meta = CompletionProjectScanner.parseSkillFrontmatter(yaml)
+        expect(meta.name == "deploy-app", "frontmatter ignores nested metadata.name & BOM")
+        expect(
+            meta.description == "Deploy the staging stack safely with checks.",
+            "frontmatter folds YAML >- block scalar cleanly")
+
+        // Project folders emitted + nested skill discovered + earlier project root (.claude) wins over .codex.
+        let fm = FileManager.default
+        let root = fm.temporaryDirectory.appendingPathComponent("szcast-proj-ext-\(UUID().uuidString)", isDirectory: true)
+        let home = fm.temporaryDirectory.appendingPathComponent("szcast-home-ext-\(UUID().uuidString)", isDirectory: true)
+        defer {
+            try? fm.removeItem(at: root)
+            try? fm.removeItem(at: home)
+        }
+        try? fm.createDirectory(at: root.appendingPathComponent("Sources/Core"), withIntermediateDirectories: true)
+        try? Data("print(1)".utf8).write(to: root.appendingPathComponent("Sources/Core/App.swift"))
+        try? fm.createDirectory(at: root.appendingPathComponent(".claude/skills/prio"), withIntermediateDirectories: true)
+        try? Data("---\nname: prio\ndescription: Claude wins\n---\n".utf8)
+            .write(to: root.appendingPathComponent(".claude/skills/prio/SKILL.md"))
+        try? fm.createDirectory(at: root.appendingPathComponent(".codex/skills/prio"), withIntermediateDirectories: true)
+        try? Data("---\nname: prio\ndescription: Codex loses\n---\n".utf8)
+            .write(to: root.appendingPathComponent(".codex/skills/prio/SKILL.md"))
+        try? fm.createDirectory(
+            at: root.appendingPathComponent(".agents/skills/group/nested-sk"),
+            withIntermediateDirectories: true)
+        try? Data("---\nname: nested-sk\ndescription: Nested skill\n---\n".utf8)
+            .write(to: root.appendingPathComponent(".agents/skills/group/nested-sk/SKILL.md"))
+
+        let scanner = CompletionProjectScanner(homeDirectory: home, skillInsertionMode: .name)
+        let res = await scanner.scan(projectRoot: root, config: .default, allowedSources: [.files, .skills])
+        expect(
+            res.items.contains(where: { $0.badge == "DIR" && $0.label == "Sources/" }),
+            "non-git project emits DIR folder item")
+        let prio = res.items.first(where: { $0.source == .skills && $0.label == "prio" })
+        expect(prio?.description == "Claude wins", "earlier project skill root (.claude) wins over .codex")
+        expect(
+            res.items.contains(where: { $0.source == .skills && $0.label == "nested-sk" }),
+            "depth-2 nested skill discovered")
     }
 }

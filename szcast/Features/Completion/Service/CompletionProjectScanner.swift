@@ -1,11 +1,5 @@
 import Foundation
 
-/// Controls whether `@skill` completion inserts the `SKILL.md` path or the skill's frontmatter name.
-enum CompletionSkillInsertionMode: String, Sendable {
-    case path
-    case name
-}
-
 /// Output produced by scanning a project root and global skill folders.
 struct CompletionProjectScanResult: Equatable, Sendable {
     let items: [CompletionItem]
@@ -22,17 +16,27 @@ struct CompletionProjectScanner: Sendable {
     static let maxGitOutputBytes = 2_097_152
     static let maxRepoFiles = 5_000
     static let maxFileItems = 500
+    static let maxFolderItems = 250
+    static let maxGitBranches = 500
     static let maxGitTags = 200
     static let maxNonGitDepth = 6
-    static let maxNonGitFiles = 1_000
+    static let maxNonGitFiles = 5_000
 
     private static let ignoredWalkDirs: Set<String> = [
-        ".git", "node_modules", ".build", "DerivedData", "Pods", "dist", "target", ".swiftpm"
+        ".git", "node_modules", ".build", "DerivedData", "Pods", "dist", "target", ".swiftpm",
+        ".venv", "venv", "__pycache__", ".next", ".nuxt", ".cache", "build", "coverage",
+        ".turbo", ".pytest_cache", "vendor", ".gradle"
+    ]
+    private static let allowedDotDirs: Set<String> = [
+        ".claude", ".codex", ".agents", ".github", ".cursor", ".opencode", ".gemini"
     ]
     private static let skillFolderRelatives: [String] = [
         ".claude/skills",
         ".codex/skills",
-        ".agents/skills"
+        ".agents/skills",
+        ".cursor/skills",
+        ".opencode/skills",
+        ".gemini/skills"
     ]
     private static let docFileNames: Set<String> = [
         "claude.md", "agents.md", "readme.md"
@@ -121,40 +125,39 @@ struct CompletionProjectScanner: Sendable {
                 scannedSources: scannedSources)
         }
 
-        let isGitRepo = FileManager.default.fileExists(
-            atPath: projectRoot.appendingPathComponent(".git").path)
+        let isGitRepo = hasEnclosingGitRoot(startingAt: projectRoot)
 
         let wantFiles = isEnabled(.files)
         let wantRepoFilesForPath = isEnabled(.path)
-        if wantFiles || wantRepoFilesForPath {
-            if wantFiles {
-                scannedSources.insert(.files)
-            }
-            let fileScan = await scanFiles(
+        let wantGitAggregate = isEnabled(.git)
+        let wantBranch = wantGitAggregate || isEnabled(.branch)
+        let wantTag = wantGitAggregate || isEnabled(.tag)
+        let wantRemote = wantGitAggregate || isEnabled(.remote)
+        let runFiles = wantFiles || wantRepoFilesForPath
+        let runGit = isGitRepo && (wantBranch || wantTag || wantRemote)
+
+        if wantFiles { scannedSources.insert(.files) }
+        if runGit {
+            if wantGitAggregate { scannedSources.insert(.git) }
+            if wantBranch { scannedSources.insert(.branch) }
+            if wantTag { scannedSources.insert(.tag) }
+            if wantRemote { scannedSources.insert(.remote) }
+        }
+
+        let maxAgeDays = max(0, config.maxBranchAgeDays ?? defaultMaxBranchAgeDays)
+
+        async let fileScanTask: (items: [CompletionItem], repoFiles: [String]) = runFiles
+            ? scanFiles(
                 projectRoot: projectRoot,
                 isGitRepo: isGitRepo,
                 includePaths: config.includePaths ?? [],
                 insertionMode: fileMode,
                 emitItems: wantFiles,
                 timeout: gitTimeout)
-            repoFiles = fileScan.repoFiles
-            if wantFiles {
-                items.append(contentsOf: fileScan.items)
-            }
-        }
+            : ([], [])
 
-        let wantGitAggregate = isEnabled(.git)
-        let wantBranch = wantGitAggregate || isEnabled(.branch)
-        let wantTag = wantGitAggregate || isEnabled(.tag)
-        let wantRemote = wantGitAggregate || isEnabled(.remote)
-        if isGitRepo && (wantBranch || wantTag || wantRemote) {
-            let maxAgeDays = config.maxBranchAgeDays ?? defaultMaxBranchAgeDays
-            if wantGitAggregate { scannedSources.insert(.git) }
-            if wantBranch { scannedSources.insert(.branch) }
-            if wantTag { scannedSources.insert(.tag) }
-            if wantRemote { scannedSources.insert(.remote) }
-
-            let gitItems = await scanGit(
+        async let gitItemsTask: [CompletionItem] = runGit
+            ? scanGit(
                 projectRoot: projectRoot,
                 includeBranches: wantBranch,
                 includeTags: wantTag,
@@ -162,8 +165,14 @@ struct CompletionProjectScanner: Sendable {
                 maxBranchAgeDays: maxAgeDays,
                 timeout: gitTimeout,
                 now: now)
-            items.append(contentsOf: gitItems)
+            : []
+
+        let (fileScan, gitItems) = await (fileScanTask, gitItemsTask)
+        repoFiles = fileScan.repoFiles
+        if wantFiles {
+            items.append(contentsOf: fileScan.items)
         }
+        items.append(contentsOf: gitItems)
 
         if isEnabled(.npm) {
             scannedSources.insert(.npm)
@@ -188,6 +197,22 @@ struct CompletionProjectScanner: Sendable {
 
     // MARK: - Files (@file)
 
+    private static func hasEnclosingGitRoot(startingAt projectRoot: URL) -> Bool {
+        let fm = FileManager.default
+        var current = projectRoot.resolvingSymlinksInPath().standardizedFileURL.path
+        while true {
+            let candidate = (current as NSString).appendingPathComponent(".git")
+            if fm.fileExists(atPath: candidate) {
+                return true
+            }
+            let parent = (current as NSString).deletingLastPathComponent
+            if parent.isEmpty || parent == current {
+                return false
+            }
+            current = parent
+        }
+    }
+
     private static func scanFiles(
         projectRoot: URL,
         isGitRepo: Bool,
@@ -198,76 +223,149 @@ struct CompletionProjectScanner: Sendable {
     ) async -> (items: [CompletionItem], repoFiles: [String]) {
         var collectedPaths: [String] = []
         var modifiedSet: Set<String> = []
+        var recentRank: [String: Int] = [:]
+        var nonGitDirs: [String] = []
 
         if isGitRepo, let gitURL = CompletionSubprocess.findExecutable(named: "git") {
-            if let lsOutput = await CompletionSubprocess.run(
+            async let lsTask = CompletionSubprocess.run(
                 executableURL: gitURL,
                 arguments: ["ls-files", "-z", "--cached", "--others", "--exclude-standard"],
                 currentDirectoryURL: projectRoot,
                 timeout: timeout,
-                maxOutputBytes: maxGitOutputBytes),
-                lsOutput.succeeded
-            {
-                collectedPaths = splitNULStrings(lsOutput.stdout, limit: maxRepoFiles)
-            } else {
-                collectedPaths = walkNonGitFiles(root: projectRoot)
-            }
-
-            if emitItems,
-                let statusOutput = await CompletionSubprocess.run(
+                maxOutputBytes: maxGitOutputBytes)
+            async let statusTask: CompletionSubprocess.Output? = emitItems
+                ? CompletionSubprocess.run(
                     executableURL: gitURL,
-                    arguments: ["status", "--porcelain", "-z"],
+                    arguments: ["status", "--porcelain", "-z", "-uall"],
                     currentDirectoryURL: projectRoot,
                     timeout: min(timeout, 0.8),
-                    maxOutputBytes: 262_144),
-                statusOutput.succeeded
-            {
+                    maxOutputBytes: 524_288)
+                : nil
+            async let logTask: CompletionSubprocess.Output? = emitItems
+                ? CompletionSubprocess.run(
+                    executableURL: gitURL,
+                    arguments: ["log", "-n", "200", "--name-only", "--pretty=format:", "-z"],
+                    currentDirectoryURL: projectRoot,
+                    timeout: min(timeout, 0.8),
+                    maxOutputBytes: 524_288)
+                : nil
+
+            let (lsOutput, statusOutput, logOutput) = await (lsTask, statusTask, logTask)
+            if let lsOutput, lsOutput.succeeded {
+                collectedPaths = splitNULStrings(lsOutput.stdout, limit: maxRepoFiles)
+            } else {
+                let walk = walkNonGitEntries(root: projectRoot)
+                collectedPaths = walk.files
+                nonGitDirs = walk.dirs
+            }
+            if let statusOutput, statusOutput.succeeded {
                 modifiedSet = parseGitPorcelainPaths(statusOutput.stdout)
             }
+            if let logOutput, logOutput.succeeded {
+                let logPaths = splitNULStrings(logOutput.stdout, limit: 4_000)
+                for path in logPaths where !path.isEmpty {
+                    let clean = path.trimmingCharacters(in: CharacterSet(charactersIn: "/\n\r"))
+                    if !clean.isEmpty && recentRank[clean] == nil {
+                        recentRank[clean] = recentRank.count
+                    }
+                }
+            }
         } else {
-            collectedPaths = walkNonGitFiles(root: projectRoot)
+            let walk = walkNonGitEntries(root: projectRoot)
+            collectedPaths = walk.files
+            nonGitDirs = walk.dirs
         }
 
         var dedupedRepoFiles: [String] = []
-        var seen: Set<String> = []
-        dedupedRepoFiles.reserveCapacity(collectedPaths.count + includePaths.count)
-        for rawPath in collectedPaths + includePaths {
-            let clean = rawPath.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
-            guard !clean.isEmpty, clean != ".", !CompletionPathMatcher.isSensitivePath(clean) else {
-                continue
+        var seenFiles: Set<String> = []
+        var explicitIncludeDirs: [String] = []
+        var seenFolders: Set<String> = []
+        let fm = FileManager.default
+
+        func recordParentFolders(of relPath: String) {
+            var current = (relPath as NSString).deletingLastPathComponent
+            while !current.isEmpty && current != "." && current != "/" {
+                if !CompletionPathMatcher.isSensitivePath(current) && seenFolders.insert(current).inserted {
+                    // Tracked in seenFolders; collected later in sorted order.
+                }
+                current = (current as NSString).deletingLastPathComponent
             }
-            if seen.insert(clean).inserted {
+        }
+
+        // Always admit explicit include_paths first so large repos never drop configured entries.
+        for rawPath in includePaths {
+            let clean = rawPath.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
+            guard !clean.isEmpty, clean != ".", !CompletionPathMatcher.isSensitivePath(clean) else { continue }
+            var isDir: ObjCBool = false
+            let abs = projectRoot.appendingPathComponent(clean)
+            if fm.fileExists(atPath: abs.path, isDirectory: &isDir), isDir.boolValue {
+                if seenFolders.insert(clean).inserted {
+                    explicitIncludeDirs.append(clean)
+                }
+            } else if seenFiles.insert(clean).inserted {
                 dedupedRepoFiles.append(clean)
+                recordParentFolders(of: clean)
+            }
+        }
+
+        for rawPath in collectedPaths {
+            let clean = rawPath.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
+            guard !clean.isEmpty, clean != ".", !CompletionPathMatcher.isSensitivePath(clean) else { continue }
+            if seenFiles.insert(clean).inserted {
+                dedupedRepoFiles.append(clean)
+                if emitItems {
+                    recordParentFolders(of: clean)
+                }
             }
             if dedupedRepoFiles.count >= maxRepoFiles { break }
+        }
+
+        for dir in nonGitDirs {
+            let clean = dir.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
+            guard !clean.isEmpty, clean != ".", !CompletionPathMatcher.isSensitivePath(clean) else { continue }
+            seenFolders.insert(clean)
         }
 
         guard emitItems else {
             return ([], dedupedRepoFiles)
         }
 
-        let fm = FileManager.default
-        let ordered = dedupedRepoFiles.sorted { lhs, rhs in
+        let orderedFiles = dedupedRepoFiles.sorted { lhs, rhs in
             let lMod = modifiedSet.contains(lhs)
             let rMod = modifiedSet.contains(rhs)
             if lMod != rMod { return lMod }
+            let lRec = recentRank[lhs]
+            let rRec = recentRank[rhs]
+            if let lRec, let rRec, lRec != rRec { return lRec < rRec }
+            if (lRec != nil) != (rRec != nil) { return lRec != nil }
             let cmp = lhs.localizedCaseInsensitiveCompare(rhs)
             if cmp != .orderedSame { return cmp == .orderedAscending }
             return lhs < rhs
         }
 
         var items: [CompletionItem] = []
-        items.reserveCapacity(min(ordered.count, maxFileItems))
-        for relPath in ordered.prefix(maxFileItems) {
+        items.reserveCapacity(min(orderedFiles.count, maxFileItems) + min(seenFolders.count, maxFolderItems))
+        let explicitSet = Set(
+            includePaths.map { $0.trimmingCharacters(in: CharacterSet(charactersIn: "/")) })
+
+        for relPath in orderedFiles {
+            guard items.count < maxFileItems else { break }
             let absURL = projectRoot.appendingPathComponent(relPath)
             let exists = fm.fileExists(atPath: absURL.path)
+            // Skip deleted tracked files unless explicitly configured via include_paths.
+            if !exists && !explicitSet.contains(relPath) {
+                continue
+            }
             let isModified = modifiedSet.contains(relPath)
+            let isRecent = recentRank[relPath] != nil
             let expansion = formatInsertedFilePath(
                 relPath: relPath,
                 projectRoot: projectRoot,
                 mode: insertionMode)
             let fileName = (relPath as NSString).lastPathComponent
-            let desc = isModified ? "Modified file" : (exists ? relPath : "Included path")
+            let desc = isModified
+                ? "Modified file"
+                : (isRecent ? "Recently changed file" : (exists ? relPath : "Included path"))
             items.append(
                 CompletionItem(
                     id: "file:\(relPath)",
@@ -281,6 +379,40 @@ struct CompletionProjectScanner: Sendable {
                     badge: "FILE",
                     filePath: absURL.path))
         }
+
+        // Emit unique project folders so @file and Files browser include folder completions too.
+        let orderedFolders = (explicitIncludeDirs + seenFolders.filter { !explicitIncludeDirs.contains($0) })
+            .sorted { lhs, rhs in
+                let lExp = explicitIncludeDirs.contains(lhs)
+                let rExp = explicitIncludeDirs.contains(rhs)
+                if lExp != rExp { return lExp }
+                let lDepth = lhs.split(separator: "/").count
+                let rDepth = rhs.split(separator: "/").count
+                if lDepth != rDepth { return lDepth < rDepth }
+                return lhs.localizedCaseInsensitiveCompare(rhs) == .orderedAscending
+            }
+        for relDir in orderedFolders.prefix(maxFolderItems) {
+            let absURL = projectRoot.appendingPathComponent(relDir, isDirectory: true)
+            let display = relDir.hasSuffix("/") ? relDir : "\(relDir)/"
+            let expansion = formatInsertedFilePath(
+                relPath: display,
+                projectRoot: projectRoot,
+                mode: insertionMode)
+            let folderName = (relDir as NSString).lastPathComponent
+            items.append(
+                CompletionItem(
+                    id: "dir:\(relDir)",
+                    source: .files,
+                    kind: .text,
+                    key: folderName,
+                    label: display,
+                    expansion: expansion,
+                    description: "Project folder",
+                    detail: absURL.path,
+                    badge: "DIR",
+                    filePath: absURL.path))
+        }
+
         return (items, dedupedRepoFiles)
     }
 
@@ -299,41 +431,66 @@ struct CompletionProjectScanner: Sendable {
         }
     }
 
-    private static func walkNonGitFiles(root: URL) -> [String] {
+    private static func walkNonGitEntries(root: URL) -> (files: [String], dirs: [String]) {
         let fm = FileManager.default
-        let rootPath = root.standardizedFileURL.path
-        var results: [String] = []
-        var stack: [(url: URL, depth: Int)] = [(root, 0)]
+        let rootPath = CompletionConfig.defaultResolveSymlinks(root.path)
+        let rootReal = URL(fileURLWithPath: rootPath, isDirectory: true)
+        var filesWithMTime: [(path: String, mtime: Date)] = []
+        var dirs: [String] = []
+        var visitedDirs: Set<String> = [rootPath]
+        var queue: [(url: URL, rel: String, depth: Int)] = [(rootReal, "", 0)]
+        var cursor = 0
 
-        while let current = stack.popLast(), results.count < maxNonGitFiles {
+        while cursor < queue.count, filesWithMTime.count < maxNonGitFiles {
+            let current = queue[cursor]
+            cursor += 1
             guard current.depth <= maxNonGitDepth else { continue }
-            guard let names = try? fm.contentsOfDirectory(atPath: current.url.path) else {
-                continue
-            }
-            for name in names.sorted() {
-                if name.hasPrefix(".") || ignoredWalkDirs.contains(name) {
+            guard let childURLs = try? fm.contentsOfDirectory(
+                at: current.url,
+                includingPropertiesForKeys: [.isDirectoryKey, .contentModificationDateKey],
+                options: [])
+            else { continue }
+
+            for child in childURLs.sorted(by: { $0.lastPathComponent < $1.lastPathComponent }) {
+                let name = child.lastPathComponent
+                if ignoredWalkDirs.contains(name) {
                     continue
                 }
-                let child = current.url.appendingPathComponent(name)
-                var isDir: ObjCBool = false
-                guard fm.fileExists(atPath: child.path, isDirectory: &isDir) else { continue }
-                if isDir.boolValue {
+                if name.hasPrefix(".") && !allowedDotDirs.contains(name) {
+                    continue
+                }
+                let values = try? child.resourceValues(forKeys: [.isDirectoryKey, .contentModificationDateKey])
+                var isDir = values?.isDirectory == true
+                if values == nil {
+                    var flag: ObjCBool = false
+                    guard fm.fileExists(atPath: child.path, isDirectory: &flag) else { continue }
+                    isDir = flag.boolValue
+                }
+                // Build relative path directly from traversal state so /var vs /private/var never drops prefixes.
+                let rel = current.rel.isEmpty ? name : "\(current.rel)/\(name)"
+                if CompletionPathMatcher.isSensitivePath(rel) {
+                    continue
+                }
+                if isDir {
+                    let real = CompletionConfig.defaultResolveSymlinks(child.path)
+                    guard visitedDirs.insert(real).inserted else { continue }
+                    if dirs.count < maxFolderItems * 2 {
+                        dirs.append(rel)
+                    }
                     if current.depth < maxNonGitDepth {
-                        stack.append((child, current.depth + 1))
+                        queue.append((child, rel, current.depth + 1))
                     }
                 } else {
-                    let prefix = rootPath == "/" ? "/" : rootPath + "/"
-                    let rel = child.path.hasPrefix(prefix)
-                        ? String(child.path.dropFirst(prefix.count))
-                        : name
-                    if !CompletionPathMatcher.isSensitivePath(rel) {
-                        results.append(rel)
-                        if results.count >= maxNonGitFiles { break }
-                    }
+                    filesWithMTime.append((rel, values?.contentModificationDate ?? .distantPast))
+                    if filesWithMTime.count >= maxNonGitFiles { break }
                 }
             }
         }
-        return results
+        filesWithMTime.sort { lhs, rhs in
+            if lhs.mtime != rhs.mtime { return lhs.mtime > rhs.mtime }
+            return lhs.path.localizedCaseInsensitiveCompare(rhs.path) == .orderedAscending
+        }
+        return (filesWithMTime.map(\.path), dirs)
     }
 
     private static func splitNULStrings(_ data: Data, limit: Int) -> [String] {
@@ -356,7 +513,7 @@ struct CompletionProjectScanner: Sendable {
     }
 
     private static func parseGitPorcelainPaths(_ data: Data) -> Set<String> {
-        let entries = splitNULStrings(data, limit: maxFileItems)
+        let entries = splitNULStrings(data, limit: maxRepoFiles)
         var modified: Set<String> = []
         var idx = 0
         while idx < entries.count {
@@ -399,7 +556,8 @@ struct CompletionProjectScanner: Sendable {
                 executableURL: gitURL,
                 arguments: [
                     "for-each-ref",
-                    "--format=%(refname:short)\t%(committerdate:unix)\t%(HEAD)",
+                    "--sort=-committerdate",
+                    "--format=%(refname)\t%(refname:short)\t%(committerdate:unix)\t%(HEAD)",
                     "refs/heads",
                     "refs/remotes"
                 ],
@@ -408,35 +566,50 @@ struct CompletionProjectScanner: Sendable {
                 maxOutputBytes: maxGitOutputBytes),
             output.succeeded
         {
-            let cutoff: TimeInterval? = maxBranchAgeDays == 0
+            let clampedAge = max(0, maxBranchAgeDays)
+            let cutoff: TimeInterval? = clampedAge == 0
                 ? nil
-                : now.timeIntervalSince1970 - TimeInterval(maxBranchAgeDays) * 86_400
+                : now.timeIntervalSince1970 - TimeInterval(clampedAge) * 86_400
             var seenBranches: Set<String> = []
+            var headItems: [CompletionItem] = []
+            var otherItems: [CompletionItem] = []
             for line in output.stdoutString.split(whereSeparator: \.isNewline) {
                 let parts = line.split(separator: "\t", omittingEmptySubsequences: false).map(String.init)
-                guard let branchName = parts.first,
-                    !branchName.isEmpty,
+                guard parts.count >= 2 else { continue }
+                let fullRef = parts[0]
+                let branchName = parts[1]
+                guard !branchName.isEmpty,
                     !branchName.hasSuffix("/HEAD"),
                     seenBranches.insert(branchName).inserted
                 else { continue }
-                let epoch = parts.count > 1 ? TimeInterval(parts[1]) : nil
-                let isHead = parts.count > 2 && parts[2].trimmingCharacters(in: .whitespaces) == "*"
+                let epoch = parts.count > 2 ? TimeInterval(parts[2]) : nil
+                let isHead = parts.count > 3 && parts[3].trimmingCharacters(in: .whitespaces) == "*"
                 if let cutoff {
                     guard let epoch, epoch >= cutoff else { continue }
                 }
-                let desc = isHead ? "Current branch" : "Git branch"
-                items.append(
-                    CompletionItem(
-                        id: "git:branch:\(branchName)",
-                        source: .branch,
-                        kind: .text,
-                        key: branchName,
-                        label: branchName,
-                        expansion: branchName,
-                        description: desc,
-                        detail: branchName,
-                        badge: "BR"))
+                let isRemote = fullRef.hasPrefix("refs/remotes/")
+                let desc = isHead ? "Current branch" : (isRemote ? "Remote branch" : "Git branch")
+                let item = CompletionItem(
+                    id: "git:branch:\(branchName)",
+                    source: .branch,
+                    kind: .text,
+                    key: branchName,
+                    label: branchName,
+                    expansion: branchName,
+                    description: desc,
+                    detail: branchName,
+                    badge: "BR")
+                if isHead {
+                    headItems.append(item)
+                } else {
+                    otherItems.append(item)
+                }
+                if headItems.count + otherItems.count >= maxGitBranches {
+                    break
+                }
             }
+            items.append(contentsOf: headItems)
+            items.append(contentsOf: otherItems)
         }
 
         if includeTags,
@@ -791,46 +964,78 @@ struct CompletionProjectScanner: Sendable {
         var byName: [String: CompletionItem] = [:]
         var orderedNames: [String] = []
 
+        var projectSeen: Set<String> = []
+
+        func findSkillMarkdown(in directory: URL, fm: FileManager) -> URL? {
+            let exact = directory.appendingPathComponent("SKILL.md")
+            var isDir: ObjCBool = false
+            if fm.fileExists(atPath: exact.path, isDirectory: &isDir), !isDir.boolValue {
+                return exact
+            }
+            guard let names = try? fm.contentsOfDirectory(atPath: directory.path) else { return nil }
+            guard let match = names.first(where: { $0.caseInsensitiveCompare("SKILL.md") == .orderedSame }) else {
+                return nil
+            }
+            let url = directory.appendingPathComponent(match)
+            var matchIsDir: ObjCBool = false
+            return (fm.fileExists(atPath: url.path, isDirectory: &matchIsDir) && !matchIsDir.boolValue) ? url : nil
+        }
+
         func ingest(baseDir: URL, isProject: Bool) {
             let fm = FileManager.default
-            guard let names = try? fm.contentsOfDirectory(atPath: baseDir.path) else { return }
-            for entry in names.sorted() where !entry.hasPrefix(".") {
-                let skillDir = baseDir.appendingPathComponent(entry, isDirectory: true)
-                let skillMD = skillDir.appendingPathComponent("SKILL.md")
-                var isDir: ObjCBool = false
-                guard fm.fileExists(atPath: skillDir.path, isDirectory: &isDir),
-                    isDir.boolValue,
-                    fm.fileExists(atPath: skillMD.path),
-                    !CompletionPathMatcher.isSensitivePath(skillMD.path)
-                else { continue }
+            var visitedDirs: Set<String> = []
 
-                let content = readBoundedUTF8(at: skillMD, maxBytes: maxSkillFrontmatterBytes) ?? ""
-                let meta = parseSkillFrontmatter(content)
-                let skillName = meta.name?.isEmpty == false ? (meta.name ?? entry) : entry
-                let key = skillName.lowercased()
-                let scopeLabel = isProject ? "Project skill" : "Global skill"
-                let desc = meta.description?.isEmpty == false ? meta.description : scopeLabel
-                let expansion = insertionMode == .name ? skillName : skillMD.path
-                let item = CompletionItem(
-                    id: "skill:\(isProject ? "project" : "global"):\(key)",
-                    source: .skills,
-                    kind: .text,
-                    key: skillName,
-                    label: skillName,
-                    expansion: expansion,
-                    description: desc,
-                    detail: "\(scopeLabel)\n\(skillMD.path)\(meta.description.map { "\n\n\($0)" } ?? "")",
-                    badge: "SKL",
-                    filePath: skillMD.path)
+            func scanLevel(_ dir: URL, depth: Int) {
+                let realDir = dir.resolvingSymlinksInPath().standardizedFileURL.path
+                guard visitedDirs.insert(realDir).inserted else { return }
+                guard let names = try? fm.contentsOfDirectory(atPath: dir.path) else { return }
+                for entry in names.sorted() where !entry.hasPrefix(".") {
+                    let skillDir = dir.appendingPathComponent(entry, isDirectory: true)
+                    var isDir: ObjCBool = false
+                    guard fm.fileExists(atPath: skillDir.path, isDirectory: &isDir), isDir.boolValue else {
+                        continue
+                    }
+                    guard let skillMD = findSkillMarkdown(in: skillDir, fm: fm) else {
+                        // Support one nested group level (<base>/<category>/<skill>/SKILL.md).
+                        if depth == 0 {
+                            scanLevel(skillDir, depth: 1)
+                        }
+                        continue
+                    }
+                    guard !CompletionPathMatcher.isSensitivePath(skillMD.path) else { continue }
 
-                if byName[key] == nil {
-                    orderedNames.append(key)
-                    byName[key] = item
-                } else if isProject {
-                    // Project skill always wins over global skill on matching name.
-                    byName[key] = item
+                    let content = readBoundedUTF8(at: skillMD, maxBytes: maxSkillFrontmatterBytes) ?? ""
+                    let meta = parseSkillFrontmatter(content)
+                    let skillName = meta.name?.isEmpty == false ? (meta.name ?? entry) : entry
+                    let key = skillName.lowercased()
+                    let scopeLabel = isProject ? "Project skill" : "Global skill"
+                    let desc = meta.description?.isEmpty == false ? meta.description : scopeLabel
+                    let expansion = insertionMode == .name ? skillName : skillMD.path
+                    let item = CompletionItem(
+                        id: "skill:\(isProject ? "project" : "global"):\(key)",
+                        source: .skills,
+                        kind: .text,
+                        key: skillName,
+                        label: skillName,
+                        expansion: expansion,
+                        description: desc,
+                        detail: "\(scopeLabel)\n\(skillMD.path)\(meta.description.map { "\n\n\($0)" } ?? "")",
+                        badge: "SKL",
+                        filePath: skillMD.path)
+
+                    if byName[key] == nil {
+                        orderedNames.append(key)
+                        byName[key] = item
+                        if isProject { projectSeen.insert(key) }
+                    } else if isProject && !projectSeen.contains(key) {
+                        // Earlier-listed project roots win over later ones, and project always beats global.
+                        byName[key] = item
+                        projectSeen.insert(key)
+                    }
                 }
             }
+
+            scanLevel(baseDir, depth: 0)
         }
 
         // Load global first, then let project overwrite matching names.
@@ -847,28 +1052,69 @@ struct CompletionProjectScanner: Sendable {
     }
 
     static func parseSkillFrontmatter(_ content: String) -> (name: String?, description: String?) {
-        let lines = content.split(omittingEmptySubsequences: false, whereSeparator: \.isNewline).map(String.init)
-        guard let first = lines.first?.trimmingCharacters(in: .whitespaces), first == "---" else {
+        let cleaned = content.hasPrefix("\u{FEFF}") ? String(content.dropFirst()) : content
+        let lines = cleaned.split(omittingEmptySubsequences: false, whereSeparator: \.isNewline).map(String.init)
+        guard let firstNonEmptyIdx = lines.firstIndex(where: { !$0.trimmingCharacters(in: .whitespaces).isEmpty }),
+            lines[firstNonEmptyIdx].trimmingCharacters(in: .whitespaces) == "---"
+        else {
             return (nil, nil)
         }
         var name: String?
         var description: String?
-        for line in lines.dropFirst() {
+        var idx = firstNonEmptyIdx + 1
+        while idx < lines.count {
+            let line = lines[idx]
             let trimmed = line.trimmingCharacters(in: .whitespaces)
             if trimmed == "---" { break }
+            // Only read top-level frontmatter keys (ignore nested blocks like `metadata:`).
+            if line.hasPrefix(" ") || line.hasPrefix("\t") || trimmed.isEmpty || trimmed.hasPrefix("#") {
+                idx += 1
+                continue
+            }
             if let colon = line.firstIndex(of: ":") {
                 let key = line[..<colon].trimmingCharacters(in: .whitespaces).lowercased()
-                let value = line[line.index(after: colon)...]
-                    .trimmingCharacters(in: .whitespaces)
-                    .trimmingCharacters(in: CharacterSet(charactersIn: "\"'"))
+                let rawValue = line[line.index(after: colon)...].trimmingCharacters(in: .whitespaces)
+                let blockIndicators: Set<String> = ["|", ">", "|-", ">-", "|+", ">+"]
+                if key == "description" && blockIndicators.contains(rawValue) {
+                    var blockLines: [String] = []
+                    idx += 1
+                    while idx < lines.count {
+                        let next = lines[idx]
+                        let nextTrimmed = next.trimmingCharacters(in: .whitespaces)
+                        if nextTrimmed == "---" { break }
+                        if next.hasPrefix(" ") || next.hasPrefix("\t") {
+                            if !nextTrimmed.isEmpty {
+                                blockLines.append(nextTrimmed)
+                            }
+                            idx += 1
+                        } else if nextTrimmed.isEmpty {
+                            idx += 1
+                        } else {
+                            break
+                        }
+                    }
+                    let joined = blockLines.joined(separator: " ").trimmingCharacters(in: .whitespaces)
+                    if !joined.isEmpty { description = joined }
+                    continue
+                }
+                let value = stripMatchingOuterQuotes(rawValue)
                 if key == "name" && !value.isEmpty {
                     name = value
-                } else if key == "description" && !value.isEmpty && value != "|" && value != ">" {
+                } else if key == "description" && !value.isEmpty {
                     description = value
                 }
             }
+            idx += 1
         }
         return (name, description)
+    }
+
+    private static func stripMatchingOuterQuotes(_ raw: String) -> String {
+        guard raw.count >= 2 else { return raw }
+        if (raw.hasPrefix("\"") && raw.hasSuffix("\"")) || (raw.hasPrefix("'") && raw.hasSuffix("'")) {
+            return String(raw.dropFirst().dropLast()).trimmingCharacters(in: .whitespaces)
+        }
+        return raw
     }
 
     // MARK: - Docs (@doc, @ai)
@@ -880,7 +1126,13 @@ struct CompletionProjectScanner: Sendable {
         guard let entries = try? FileManager.default.contentsOfDirectory(atPath: projectRoot.path) else {
             return []
         }
-        let matching = entries.filter { docFileNames.contains($0.lowercased()) }.sorted()
+        let fm = FileManager.default
+        let matching = entries.filter { name in
+            guard docFileNames.contains(name.lowercased()) else { return false }
+            var isDir: ObjCBool = false
+            return fm.fileExists(atPath: projectRoot.appendingPathComponent(name).path, isDirectory: &isDir)
+                && !isDir.boolValue
+        }.sorted()
         return matching.map { fileName in
             let url = projectRoot.appendingPathComponent(fileName)
             let expansion = formatInsertedFilePath(
@@ -917,7 +1169,16 @@ struct CompletionProjectScanner: Sendable {
     private static func readBoundedUTF8(at url: URL, maxBytes: Int) -> String? {
         guard let handle = try? FileHandle(forReadingFrom: url) else { return nil }
         defer { try? handle.close() }
-        guard let data = try? handle.read(upToCount: maxBytes) else { return nil }
-        return String(data: data, encoding: .utf8)
+        guard let data = try? handle.read(upToCount: maxBytes), !data.isEmpty else { return nil }
+        if let decoded = String(data: data, encoding: .utf8) {
+            return decoded
+        }
+        // Drop up to 3 trailing incomplete UTF-8 continuation bytes when capped mid-character.
+        for trim in 1...min(3, data.count) {
+            if let decoded = String(data: data.dropLast(trim), encoding: .utf8) {
+                return decoded
+            }
+        }
+        return nil
     }
 }
