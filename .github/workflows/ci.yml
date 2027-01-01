@@ -68,42 +68,6 @@ jobs:
             echo "Using default Xcode: $(xcode-select -p)"
             xcodebuild -version
           fi
-      - name: Debug compile check (unsigned)
-        run: |
-          mkdir -p "$RUNNER_TEMP/trace/bin"
-          ln -s "$(dirname "$(xcrun -f swift-frontend)")/../lib" "$RUNNER_TEMP/trace/lib"
-          trace="$RUNNER_TEMP/trace/bin/swift-frontend"
-          cat > "$trace" <<'TRACE'
-          #!/bin/bash
-          log=$(mktemp) || exit 1
-          trap 'rm -f "$log"' EXIT
-          "$(xcrun -f swift-frontend)" "$@" 2>"$log"
-          status=$?
-          if (( status >= 128 )); then
-            {
-              echo "Swift frontend exited $status"
-              prev=''
-              for arg in "$@"; do
-                if [[ "$prev" == '-primary-file' ]]; then basename "$arg"; fi
-                if [[ "$prev" == '-primary-filelist' && -f "$arg" ]]; then awk -F/ '{print $NF}' "$arg"; fi
-                prev="$arg"
-              done
-              grep -E 'While |Assertion failed|Fatal error|Stack dump|LLVM ERROR|[.]swift:[0-9]+:[0-9]+: error:|^([0-9]+ +)?swift-frontend ' "$log" | cut -c1-260 | head -45
-            } | grep -Eiv 'keesz|totp|secret|password|token|keychain' > "$(dirname "$0")/szcast-crash-$$.txt"
-          fi
-          cat "$log" >&2
-          exit "$status"
-          TRACE
-          chmod +x "$trace"
-          xcodebuild build -project szcast.xcodeproj -scheme Szcast -configuration Debug CODE_SIGNING_ALLOWED=NO \
-            "SZCAST_TRACE_Szcast=-driver-use-frontend-path $trace" \
-            'OTHER_SWIFT_FLAGS=$(inherited) $(SZCAST_TRACE_$(TARGET_NAME))' -quiet || {
-              status=$?
-              for report in "$RUNNER_TEMP"/trace/bin/szcast-crash-*.txt; do
-                if [[ -f "$report" ]]; then head -80 "$report"; fi
-              done
-              exit "$status"
-            }
       - name: Install SwiftLint if missing
         run: command -v swiftlint >/dev/null || brew install swiftlint
       - name: Run lint script
@@ -179,3 +143,5 @@ jobs:
             syntax-highlight-test; do
             ./Scripts/run-tests.sh "$test"
           done
+      - name: Debug compile check (unsigned)
+        run: xcodebuild build -project szcast.xcodeproj -scheme Szcast -configuration Debug CODE_SIGNING_ALLOWED=NO -quiet

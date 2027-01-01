@@ -467,7 +467,7 @@ private struct CompletionTriggerSearchCard: View {
                     "Case-sensitive search",
                     isOn: Binding(
                         get: { caseSensitive },
-                        set: onToggleCaseSensitive)
+                        set: { newValue in onToggleCaseSensitive(newValue) })
                 )
                 .labelsHidden()
                 .toggleStyle(.switch)
@@ -498,7 +498,7 @@ private struct CompletionTriggerSearchCard: View {
                         "Max branch age",
                         value: Binding(
                             get: { maxBranchAgeDays },
-                            set: onChangeMaxBranchAgeDays),
+                            set: { newValue in onChangeMaxBranchAgeDays(newValue) }),
                         in: 0...365,
                         step: 10
                     )
@@ -521,7 +521,7 @@ private struct CompletionTriggerSearchCard: View {
                     "Skill insertion",
                     selection: Binding(
                         get: { skillInsertionMode },
-                        set: onSelectSkillInsertionMode)
+                        set: { newValue in onSelectSkillInsertionMode(newValue) })
                 ) {
                     Text("File path").tag(CompletionSkillInsertionMode.path)
                     Text("Skill name").tag(CompletionSkillInsertionMode.name)
@@ -713,7 +713,7 @@ private struct CompletionAppearanceCard: View {
                     "Popup position",
                     selection: Binding(
                         get: { popupPosition },
-                        set: onSelectPosition)
+                        set: { newValue in onSelectPosition(newValue) })
                 ) {
                     ForEach(CompletionPopupPosition.allCases) { position in
                         Text(position.settingsLabel).tag(position)
@@ -971,7 +971,7 @@ private struct CompletionDimensionStepper: View {
                 "",
                 value: Binding(
                     get: { value },
-                    set: onChange),
+                    set: { newValue in onChange(newValue) }),
                 in: range,
                 step: step
             )
