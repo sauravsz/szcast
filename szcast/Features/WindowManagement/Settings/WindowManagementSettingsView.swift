@@ -1,8 +1,7 @@
 import SwiftUI
 
 private enum WindowManagementTab: String, CaseIterable, Identifiable {
-    case optionsAndPresets = "Options & Presets"
-    case layoutsAndRooms = "Layouts & Rooms"
+    case settings = "Settings"
     case shortcutsAndSizes = "Shortcuts & Sizes"
 
     var id: Self { self }
@@ -12,7 +11,7 @@ struct WindowManagementSettingsView: View {
     @Environment(AppSettings.self) private var settings
     @Environment(AppCore.self) private var core
     @Environment(SettingsNavigationState.self) private var navigation
-    @State private var selectedTab: WindowManagementTab = .optionsAndPresets
+    @State private var selectedTab: WindowManagementTab = .settings
     @State private var editor: WindowLayoutEditRequest?
     @State private var pendingDeletion: WindowLayout?
     @State private var customSizeEdit: CustomWindowSizeEditRequest?
@@ -36,11 +35,10 @@ struct WindowManagementSettingsView: View {
 
             Group {
                 switch selectedTab {
-                case .optionsAndPresets:
+                case .settings:
                     options
                     FeatureCommandsCard(
                         owner: .windowManagement, anchor: .windowManagementLayoutCommands)
-                case .layoutsAndRooms:
                     WindowLayoutsSection(
                         onEdit: { editor = WindowLayoutEditRequest(layout: $0) },
                         onDelete: { pendingDeletion = $0 })
@@ -57,10 +55,9 @@ struct WindowManagementSettingsView: View {
         .onChange(of: navigation.scrollRequest, initial: true) { _, request in
             guard let anchor = request?.target.anchor, anchor.tab == .windowManagement else { return }
             switch anchor {
-            case .windowManagementOptions, .windowManagementLayoutCommands, .windowManagementWindowManagement:
-                selectedTab = .optionsAndPresets
-            case .windowManagementLayouts, .windowManagementRooms:
-                selectedTab = .layoutsAndRooms
+            case .windowManagementOptions, .windowManagementLayoutCommands, .windowManagementWindowManagement,
+                 .windowManagementLayouts, .windowManagementRooms:
+                selectedTab = .settings
             case .windowManagementCustomSizes, .windowManagementCommands:
                 selectedTab = .shortcutsAndSizes
             default:
@@ -72,7 +69,7 @@ struct WindowManagementSettingsView: View {
         }
         .onChange(of: core.pendingWindowLayoutEdit?.id, initial: true) { _, _ in
             guard let request = core.pendingWindowLayoutEdit else { return }
-            selectedTab = .layoutsAndRooms
+            selectedTab = .settings
             editor = request
             core.pendingWindowLayoutEdit = nil
         }
