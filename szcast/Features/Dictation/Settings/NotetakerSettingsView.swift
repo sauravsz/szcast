@@ -178,9 +178,13 @@ struct NotetakerSettingsView: View {
             } label: {
                 let rec = meetingNotetaker.isRecording
                 HStack(spacing: 6) {
-                    Image(systemName: rec ? "stop.fill" : "record.circle")
-                        .dashboardFont(size: 11, weight: .semibold)
-                        .foregroundStyle(rec ? Color.white : DashboardPalette.body)
+                    if rec {
+                        LivePulseDot(color: .white)
+                    } else {
+                        Image(systemName: "record.circle")
+                            .dashboardFont(size: 11, weight: .semibold)
+                            .foregroundStyle(DashboardPalette.rausch)
+                    }
                     Text(
                         rec
                             ? "Stop · \(TranscriptTimeFormat.formatClock(meetingNotetaker.recordingElapsed))"
@@ -482,10 +486,10 @@ private struct FlowUpcomingCard: View {
         .padding(.vertical, Theme.Spacing.lg)
         .background(DashboardPalette.surfaceCard, in: RoundedRectangle(cornerRadius: 12))
         .overlay(
-            RoundedRectangle(cornerRadius: 12)
+            RoundedRectangle(cornerRadius: 12, style: .continuous)
                 .strokeBorder(
                     meetingNotetaker.isRecording
-                        ? Color.red.opacity(0.35)
+                        ? DashboardPalette.destructiveFill.opacity(0.45)
                         : DashboardPalette.hairline,
                     lineWidth: Theme.Size.hairline
                 )
@@ -502,9 +506,9 @@ private struct FlowUpcomingCard: View {
         }()
 
         let accentColor: Color = {
-            if meetingNotetaker.isRecording { return .red }
+            if meetingNotetaker.isRecording { return DashboardPalette.destructiveFill }
             if meetingNotetaker.callDetector.activeCall != nil { return DashboardPalette.liveGreen }
-            if !hasAIProvider { return .orange }
+            if !hasAIProvider { return DashboardPalette.rawAmber }
             return DashboardPalette.rausch
         }()
 
@@ -678,14 +682,13 @@ private struct LiveMeetingStatusBar: View {
     var body: some View {
         VStack(alignment: .leading, spacing: Theme.Spacing.md) {
             HStack(spacing: Theme.Spacing.lg) {
-                Circle()
-                    .fill(Color.red)
-                    .frame(width: 8, height: 8)
+                LivePulseDot(color: DashboardPalette.destructiveFill)
                 Text("Recording \(meetingNotetaker.activeTitle)")
                     .font(.caption.weight(.semibold))
+                    .foregroundStyle(DashboardPalette.ink)
                 Text(TranscriptTimeFormat.formatClock(meetingNotetaker.recordingElapsed))
                     .font(.caption.monospacedDigit())
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(DashboardPalette.muted)
 
                 Spacer()
 
@@ -707,7 +710,7 @@ private struct LiveMeetingStatusBar: View {
                     )
                 }
                 .controlSize(.small)
-                .tint(meetingNotetaker.isMuted ? .red : .secondary)
+                .tint(meetingNotetaker.isMuted ? DashboardPalette.destructiveFill : .secondary)
 
                 Button("Cancel", role: .cancel) {
                     meetingNotetaker.cancelRecording()
@@ -721,7 +724,7 @@ private struct LiveMeetingStatusBar: View {
             }
 
             if showCatchUp || !meetingNotetaker.liveCatchUpText.isEmpty || meetingNotetaker.isCatchingUp {
-                VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
+                VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
                     HStack {
                         Label("Catch-Up Briefing", systemImage: "sparkles")
                             .font(.caption.weight(.semibold))
@@ -729,14 +732,26 @@ private struct LiveMeetingStatusBar: View {
                         if !meetingNotetaker.liveCatchUpProvider.isEmpty {
                             Text("via \(meetingNotetaker.liveCatchUpProvider)")
                                 .font(.caption2)
-                                .foregroundStyle(.secondary)
+                                .foregroundStyle(DashboardPalette.muted)
                         }
                         Spacer()
+                        if !meetingNotetaker.liveCatchUpText.isEmpty {
+                            Button {
+                                Paster.copyPlainText(meetingNotetaker.liveCatchUpText)
+                            } label: {
+                                Image(systemName: "doc.on.doc")
+                                    .font(.caption2)
+                            }
+                            .buttonStyle(.plain)
+                            .foregroundStyle(DashboardPalette.muted)
+                            .accessibilityLabel(String(localized: "Copy catch-up briefing"))
+                        }
                         Button { showCatchUp = false } label: {
                             Image(systemName: "xmark")
                                 .font(.caption2)
                         }
                         .buttonStyle(.plain)
+                        .foregroundStyle(DashboardPalette.muted)
                         .accessibilityLabel(String(localized: "Dismiss catch-up briefing"))
                     }
                     if meetingNotetaker.isCatchingUp {
@@ -744,21 +759,43 @@ private struct LiveMeetingStatusBar: View {
                     } else if let err = meetingNotetaker.lastAIError {
                         Text(err).font(.caption).foregroundStyle(DashboardPalette.rawAmber)
                     } else if !meetingNotetaker.liveCatchUpText.isEmpty {
-                        Text(meetingNotetaker.liveCatchUpText)
-                            .font(.caption)
-                            .textSelection(.enabled)
+                        NotetakerMarkdownView(
+                            markdown: meetingNotetaker.liveCatchUpText,
+                            style: .compact
+                        )
                     }
                 }
                 .padding(Theme.Spacing.md)
-                .background(DashboardPalette.surfaceCard, in: RoundedRectangle(cornerRadius: Theme.Radius.card))
+                .background(
+                    DashboardPalette.surfaceCard,
+                    in: RoundedRectangle(cornerRadius: Theme.Radius.card, style: .continuous)
+                )
                 .overlay(
-                    RoundedRectangle(cornerRadius: Theme.Radius.card)
+                    RoundedRectangle(cornerRadius: Theme.Radius.card, style: .continuous)
                         .strokeBorder(DashboardPalette.hairline, lineWidth: Theme.Size.hairline)
                 )
             }
         }
         .padding(.horizontal, 24)
         .padding(.vertical, Theme.Spacing.md)
-        .background(Color.red.opacity(0.08))
+        .background(DashboardPalette.destructiveFill.opacity(0.08))
+    }
+}
+
+private struct LivePulseDot: View {
+    let color: Color
+    @State private var isPulsing = false
+
+    var body: some View {
+        Circle()
+            .fill(color)
+            .frame(width: 8, height: 8)
+            .opacity(isPulsing ? 0.45 : 1.0)
+            .onAppear {
+                guard Motion.isEnabled else { return }
+                withAnimation(.easeInOut(duration: 0.9).repeatForever(autoreverses: true)) {
+                    isPulsing = true
+                }
+            }
     }
 }

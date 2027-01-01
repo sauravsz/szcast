@@ -957,6 +957,8 @@ run notetaker-test         Szcast/Features/Dictation/Model/MeetingNote.swift \
                            Szcast/Features/Dictation/Model/DictationHistoryItem.swift \
                            Szcast/Platform/AppPaths.swift \
                            Szcast/Platform/Compression/Zlib.swift
+run notetaker-markdown-test \
+                           Szcast/Features/Dictation/Model/NotetakerMarkdownParser.swift
 run dictation-vad-diarization-test \
                            Szcast/Features/Dictation/Model/DictationModel.swift \
                            Szcast/Features/Dictation/Model/DictationTextModel.swift \
@@ -1680,6 +1682,7 @@ run completion-config-test   szcast/Features/Snippets/Model/Snippet.swift \
                            szcast/Features/Completion/Model/CompletionQuery.swift \
                            szcast/Features/Completion/Model/CompletionTemplate.swift \
                            szcast/Features/Completion/Model/CompletionTOMLParser.swift \
+                           szcast/Features/Completion/Model/CompletionRemoteProtocol.swift \
                            szcast/Features/Completion/Model/CompletionConfig.swift \
                            szcast/Features/Completion/Service/CompletionConfigLoader.swift
 run completion-path-test     szcast/Features/Completion/Model/CompletionItem.swift \
@@ -1692,6 +1695,7 @@ run completion-project-test  szcast/Features/Snippets/Model/Snippet.swift \
                            szcast/Features/Completion/Model/CompletionQuery.swift \
                            szcast/Features/Completion/Model/CompletionTemplate.swift \
                            szcast/Features/Completion/Model/CompletionTOMLParser.swift \
+                           szcast/Features/Completion/Model/CompletionRemoteProtocol.swift \
                            szcast/Features/Completion/Model/CompletionConfig.swift \
                            szcast/Features/Completion/Model/CompletionPathMatcher.swift \
                            szcast/Features/Completion/Service/TerminalContextResolver.swift \
@@ -1702,6 +1706,7 @@ run completion-provider-test szcast/Features/Snippets/Model/Snippet.swift \
                            szcast/Features/Completion/Model/CompletionQuery.swift \
                            szcast/Features/Completion/Model/CompletionTemplate.swift \
                            szcast/Features/Completion/Model/CompletionTOMLParser.swift \
+                           szcast/Features/Completion/Model/CompletionRemoteProtocol.swift \
                            szcast/Features/Completion/Model/CompletionConfig.swift \
                            szcast/Features/Completion/Model/CompletionProviderSpec.swift \
                            szcast/Features/Completion/Service/CompletionCustomRunner.swift
@@ -1716,6 +1721,7 @@ run completion-settings-test szcast/Features/Snippets/Model/Snippet.swift \
                            szcast/Features/Completion/Model/CompletionQuery.swift \
                            szcast/Features/Completion/Model/CompletionTemplate.swift \
                            szcast/Features/Completion/Model/CompletionTOMLParser.swift \
+                           szcast/Features/Completion/Model/CompletionRemoteProtocol.swift \
                            szcast/Features/Completion/Model/CompletionConfig.swift \
                            szcast/Features/Completion/Model/CompletionConfigEditor.swift
 run resource-demand-test   $L/SearchRelevance.swift $L/ScriptRomanization.swift \

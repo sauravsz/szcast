@@ -78,7 +78,8 @@ struct MeetingNoteTemplate: Identifiable, Codable, Equatable, Hashable, Sendable
         icon: "doc.text",
         summary: "Topic-grouped summary, decisions, action items with owners, and open questions.",
         sections: ["Overview", "Key Takeaways", "Decisions", "Action Items", "Open Questions"],
-        guidance: "Group takeaways by topic with crisp, factual bullets and clear ownership.",
+        guidance: "Use clean ## section headings, crisp factual bullets, **bold** key terms and owners, "
+            + "and never wrap labels in raw asterisks like **TITLE:** or **SUMMARY**.",
         isBuiltIn: true
     )
 }

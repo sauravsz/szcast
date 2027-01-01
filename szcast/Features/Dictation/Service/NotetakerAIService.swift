@@ -147,23 +147,36 @@ enum NotetakerAIService {
             Autonomy policy: \(autonomy.promptDirective)
             Target sections to cover inside SUMMARY: \(sectionsList).
 
+            Formatting rules:
+            - Output clean Markdown with plain section labels (TITLE:, SUMMARY:, ACTION ITEMS:, DECISIONS:, OPEN QUESTIONS:).
+            - Never wrap those top-level labels in ** or # (no **TITLE:**, no **SUMMARY**, no ## SUMMARY).
+            - Inside SUMMARY, use `## Overview` and `## Key Takeaways` (plus concise `###` topic subheadings if helpful).
+            - Use crisp `-` bullets with **bold** lead-ins for key themes and facts; avoid walls of prose.
+            - In ACTION ITEMS, write `- [ ] **Owner**: concrete action item` (omit owner if unknown). Write `- None` if empty.
+            - In DECISIONS and OPEN QUESTIONS, write concise `-` bullets (or `- None` if empty).
+
             Return strictly in this exact structure:
             TITLE: <concise 3-8 word title>
             SUMMARY:
-            <clean markdown bullet/topic summary structured around the template sections>
+            ## Overview
+            <2-3 sentence executive summary grounded in the transcript and My Thoughts>
+
+            ## Key Takeaways
+            - **Topic**: crisp factual takeaway
             ACTION ITEMS:
-            - <Owner (if known): concrete action item, or None>
+            - [ ] **Owner**: concrete action item (or - None)
             DECISIONS:
-            - <key decision made, or None>
+            - key decision made (or - None)
             OPEN QUESTIONS:
-            - <unresolved question or risk, or None>
+            - unresolved question or risk (or - None)
             """
 
         if chunks.count <= 1 {
             let inputBlock = buildPromptPayload(userThoughts: userThoughts, transcript: chunks.first ?? "")
             let (raw, usedLabel) = try await executeWithFallback(
                 system: "You are an expert executive meeting notetaker. "
-                    + "Be factual, grounded strictly in the provided notes and transcript, and concise.",
+                    + "Emit crisp, scannable Markdown grounded strictly in the provided notes and transcript. "
+                    + "Never invent facts or add conversational preamble.",
                 user: "\(formatSpec)\n\n\(inputBlock)",
                 candidates: candidates,
                 aiSettings: aiSettings,
@@ -231,7 +244,7 @@ enum NotetakerAIService {
             The user is currently in the meeting "\(title)" and just tapped "What did I miss?".
             Summarize what has been discussed so far—especially the most recent points, \
             any decisions made, and whether anyone asked for or assigned something to "Me".
-            Keep it scannable in 4-6 crisp bullet points.
+            Respond with 4-6 crisp Markdown bullet points using **bold** lead-ins and no preamble.
 
             \(payload)
             """
@@ -272,6 +285,7 @@ enum NotetakerAIService {
 
         let prompt = """
             Answer the question accurately using ONLY the meeting context below.
+            Format your answer in clean Markdown (short paragraphs, bullet lists, and **bold** key terms).
             Cite speaker names and exact [MM:SS] timestamps in square brackets \
             whenever referencing moments from the transcript so the user can jump straight to them.
 
@@ -324,6 +338,7 @@ enum NotetakerAIService {
 
         let prompt = """
             Answer the user's question across their past meetings and transcripts using ONLY the provided records.
+            Format your answer in clean Markdown with short bullet points and **bold** meeting titles.
             Mention the exact meeting title when citing a fact or decision.
 
             RECORDS:
@@ -367,9 +382,9 @@ enum NotetakerAIService {
         guard !candidates.isEmpty else { throw Failure.noProvidersAvailable }
 
         let styleInstruction = format == .email
-            ? "Write a crisp, ready-to-send follow-up email with Subject line, "
-                + "brief recap, key decisions, and bulleted next steps."
-            : "Write a scannable Slack recap message using bold headers, "
+            ? "Write a crisp, ready-to-send follow-up email in clean Markdown with a **Subject:** line, "
+                + "brief recap, `## Key Decisions`, and `## Next Steps` bullets with owners."
+            : "Write a scannable Slack recap message in clean Markdown using concise **bold** section titles, "
                 + "short bullets, decisions, and clear next-step owners."
 
         let plainExcerpt = String(TranscriptExporter.renderPlainText(record).prefix(3_000))
@@ -621,13 +636,16 @@ enum NotetakerAIService {
         fallbackTitle: String,
         providerLabel: String
     ) -> StructuredNotes {
-        let parsed = TranscriptSummaryParser.parse(raw, fallbackTitle: fallbackTitle)
+        let normalized = NotetakerMarkdownParser.normalizeStructuredOutput(
+            raw,
+            fallbackTitle: fallbackTitle
+        )
         return StructuredNotes(
-            title: parsed.title,
-            summary: parsed.summary,
-            actionItems: parsed.actionItems,
-            decisions: parsed.decisions,
-            openQuestions: parsed.openQuestions,
+            title: normalized.title,
+            summary: normalized.summary,
+            actionItems: normalized.actionItems,
+            decisions: normalized.decisions,
+            openQuestions: normalized.openQuestions,
             providerLabel: providerLabel
         )
     }

@@ -1,563 +1,7 @@
 import SwiftUI
 import UniformTypeIdentifiers
 
-// MARK: - Flow Browser List & Empty State
-
-struct NotetakerBrowserListView: View {
-    @Bindable var coordinator: TranscriptStudioCoordinator
-    @Bindable var meetingNotetaker: MeetingNotetakerCoordinator
-    let isImportsTab: Bool
-    let onStartNotetaker: () -> Void
-
-    @State private var showImportPopover = false
-    @State private var isDropTargeted = false
-
-    private var groupedSections: [(label: String, items: [TranscriptRecord])] {
-        let records = coordinator.filteredRecords
-        guard !records.isEmpty else { return [] }
-        let cal = Calendar.current
-        var today = [TranscriptRecord]()
-        var yesterday = [TranscriptRecord]()
-        var earlier = [TranscriptRecord]()
-
-        for rec in records {
-            if cal.isDateInToday(rec.createdAt) {
-                today.append(rec)
-            } else if cal.isDateInYesterday(rec.createdAt) {
-                yesterday.append(rec)
-            } else {
-                earlier.append(rec)
-            }
-        }
-        var result = [(String, [TranscriptRecord])]()
-        if !today.isEmpty { result.append((String(localized: "Today"), today)) }
-        if !yesterday.isEmpty { result.append((String(localized: "Yesterday"), yesterday)) }
-        if !earlier.isEmpty { result.append((String(localized: "Earlier"), earlier)) }
-        return result
-    }
-
-    var body: some View {
-        VStack(spacing: 0) {
-            if isImportsTab {
-                importsToolbar
-                Divider()
-            }
-
-            if !coordinator.ingest.jobs.isEmpty {
-                batchQueueBar
-                Divider()
-            }
-
-            if coordinator.filteredRecords.isEmpty {
-                emptyBrowserState
-            } else {
-                ScrollView {
-                    LazyVStack(alignment: .leading, spacing: Theme.Spacing.xl) {
-                        ForEach(groupedSections, id: \.label) { group in
-                            VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
-                                Text(group.label)
-                                    .font(.system(size: 11, weight: .semibold))
-                                    .foregroundStyle(DashboardPalette.muted)
-                                    .padding(.horizontal, Theme.Spacing.xs)
-
-                                ForEach(group.items) { item in
-                                    FlowMeetingNoteRow(
-                                        item: item,
-                                        onOpen: { coordinator.selectRecord(item.id) },
-                                        onRegenerate: { coordinator.generateNotes(for: item) },
-                                        onExportMarkdown: { coordinator.export(item, format: .md) },
-                                        onDelete: { coordinator.deleteRecord(item) }
-                                    )
-                                }
-                            }
-                        }
-                    }
-                    .padding(.horizontal, Theme.Spacing.xxl)
-                    .padding(.vertical, Theme.Spacing.xl)
-                }
-            }
-        }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .overlay {
-            if isDropTargeted {
-                RoundedRectangle(cornerRadius: 14)
-                    .strokeBorder(DashboardPalette.rausch, style: StrokeStyle(lineWidth: 2, dash: [6]))
-                    .padding(Theme.Spacing.lg)
-                    .allowsHitTesting(false)
-            }
-        }
-        .onDrop(of: [.fileURL], isTargeted: $isDropTargeted) { providers in
-            for provider in providers {
-                _ = provider.loadObject(ofClass: URL.self) { url, _ in
-                    guard let url else { return }
-                    Task { @MainActor in coordinator.handleDroppedURLs([url]) }
-                }
-            }
-            return true
-        }
-    }
-
-    private var importsToolbar: some View {
-        HStack(spacing: Theme.Spacing.md) {
-            Button {
-                coordinator.pickMediaFilesAndFolders()
-            } label: {
-                Label("Audio / Video Files…", systemImage: "folder.badge.plus")
-            }
-            .controlSize(.small)
-
-            Button {
-                meetingNotetaker.promptImportTranscript()
-            } label: {
-                Label("Transcript File…", systemImage: "doc.badge.plus")
-            }
-            .controlSize(.small)
-
-            Button {
-                coordinator.isURLSheetPresented = true
-            } label: {
-                Label("YouTube / Podcast URL…", systemImage: "link")
-            }
-            .controlSize(.small)
-
-            Spacer()
-
-            Text("Drop files anywhere")
-                .font(.caption)
-                .foregroundStyle(.secondary)
-        }
-        .padding(.horizontal, Theme.Spacing.xxl)
-        .padding(.vertical, Theme.Spacing.md)
-    }
-
-    @ViewBuilder
-    private var emptyBrowserState: some View {
-        if !coordinator.searchQuery.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-            VStack(spacing: Theme.Spacing.md) {
-                Image(systemName: "magnifyingglass")
-                    .font(.system(size: 28))
-                    .foregroundStyle(DashboardPalette.muted)
-                Text("No matching meeting notes")
-                    .font(.system(size: 15, weight: .semibold))
-                Button("Clear search") {
-                    coordinator.searchQuery = ""
-                    coordinator.isSearchExpanded = false
-                }
-                .buttonStyle(.bordered)
-                .controlSize(.small)
-            }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-        } else {
-            VStack(spacing: Theme.Spacing.lg) {
-                FlowEmptyCardArtwork()
-                    .padding(.bottom, Theme.Spacing.xs)
-
-                VStack(spacing: Theme.Spacing.xs) {
-                    Text(isImportsTab ? "No imported media yet" : "No meeting notes")
-                        .font(.system(size: 15, weight: .semibold))
-                        .foregroundStyle(DashboardPalette.ink)
-                    Text(
-                        isImportsTab
-                            ? "Drop audio, video, or transcripts here — or import a YouTube or podcast URL"
-                            : "Pick up where you left off - record a call or import from other tools"
-                    )
-                    .font(.system(size: 12.5))
-                    .foregroundStyle(DashboardPalette.muted)
-                    .multilineTextAlignment(.center)
-                }
-
-                Button {
-                    showImportPopover.toggle()
-                } label: {
-                    Text("Import meetings")
-                        .font(.system(size: 12.5, weight: .medium))
-                        .foregroundStyle(DashboardPalette.ink)
-                        .padding(.horizontal, Theme.Spacing.lg)
-                        .padding(.vertical, 7)
-                        .background(DashboardPalette.surfaceSoft, in: RoundedRectangle(cornerRadius: 8))
-                        .overlay(
-                            RoundedRectangle(cornerRadius: 8)
-                                .strokeBorder(DashboardPalette.hairlineHover, lineWidth: Theme.Size.hairline)
-                        )
-                }
-                .buttonStyle(.plain)
-                .padding(.top, Theme.Spacing.xs)
-                .popover(isPresented: $showImportPopover, arrowEdge: .bottom) {
-                    VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
-                        importMenuButton(
-                            title: "Import Transcript (MD, SRT, TXT)",
-                            icon: "doc.badge.plus"
-                        ) {
-                            showImportPopover = false
-                            meetingNotetaker.promptImportTranscript()
-                        }
-                        importMenuButton(
-                            title: "Import Audio or Video Files…",
-                            icon: "waveform.badge.plus"
-                        ) {
-                            showImportPopover = false
-                            coordinator.pickMediaFilesAndFolders()
-                        }
-                        importMenuButton(
-                            title: "Transcribe YouTube or Podcast URL…",
-                            icon: "link"
-                        ) {
-                            showImportPopover = false
-                            coordinator.isURLSheetPresented = true
-                        }
-                        Divider().padding(.vertical, 2)
-                        importMenuButton(
-                            title: "Start New Meeting Recording",
-                            icon: "record.circle"
-                        ) {
-                            showImportPopover = false
-                            onStartNotetaker()
-                        }
-                    }
-                    .padding(Theme.Spacing.md)
-                    .frame(width: 280)
-                }
-            }
-            .padding(Theme.Spacing.xxl)
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-        }
-    }
-
-    private func importMenuButton(
-        title: LocalizedStringKey, icon: String, action: @escaping () -> Void
-    ) -> some View {
-        Button(action: action) {
-            Label(title, systemImage: icon)
-                .font(.system(size: 12.5))
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.horizontal, Theme.Spacing.md)
-                .padding(.vertical, 6)
-                .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-    }
-
-    private var batchQueueBar: some View {
-        VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
-            HStack {
-                Text(
-                    coordinator.ingest.isProcessingBatch
-                        ? coordinator.ingest.activeStatusText
-                        : String(localized: "Queue finished")
-                )
-                    .font(.caption.weight(.medium))
-                    .lineLimit(1)
-                Spacer()
-                if !coordinator.ingest.isProcessingBatch {
-                    Button("Clear") { coordinator.ingest.clearFinishedJobs() }
-                        .font(.caption2)
-                        .buttonStyle(.borderless)
-                }
-            }
-            ForEach(coordinator.ingest.jobs.suffix(4)) { job in
-                HStack(spacing: Theme.Spacing.sm) {
-                    switch job.status {
-                    case .queued:
-                        Image(systemName: "clock").foregroundStyle(.secondary)
-                    case .preparing, .transcribing:
-                        ProgressView().controlSize(.mini)
-                    case .completed:
-                        Image(systemName: "checkmark.circle.fill").foregroundStyle(DashboardPalette.liveGreen)
-                    case .failed:
-                        Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(DashboardPalette.errorText)
-                    }
-                    Text(job.title).font(.caption2).lineLimit(1)
-                }
-            }
-        }
-        .padding(.horizontal, Theme.Spacing.xxl)
-        .padding(.vertical, Theme.Spacing.md)
-        .background(DashboardPalette.rauschSoft)
-    }
-}
-
-private struct FlowEmptyCardArtwork: View {
-    var body: some View {
-        ZStack(alignment: .trailing) {
-            VStack(alignment: .leading, spacing: 5) {
-                Text("Product Meeting")
-                    .font(.system(size: 8.5, weight: .semibold))
-                    .foregroundStyle(Color.black.opacity(0.82))
-
-                HStack(spacing: 6) {
-                    Text("My thoughts")
-                        .foregroundStyle(Color.black.opacity(0.45))
-                    Label("Transcript", systemImage: "circle.fill")
-                        .foregroundStyle(Color.black.opacity(0.75))
-                    Label("Summary", systemImage: "sparkle")
-                        .foregroundStyle(Color.black.opacity(0.45))
-                }
-                .font(.system(size: 6.2, weight: .medium))
-
-                Divider().opacity(0.25)
-
-                miniLine(speaker: "Alex", text: "Can everyone see the roadmap updates?")
-                miniLine(speaker: "Maya", text: "Yes, syncing the release checklist right after.")
-            }
-            .padding(10)
-            .frame(width: 148, alignment: .leading)
-            .background(
-                LinearGradient(
-                    colors: [Color(white: 0.93), Color(white: 0.87)],
-                    startPoint: .topLeading,
-                    endPoint: .bottomTrailing
-                ),
-                in: RoundedRectangle(cornerRadius: 8)
-            )
-            .shadow(color: Color.black.opacity(0.28), radius: 10, y: 4)
-            .offset(x: -54)
-
-            HStack(spacing: 6) {
-                participantTile(
-                    name: "Maya",
-                    symbol: "person.crop.circle.fill",
-                    tint: Color(red: 0.56, green: 0.44, blue: 0.36)
-                )
-                participantTile(
-                    name: "Alex",
-                    symbol: "person.crop.circle.fill",
-                    tint: Color(red: 0.34, green: 0.43, blue: 0.54)
-                )
-            }
-            .offset(x: 42, y: 8)
-        }
-        .frame(width: 240, height: 84)
-    }
-
-    private func miniLine(speaker: String, text: String) -> some View {
-        VStack(alignment: .leading, spacing: 1) {
-            Text(speaker)
-                .font(.system(size: 5.5, weight: .medium))
-                .foregroundStyle(Color.black.opacity(0.45))
-            Text(text)
-                .font(.system(size: 5.8))
-                .foregroundStyle(Color.black.opacity(0.78))
-                .lineLimit(1)
-        }
-    }
-
-    private func participantTile(name: String, symbol: String, tint: Color) -> some View {
-        ZStack(alignment: .bottomLeading) {
-            RoundedRectangle(cornerRadius: 7)
-                .fill(tint.gradient)
-                .frame(width: 44, height: 42)
-                .overlay(
-                    Image(systemName: symbol)
-                        .font(.system(size: 20))
-                        .foregroundStyle(Color.white.opacity(0.85))
-                )
-                .overlay(
-                    RoundedRectangle(cornerRadius: 7)
-                        .strokeBorder(Color.white.opacity(0.22), lineWidth: 0.5)
-                )
-            Text(name)
-                .font(.system(size: 5.5, weight: .semibold))
-                .foregroundStyle(Color.white)
-                .padding(.horizontal, 4)
-                .padding(.vertical, 1.5)
-                .background(Color.black.opacity(0.55), in: Capsule())
-                .padding(3)
-        }
-        .shadow(color: Color.black.opacity(0.25), radius: 6, y: 2)
-    }
-}
-
-private struct FlowMeetingNoteRow: View {
-    let item: TranscriptRecord
-    let onOpen: () -> Void
-    let onRegenerate: () -> Void
-    let onExportMarkdown: () -> Void
-    let onDelete: () -> Void
-
-    @State private var isHovered = false
-
-    var body: some View {
-        Button(action: onOpen) {
-            HStack(spacing: Theme.Spacing.lg) {
-                ZStack {
-                    RoundedRectangle(cornerRadius: 8)
-                        .fill(DashboardPalette.surfaceSoft)
-                        .frame(width: 34, height: 34)
-                    Image(systemName: item.kind.symbol)
-                        .font(.system(size: 14, weight: .medium))
-                        .foregroundStyle(DashboardPalette.body)
-                }
-
-                VStack(alignment: .leading, spacing: 3) {
-                    HStack(spacing: Theme.Spacing.sm) {
-                        Text(item.title)
-                            .font(.system(size: 13.5, weight: .semibold))
-                            .foregroundStyle(DashboardPalette.ink)
-                            .lineLimit(1)
-                        if !item.actionItems.isEmpty {
-                            Text("\(item.actionItems.count) actions")
-                                .font(.caption2.weight(.medium))
-                                .padding(.horizontal, 6)
-                                .padding(.vertical, 1.5)
-                                .background(DashboardPalette.rauschSoft, in: Capsule())
-                                .foregroundStyle(DashboardPalette.rausch)
-                        }
-                    }
-
-                    let preview = (item.summary.isEmpty ? item.text : item.summary)
-                        .replacingOccurrences(of: "\n", with: " ")
-                    if !preview.isEmpty {
-                        Text(preview)
-                            .font(.system(size: 12))
-                            .foregroundStyle(DashboardPalette.muted)
-                            .lineLimit(1)
-                    }
-                }
-
-                Spacer(minLength: Theme.Spacing.md)
-
-                VStack(alignment: .trailing, spacing: 2) {
-                    Text(item.createdAt.formatted(date: .omitted, time: .shortened))
-                        .font(.caption)
-                        .foregroundStyle(DashboardPalette.muted)
-                    Text(TranscriptTimeFormat.formatClock(item.duration))
-                        .font(.caption2.monospacedDigit())
-                        .foregroundStyle(DashboardPalette.muted)
-                }
-
-                Image(systemName: "chevron.right")
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(DashboardPalette.muted)
-            }
-            .padding(.horizontal, Theme.Spacing.lg)
-            .padding(.vertical, Theme.Spacing.md)
-            .background(
-                isHovered ? DashboardPalette.surfaceSoft : DashboardPalette.surfaceCard,
-                in: RoundedRectangle(cornerRadius: 10)
-            )
-            .overlay(
-                RoundedRectangle(cornerRadius: 10)
-                    .strokeBorder(
-                        isHovered ? DashboardPalette.hairlineHover : DashboardPalette.hairline,
-                        lineWidth: Theme.Size.hairline
-                    )
-            )
-        }
-        .buttonStyle(.plain)
-        .onHover { hovering in isHovered = hovering }
-        .contextMenu {
-            Button("Open Note", action: onOpen)
-            Button("Regenerate Summary", action: onRegenerate)
-            Button("Export Markdown…", action: onExportMarkdown)
-            Divider()
-            Button("Delete", role: .destructive, action: onDelete)
-        }
-    }
-}
-
-// MARK: - Live Meeting Workspace
-
-struct NotetakerLiveWorkspaceView: View {
-    @Bindable var coordinator: TranscriptStudioCoordinator
-    @Bindable var meetingNotetaker: MeetingNotetakerCoordinator
-
-    var body: some View {
-        VStack(spacing: 0) {
-            HStack(spacing: Theme.Spacing.xl) {
-                liveTabButton("My Thoughts", tab: .thoughts)
-                liveTabButton("Live Transcript", tab: .transcript)
-                Spacer()
-            }
-            .padding(.horizontal, Theme.Spacing.xxl)
-            .padding(.top, Theme.Spacing.md)
-
-            Divider()
-
-            if coordinator.activeTab == .transcript {
-                liveTranscriptStreamView
-            } else {
-                liveThoughtsEditor
-            }
-        }
-    }
-
-    private func liveTabButton(_ title: String, tab: TranscriptStudioCoordinator.StudioTab) -> some View {
-        let active = coordinator.activeTab == tab || (coordinator.activeTab != .transcript && tab == .thoughts)
-        return Button {
-            coordinator.activeTab = tab
-        } label: {
-            VStack(spacing: 8) {
-                Text(title)
-                    .font(.system(size: 13, weight: active ? .semibold : .medium))
-                    .foregroundStyle(active ? DashboardPalette.ink : DashboardPalette.muted)
-                Rectangle()
-                    .fill(active ? DashboardPalette.ink : Color.clear)
-                    .frame(height: 2)
-            }
-            .fixedSize(horizontal: true, vertical: false)
-        }
-        .buttonStyle(.plain)
-    }
-
-    private var liveThoughtsEditor: some View {
-        VStack(alignment: .leading, spacing: Theme.Spacing.md) {
-            Text("Live Meeting Scratchpad")
-                .font(.headline)
-            Text("Type rough cues while the call runs — they guide your AI summary when recording stops.")
-                .font(.caption)
-                .foregroundStyle(.secondary)
-
-            TextEditor(text: $meetingNotetaker.liveUserNotes)
-                .font(.body)
-                .scrollContentBackground(.hidden)
-                .padding(Theme.Spacing.lg)
-                .background(
-                    DashboardPalette.surfaceCard,
-                    in: RoundedRectangle(cornerRadius: Theme.Radius.card)
-                )
-                .overlay(
-                    RoundedRectangle(cornerRadius: Theme.Radius.card)
-                        .strokeBorder(DashboardPalette.hairline, lineWidth: Theme.Size.hairline)
-                )
-        }
-        .padding(Theme.Spacing.xxl)
-    }
-
-    private var liveTranscriptStreamView: some View {
-        ScrollView {
-            LazyVStack(alignment: .leading, spacing: Theme.Spacing.md) {
-                if meetingNotetaker.liveSegments.isEmpty {
-                    Text("Listening… Live transcript turns appear here every few seconds.")
-                        .font(.subheadline)
-                        .foregroundStyle(.secondary)
-                } else {
-                    ForEach(meetingNotetaker.liveSegments) { seg in
-                        VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
-                            HStack(spacing: Theme.Spacing.md) {
-                                Text(TranscriptTimeFormat.formatClock(seg.start))
-                                    .font(.caption.monospacedDigit())
-                                    .foregroundStyle(.secondary)
-                                if !seg.speaker.isEmpty {
-                                    Text(seg.speaker)
-                                        .font(.caption.weight(.semibold))
-                                        .padding(.horizontal, Theme.Spacing.sm)
-                                        .padding(.vertical, Theme.Spacing.xxs)
-                                        .background(DashboardPalette.rauschSoft, in: Capsule())
-                                }
-                            }
-                            Text(seg.text)
-                                .textSelection(.enabled)
-                        }
-                        .dashboardSurfaceCard(padding: Theme.Spacing.lg)
-                    }
-                }
-            }
-            .padding(Theme.Spacing.xxl)
-        }
-    }
-}
-
-// MARK: - Full-Width Meeting Note Detail Workspace
+// MARK: - Meeting Note Detail Workspace
 
 struct NotetakerDetailWorkspaceView: View {
     @Bindable var coordinator: TranscriptStudioCoordinator
@@ -572,9 +16,14 @@ struct NotetakerDetailWorkspaceView: View {
 
     @State private var editableTitle = ""
     @State private var thoughtsDraft = ""
+    @State private var previewThoughts = false
+    @State private var transcriptFilter = ""
     @State private var questionInput = ""
+    @State private var showDeleteConfirm = false
+    @State private var copiedFeedback: String?
+    @FocusState private var titleFocused: Bool
 
-    private static let timestampRegex = try? Regex(#"\[(\d{1,2}:\d{2}(?::\d{2})?)\]"#)
+    private static let playbackRates: [Float] = [0.75, 1.0, 1.25, 1.5, 2.0]
 
     var body: some View {
         VStack(spacing: 0) {
@@ -609,18 +58,65 @@ struct NotetakerDetailWorkspaceView: View {
         .onChange(of: record.id) { _, _ in
             editableTitle = record.title
             thoughtsDraft = record.userNotes
+            transcriptFilter = ""
+        }
+        .onChange(of: record.title) { _, updated in
+            if !titleFocused { editableTitle = updated }
+        }
+        .onChange(of: titleFocused) { _, focused in
+            if !focused { commitTitleIfChanged() }
+        }
+        .confirmationDialog(
+            "Delete this meeting note?",
+            isPresented: $showDeleteConfirm,
+            titleVisibility: .visible
+        ) {
+            Button("Delete", role: .destructive) {
+                coordinator.deleteRecord(record)
+            }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("This removes the transcript, summary, and saved audio for \"\(record.title)\".")
+        }
+    }
+
+    private func commitTitleIfChanged() {
+        let trimmed = editableTitle.trimmingCharacters(in: .whitespacesAndNewlines)
+        if trimmed.isEmpty {
+            editableTitle = record.title
+            return
+        }
+        if trimmed != record.title {
+            coordinator.updateTitle(trimmed, for: record)
+        }
+    }
+
+    private func flashCopied(_ label: String) {
+        copiedFeedback = label
+        Task {
+            try? await Task.sleep(for: .seconds(1.5))
+            if copiedFeedback == label { copiedFeedback = nil }
         }
     }
 
     private var detailHeader: some View {
-        VStack(alignment: .leading, spacing: Theme.Spacing.md) {
+        VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
             HStack(spacing: Theme.Spacing.md) {
-                TextField("Title", text: $editableTitle, onCommit: {
-                    coordinator.updateTitle(editableTitle, for: record)
+                TextField("Untitled Meeting", text: $editableTitle, onCommit: {
+                    commitTitleIfChanged()
                 })
+                .focused($titleFocused)
                 .accessibilityLabel("Title")
-                .font(.title3.weight(.semibold))
+                .font(.system(size: 18, weight: .semibold))
+                .foregroundStyle(DashboardPalette.ink)
                 .textFieldStyle(.plain)
+
+                if let copiedFeedback {
+                    Label(copiedFeedback, systemImage: "checkmark")
+                        .font(.system(size: 11, weight: .medium))
+                        .foregroundStyle(DashboardPalette.liveGreen)
+                        .transition(.opacity)
+                }
 
                 if coordinator.isBusyProcessing {
                     ProgressView().controlSize(.small)
@@ -640,18 +136,22 @@ struct NotetakerDetailWorkspaceView: View {
                 .controlSize(.small)
                 .disabled(coordinator.isBusyProcessing)
 
-                Button {
-                    coordinator.isFindBarVisible.toggle()
-                } label: {
+                Button { coordinator.isFindBarVisible.toggle() } label: {
                     Image(systemName: "magnifyingglass")
                 }
                 .keyboardShortcut("f", modifiers: [.command])
                 .controlSize(.small)
-                .help("Find & Replace  ⌘F")
+                .help("Find & Replace (Cmd+F)")
+                .accessibilityLabel(String(localized: "Find and replace"))
 
                 Menu {
                     Button("Copy Markdown Memo") {
                         Paster.copyPlainText(TranscriptExporter.renderMarkdown(record))
+                        flashCopied(String(localized: "Copied Markdown"))
+                    }
+                    Button("Copy Rich Text") {
+                        NotetakerClipboard.copyRichText(markdown: TranscriptExporter.renderMarkdown(record))
+                        flashCopied(String(localized: "Copied Rich Text"))
                     }
                     Button("Copy Action Items") {
                         let list = record.actionItems.enumerated().map { idx, item in
@@ -659,18 +159,15 @@ struct NotetakerDetailWorkspaceView: View {
                             return "- [\(mark)] \(item)"
                         }.joined(separator: "\n")
                         Paster.copyPlainText(list)
+                        flashCopied(String(localized: "Copied Actions"))
                     }
                     .disabled(record.actionItems.isEmpty)
                     Divider()
                     ForEach(TranscriptExportFormat.allCases) { fmt in
-                        Button(fmt.displayName) {
-                            coordinator.export(record, format: fmt)
-                        }
+                        Button(fmt.displayName) { coordinator.export(record, format: fmt) }
                     }
                     Divider()
-                    Button("Delete Note", role: .destructive) {
-                        coordinator.deleteRecord(record)
-                    }
+                    Button("Delete Note", role: .destructive) { showDeleteConfirm = true }
                 } label: {
                     Label("Export", systemImage: "square.and.arrow.up")
                 }
@@ -683,29 +180,23 @@ struct NotetakerDetailWorkspaceView: View {
                 Text(record.createdAt.formatted(date: .abbreviated, time: .shortened))
                 Text("·")
                 Text("\(record.wordCount) words")
+                    .monospacedDigit()
                 Text("·")
                 Text(TranscriptTimeFormat.formatClock(record.duration))
+                    .monospacedDigit()
+                if !record.speakerNames.isEmpty {
+                    Text("·")
+                    Text(record.speakerNames.count == 1
+                        ? "1 speaker"
+                        : "\(record.speakerNames.count) speakers")
+                }
             }
-            .font(.caption)
-            .foregroundStyle(.secondary)
+            .font(.system(size: 11.5))
+            .foregroundStyle(DashboardPalette.muted)
 
             HStack(spacing: Theme.Spacing.xl) {
                 ForEach(TranscriptStudioCoordinator.StudioTab.allCases) { tab in
-                    let active = coordinator.activeTab == tab
-                    Button {
-                        coordinator.activeTab = tab
-                    } label: {
-                        VStack(spacing: 6) {
-                            Text(tab.title)
-                                .font(.system(size: 13, weight: active ? .semibold : .medium))
-                                .foregroundStyle(active ? DashboardPalette.ink : DashboardPalette.muted)
-                            Rectangle()
-                                .fill(active ? DashboardPalette.ink : Color.clear)
-                                .frame(height: 2)
-                        }
-                        .fixedSize(horizontal: true, vertical: false)
-                    }
-                    .buttonStyle(.plain)
+                    detailTabButton(tab)
                 }
                 Spacer()
             }
@@ -715,50 +206,122 @@ struct NotetakerDetailWorkspaceView: View {
         .padding(.top, Theme.Spacing.lg)
     }
 
-    private var audioScrubberBar: some View {
-        HStack(spacing: Theme.Spacing.lg) {
-            Button {
-                coordinator.playback.togglePlayPause()
-            } label: {
-                Image(systemName: coordinator.playback.isPlaying ? "pause.fill" : "play.fill")
-                    .frame(width: 20, height: 20)
+    private func detailTabButton(_ tab: TranscriptStudioCoordinator.StudioTab) -> some View {
+        let active = coordinator.activeTab == tab
+        let badge: Int? = {
+            switch tab {
+            case .thoughts: return nil
+            case .summary:
+                let open = max(0, record.actionItems.count - record.completedActionIndices.count)
+                return open > 0 ? open : nil
+            case .transcript:
+                return record.segments.isEmpty ? nil : record.segments.count
+            case .askAI:
+                let count = coordinator.qaHistories[record.id]?.count ?? 0
+                return count > 0 ? count : nil
             }
-            .buttonStyle(.bordered)
-            .controlSize(.small)
-            .accessibilityLabel(coordinator.playback.isPlaying ? String(localized: "Pause") : String(localized: "Play"))
+        }()
+        return Button { coordinator.activeTab = tab } label: {
+            VStack(spacing: 6) {
+                HStack(spacing: 5) {
+                    Text(tab.title)
+                        .font(.system(size: 13, weight: active ? .semibold : .medium))
+                        .foregroundStyle(active ? DashboardPalette.ink : DashboardPalette.muted)
+                    if let badge {
+                        Text("\(badge)")
+                            .font(.system(size: 10, weight: .medium).monospacedDigit())
+                            .padding(.horizontal, 5)
+                            .padding(.vertical, 1)
+                            .background(
+                                active ? DashboardPalette.rauschSoft : DashboardPalette.surfaceSoft,
+                                in: Capsule()
+                            )
+                            .foregroundStyle(active ? DashboardPalette.rausch : DashboardPalette.muted)
+                    }
+                }
+                Rectangle()
+                    .fill(active ? DashboardPalette.rausch : Color.clear)
+                    .frame(height: 2)
+            }
+            .fixedSize(horizontal: true, vertical: false)
+        }
+        .buttonStyle(.plain)
+    }
+
+    private var audioScrubberBar: some View {
+        HStack(spacing: Theme.Spacing.md) {
+            Button { coordinator.playback.togglePlayPause() } label: {
+                Image(systemName: coordinator.playback.isPlaying ? "pause.fill" : "play.fill")
+                    .font(.system(size: 11, weight: .semibold))
+                    .foregroundStyle(DashboardPalette.onAccent)
+                    .frame(width: 26, height: 26)
+                    .background(DashboardPalette.rausch, in: Circle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(
+                coordinator.playback.isPlaying ? String(localized: "Pause") : String(localized: "Play")
+            )
 
             Button { coordinator.playback.skip(by: -10) } label: {
                 Image(systemName: "gobackward.10")
+                    .font(.system(size: 13))
+                    .foregroundStyle(DashboardPalette.body)
             }
-            .buttonStyle(.borderless)
+            .buttonStyle(.plain)
             .accessibilityLabel(String(localized: "Skip back 10 seconds"))
 
             Text(TranscriptTimeFormat.formatClock(coordinator.playback.currentTime))
-                .font(.caption.monospacedDigit())
+                .font(.system(size: 11).monospacedDigit())
+                .foregroundStyle(DashboardPalette.body)
+                .frame(minWidth: 38, alignment: .trailing)
 
             Slider(
                 value: Binding(
                     get: { coordinator.playback.currentTime },
-                    set: { coordinator.playback.seek(to: $0) }
+                    set: { position in coordinator.playback.seek(to: position) }
                 ),
                 in: 0...max(0.1, coordinator.playback.duration)
             )
+            .tint(DashboardPalette.rausch)
+            .controlSize(.small)
             .accessibilityLabel(String(localized: "Playback position"))
 
             Text(TranscriptTimeFormat.formatClock(coordinator.playback.duration))
-                .font(.caption.monospacedDigit())
+                .font(.system(size: 11).monospacedDigit())
+                .foregroundStyle(DashboardPalette.muted)
+                .frame(minWidth: 38, alignment: .leading)
 
             Button { coordinator.playback.skip(by: 10) } label: {
                 Image(systemName: "goforward.10")
+                    .font(.system(size: 13))
+                    .foregroundStyle(DashboardPalette.body)
             }
-            .buttonStyle(.borderless)
+            .buttonStyle(.plain)
             .accessibilityLabel(String(localized: "Skip forward 10 seconds"))
 
-            Button(String(format: "%.2gx", coordinator.playback.rate)) {
-                coordinator.playback.cycleRate()
+            Menu {
+                ForEach(Self.playbackRates, id: \.self) { rate in
+                    Button {
+                        coordinator.playback.rate = rate
+                    } label: {
+                        HStack {
+                            Text(String(format: "%.2gx", rate))
+                            if abs(coordinator.playback.rate - rate) < 0.01 {
+                                Image(systemName: "checkmark")
+                            }
+                        }
+                    }
+                }
+            } label: {
+                Text(String(format: "%.2gx", coordinator.playback.rate))
+                    .font(.system(size: 11, weight: .medium).monospacedDigit())
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 3)
+                    .background(DashboardPalette.surfaceStrong, in: Capsule())
             }
-            .buttonStyle(.bordered)
-            .controlSize(.mini)
+            .menuStyle(.borderlessButton)
+            .fixedSize()
+            .accessibilityLabel(String(localized: "Playback speed"))
         }
         .padding(.horizontal, Theme.Spacing.xxl)
         .padding(.vertical, Theme.Spacing.sm)
@@ -778,10 +341,8 @@ struct NotetakerDetailWorkspaceView: View {
             Toggle("Aa", isOn: $coordinator.findCaseSensitive)
                 .toggleStyle(.button)
                 .controlSize(.small)
-            Button("Replace All") {
-                coordinator.replaceAllOccurrences(in: record)
-            }
-            .controlSize(.small)
+            Button("Replace All") { coordinator.replaceAllOccurrences(in: record) }
+                .controlSize(.small)
             if coordinator.undoManager.canUndo {
                 Button("Undo") { coordinator.undoManager.undo() }
                     .controlSize(.small)
@@ -801,42 +362,96 @@ struct NotetakerDetailWorkspaceView: View {
     // MARK: - My Thoughts Tab
 
     private var thoughtsTab: some View {
-        VStack(alignment: .leading, spacing: Theme.Spacing.lg) {
-            HStack {
-                VStack(alignment: .leading, spacing: Theme.Spacing.xxs) {
+        VStack(alignment: .leading, spacing: Theme.Spacing.md) {
+            HStack(spacing: Theme.Spacing.md) {
+                VStack(alignment: .leading, spacing: 2) {
                     Text("My Thoughts")
-                        .font(.headline)
-                    Text("Jot rough bullets or key takeaways. AI preserves your notes and blends them with the transcript.")
+                        .font(.system(size: 14, weight: .semibold))
+                        .foregroundStyle(DashboardPalette.ink)
+                    Text("Jot cues and priorities. AI blends them with the transcript.")
                         .font(.caption)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(DashboardPalette.muted)
                 }
                 Spacer()
-                Button("Enhance Notes with AI") {
+                Picker("", selection: $previewThoughts) {
+                    Text("Edit").tag(false)
+                    Text("Preview").tag(true)
+                }
+                .pickerStyle(.segmented)
+                .labelsHidden()
+                .controlSize(.small)
+                .frame(width: 128)
+
+                Button {
                     coordinator.updateUserNotes(thoughtsDraft, for: record)
                     coordinator.generateNotes(for: record)
+                } label: {
+                    Label("Enhance with AI", systemImage: "sparkles")
                 }
-                .buttonStyle(.borderedProminent)
-                .tint(DashboardPalette.rausch)
-                .controlSize(.small)
+                .buttonStyle(.brandPrimary(compact: true))
                 .disabled(coordinator.isBusyProcessing)
             }
 
-            TextEditor(text: $thoughtsDraft)
-                .font(.body)
-                .scrollContentBackground(.hidden)
-                .padding(Theme.Spacing.lg)
-                .background(
-                    DashboardPalette.surfaceCard,
-                    in: RoundedRectangle(cornerRadius: Theme.Radius.card)
-                )
-                .overlay(
-                    RoundedRectangle(cornerRadius: Theme.Radius.card)
-                        .strokeBorder(DashboardPalette.hairline, lineWidth: Theme.Size.hairline)
-                )
-                .onChange(of: thoughtsDraft) { _, updated in
-                    coordinator.updateUserNotes(updated, for: record)
+            ZStack(alignment: .topLeading) {
+                if previewThoughts {
+                    ScrollView {
+                        if thoughtsDraft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                            Text("Nothing to preview yet. Switch to Edit to add notes.")
+                                .font(.system(size: 12.5))
+                                .foregroundStyle(DashboardPalette.muted)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                        } else {
+                            NotetakerMarkdownView(
+                                markdown: thoughtsDraft,
+                                style: .summary,
+                                onTimestampTap: { stamp in
+                                    coordinator.jumpToTimestamp(stamp, in: record)
+                                }
+                            )
+                        }
+                    }
+                    .padding(Theme.Spacing.lg)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                } else {
+                    TextEditor(text: $thoughtsDraft)
+                        .font(.system(size: 13.5))
+                        .lineSpacing(3.5)
+                        .scrollContentBackground(.hidden)
+                        .padding(Theme.Spacing.lg)
+                        .onChange(of: thoughtsDraft) { _, updated in
+                            coordinator.updateUserNotes(updated, for: record)
+                        }
+                    if thoughtsDraft.isEmpty {
+                        Text("Write bullets, questions, or decisions to anchor the summary…")
+                            .font(.system(size: 13.5))
+                            .foregroundStyle(DashboardPalette.muted.opacity(0.65))
+                            .padding(.horizontal, Theme.Spacing.lg + 5)
+                            .padding(.vertical, Theme.Spacing.lg + 1)
+                            .allowsHitTesting(false)
+                    }
                 }
+            }
+            .background(
+                DashboardPalette.surfaceCard,
+                in: RoundedRectangle(cornerRadius: Theme.Radius.card, style: .continuous)
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: Theme.Radius.card, style: .continuous)
+                    .strokeBorder(DashboardPalette.hairline, lineWidth: Theme.Size.hairline)
+            )
+
+            HStack {
+                Text("Supports Markdown headings, bold, lists, and [MM:SS] timestamps")
+                    .font(.system(size: 11))
+                    .foregroundStyle(DashboardPalette.muted)
+                Spacer()
+                Text("\(NotetakerMarkdownParser.wordCount(thoughtsDraft)) words")
+                    .font(.system(size: 11).monospacedDigit())
+                    .foregroundStyle(DashboardPalette.muted)
+            }
         }
+        .frame(maxWidth: 860, maxHeight: .infinity)
+        .frame(maxWidth: .infinity)
         .padding(Theme.Spacing.xxl)
     }
 
@@ -844,7 +459,7 @@ struct NotetakerDetailWorkspaceView: View {
 
     private var summaryTab: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: Theme.Spacing.xl) {
+            VStack(alignment: .leading, spacing: Theme.Spacing.lg) {
                 if !coordinator.hasAnyAIProvider {
                     NoAIProvidersBanner(
                         onManageProviders: onManageProviders,
@@ -856,134 +471,287 @@ struct NotetakerDetailWorkspaceView: View {
                             .foregroundStyle(DashboardPalette.rawAmber)
                         Text(errorMsg)
                             .font(.caption)
+                            .foregroundStyle(DashboardPalette.body)
                         Spacer()
-                        Button("Configure Providers…", action: onManageProviders)
-                            .controlSize(.small)
+                        Button("Retry") { coordinator.generateNotes(for: record) }
+                            .buttonStyle(.brandSecondary(compact: true))
+                        Button("Providers…", action: onManageProviders)
+                            .buttonStyle(.brandSecondary(compact: true))
                     }
-                    .dashboardSurfaceCard(padding: Theme.Spacing.lg)
+                    .dashboardSurfaceCard(
+                        padding: Theme.Spacing.lg,
+                        stroke: DashboardPalette.rawAmber.opacity(0.35)
+                    )
                 }
 
                 summaryControlsBar
 
+                if coordinator.isBusyProcessing {
+                    HStack(spacing: Theme.Spacing.md) {
+                        ProgressView().controlSize(.small)
+                        Text("Generating structured notes…")
+                            .font(.system(size: 12.5, weight: .medium))
+                            .foregroundStyle(DashboardPalette.body)
+                        Spacer()
+                    }
+                    .dashboardSurfaceCard(
+                        padding: Theme.Spacing.lg,
+                        background: DashboardPalette.rauschSoft,
+                        stroke: DashboardPalette.rauschGlowStroke
+                    )
+                }
+
                 if !record.summary.isEmpty {
                     VStack(alignment: .leading, spacing: Theme.Spacing.md) {
-                        Text("Summary")
-                            .font(.headline)
-                        Text(record.summary)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .textSelection(.enabled)
+                        HStack {
+                            Label("Summary", systemImage: "doc.text")
+                                .font(.system(size: 13.5, weight: .semibold))
+                                .foregroundStyle(DashboardPalette.ink)
+                            Spacer()
+                            Menu {
+                                Button("Copy Markdown") {
+                                    Paster.copyPlainText(
+                                        NotetakerMarkdownParser.normalizeForDisplay(record.summary)
+                                    )
+                                    flashCopied(String(localized: "Copied Summary"))
+                                }
+                                Button("Copy Rich Text") {
+                                    NotetakerClipboard.copyRichText(markdown: record.summary)
+                                    flashCopied(String(localized: "Copied Rich Text"))
+                                }
+                            } label: {
+                                Image(systemName: "doc.on.doc")
+                                    .font(.caption)
+                                    .foregroundStyle(DashboardPalette.muted)
+                            }
+                            .menuStyle(.borderlessButton)
+                            .fixedSize()
+                            .help("Copy summary")
+                            .accessibilityLabel(String(localized: "Copy summary"))
+                        }
+
+                        NotetakerMarkdownView(
+                            markdown: record.summary,
+                            style: .summary,
+                            onTimestampTap: { stamp in
+                                coordinator.jumpToTimestamp(stamp, in: record)
+                            }
+                        )
                     }
                     .dashboardSurfaceCard(padding: Theme.Spacing.xl)
                 }
 
                 if !record.actionItems.isEmpty {
-                    VStack(alignment: .leading, spacing: Theme.Spacing.md) {
-                        HStack {
-                            Text("Action Items")
-                                .font(.headline)
-                            Spacer()
-                            Button("Copy Open") {
-                                let open = record.actionItems.enumerated()
-                                    .filter { !record.completedActionIndices.contains($0.offset) }
-                                    .map { "- [ ] \($0.element)" }
-                                    .joined(separator: "\n")
-                                Paster.copyPlainText(open)
-                            }
-                            .controlSize(.mini)
-                        }
-
-                        ForEach(Array(record.actionItems.enumerated()), id: \.offset) { idx, item in
-                            let done = record.completedActionIndices.contains(idx)
-                            Button {
-                                coordinator.toggleActionItem(at: idx, in: record)
-                            } label: {
-                                HStack(alignment: .top, spacing: Theme.Spacing.md) {
-                                    Image(systemName: done ? "checkmark.circle.fill" : "circle")
-                                        .foregroundStyle(done ? DashboardPalette.liveGreen : .secondary)
-                                    Text(item)
-                                        .strikethrough(done)
-                                        .foregroundStyle(done ? .secondary : .primary)
-                                        .multilineTextAlignment(.leading)
-                                        .frame(maxWidth: .infinity, alignment: .leading)
-                                }
-                            }
-                            .buttonStyle(.plain)
-                        }
-                    }
-                    .dashboardSurfaceCard(padding: Theme.Spacing.xl)
+                    actionItemsCard
                 }
 
                 if !record.decisions.isEmpty {
-                    VStack(alignment: .leading, spacing: Theme.Spacing.md) {
-                        Text("Key Decisions")
-                            .font(.headline)
-                        ForEach(record.decisions, id: \.self) { decision in
-                            HStack(alignment: .top, spacing: Theme.Spacing.md) {
-                                Image(systemName: "checkmark.seal")
-                                    .foregroundStyle(DashboardPalette.rausch)
-                                Text(decision)
-                                    .textSelection(.enabled)
-                            }
-                        }
-                    }
-                    .dashboardSurfaceCard(padding: Theme.Spacing.xl)
+                    structuredBulletCard(
+                        title: "Key Decisions",
+                        icon: "checkmark.seal.fill",
+                        iconColor: DashboardPalette.rausch,
+                        items: record.decisions
+                    )
                 }
 
                 if !record.openQuestions.isEmpty {
-                    VStack(alignment: .leading, spacing: Theme.Spacing.md) {
-                        Text("Open Questions")
-                            .font(.headline)
-                        ForEach(record.openQuestions, id: \.self) { question in
-                            HStack(alignment: .top, spacing: Theme.Spacing.md) {
-                                Image(systemName: "questionmark.circle")
-                                    .foregroundStyle(DashboardPalette.rawAmber)
-                                Text(question)
-                                    .textSelection(.enabled)
-                            }
-                        }
-                    }
-                    .dashboardSurfaceCard(padding: Theme.Spacing.xl)
+                    structuredBulletCard(
+                        title: "Open Questions",
+                        icon: "questionmark.circle",
+                        iconColor: DashboardPalette.rawAmber,
+                        items: record.openQuestions
+                    )
                 }
 
                 if let draft = coordinator.followUpDraft {
                     VStack(alignment: .leading, spacing: Theme.Spacing.md) {
-                        HStack {
-                            Text("Follow-Up Draft")
-                                .font(.headline)
+                        HStack(spacing: Theme.Spacing.sm) {
+                            Label("Follow-Up Draft", systemImage: "paperplane.fill")
+                                .font(.system(size: 13.5, weight: .semibold))
+                                .foregroundStyle(DashboardPalette.ink)
                             if let provider = coordinator.followUpProviderLabel {
                                 Text("via \(provider)")
                                     .font(.caption2)
-                                    .foregroundStyle(.secondary)
+                                    .foregroundStyle(DashboardPalette.muted)
                             }
                             Spacer()
-                            Button("Copy") {
+                            Button("Copy Markdown") {
                                 Paster.copyPlainText(draft)
+                                flashCopied(String(localized: "Copied Draft"))
                             }
-                            .controlSize(.small)
+                            .buttonStyle(.brandSecondary(compact: true))
+                            Button("Copy Rich Text") {
+                                NotetakerClipboard.copyRichText(markdown: draft)
+                                flashCopied(String(localized: "Copied Rich Text"))
+                            }
+                            .buttonStyle(.brandSecondary(compact: true))
+                            Button {
+                                coordinator.followUpDraft = nil
+                            } label: {
+                                Image(systemName: "xmark")
+                                    .font(.caption2)
+                                    .foregroundStyle(DashboardPalette.muted)
+                            }
+                            .buttonStyle(.plain)
+                            .accessibilityLabel(String(localized: "Dismiss follow-up draft"))
                         }
-                        Text(draft)
-                            .textSelection(.enabled)
-                            .frame(maxWidth: .infinity, alignment: .leading)
+
+                        NotetakerMarkdownView(
+                            markdown: draft,
+                            style: .summary,
+                            onTimestampTap: { stamp in
+                                coordinator.jumpToTimestamp(stamp, in: record)
+                            }
+                        )
                     }
                     .dashboardSurfaceCard(padding: Theme.Spacing.xl)
                 }
 
-                if record.summary.isEmpty && record.actionItems.isEmpty && record.decisions.isEmpty {
-                    Text("Click \"Generate Summary\" to synthesize takeaways, decisions, and action items.")
-                        .foregroundStyle(.secondary)
-                        .font(.subheadline)
+                if record.summary.isEmpty
+                    && record.actionItems.isEmpty
+                    && record.decisions.isEmpty
+                    && !coordinator.isBusyProcessing
+                {
+                    VStack(spacing: Theme.Spacing.md) {
+                        Image(systemName: "sparkles")
+                            .font(.system(size: 22))
+                            .foregroundStyle(DashboardPalette.rausch)
+                        Text("No summary generated yet")
+                            .font(.system(size: 14, weight: .semibold))
+                            .foregroundStyle(DashboardPalette.ink)
+                        Text("Synthesize clean headings, key decisions, action items with owners, and open questions.")
+                            .font(.caption)
+                            .foregroundStyle(DashboardPalette.muted)
+                            .multilineTextAlignment(.center)
+                        Button("Generate Summary") {
+                            coordinator.generateNotes(for: record)
+                        }
+                        .buttonStyle(.brandPrimary(compact: true))
+                        .disabled(!coordinator.hasAnyAIProvider)
+                    }
+                    .frame(maxWidth: .infinity)
+                    .dashboardSurfaceCard(padding: Theme.Spacing.xxl)
                 }
             }
+            .frame(maxWidth: 860, alignment: .leading)
+            .frame(maxWidth: .infinity)
             .padding(Theme.Spacing.xxl)
         }
     }
 
+    private var actionItemsCard: some View {
+        let doneCount = record.completedActionIndices.count
+        let total = record.actionItems.count
+        return VStack(alignment: .leading, spacing: Theme.Spacing.md) {
+            HStack(spacing: Theme.Spacing.sm) {
+                Label("Action Items", systemImage: "checklist")
+                    .font(.system(size: 13.5, weight: .semibold))
+                    .foregroundStyle(DashboardPalette.ink)
+                Text("\(doneCount)/\(total) done")
+                    .font(.system(size: 10.5, weight: .medium).monospacedDigit())
+                    .padding(.horizontal, 6)
+                    .padding(.vertical, 2)
+                    .background(
+                        doneCount == total ? DashboardPalette.liveGreen.opacity(0.14) : DashboardPalette.surfaceStrong,
+                        in: Capsule()
+                    )
+                    .foregroundStyle(doneCount == total ? DashboardPalette.liveGreen : DashboardPalette.muted)
+                Spacer()
+                Button("Copy Open") {
+                    let open = record.actionItems.enumerated()
+                        .filter { !record.completedActionIndices.contains($0.offset) }
+                        .map { "- [ ] \($0.element)" }
+                        .joined(separator: "\n")
+                    Paster.copyPlainText(open)
+                    flashCopied(String(localized: "Copied Open Items"))
+                }
+                .buttonStyle(.brandSecondary(compact: true))
+            }
+
+            VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
+                ForEach(Array(record.actionItems.enumerated()), id: \.offset) { idx, item in
+                    let done = record.completedActionIndices.contains(idx)
+                    let parsed = NotetakerMarkdownParser.splitOwnerAndBody(item)
+                    Button {
+                        coordinator.toggleActionItem(at: idx, in: record)
+                    } label: {
+                        HStack(alignment: .firstTextBaseline, spacing: Theme.Spacing.md) {
+                            Image(systemName: done ? "checkmark.circle.fill" : "circle")
+                                .font(.system(size: 14))
+                                .foregroundStyle(done ? DashboardPalette.liveGreen : DashboardPalette.muted)
+
+                            HStack(alignment: .firstTextBaseline, spacing: 6) {
+                                if let owner = parsed.owner {
+                                    Text(owner)
+                                        .font(.system(size: 11, weight: .semibold))
+                                        .padding(.horizontal, 6)
+                                        .padding(.vertical, 1.5)
+                                        .background(
+                                            done ? DashboardPalette.surfaceSoft : DashboardPalette.rauschSoft,
+                                            in: Capsule()
+                                        )
+                                        .foregroundStyle(done ? DashboardPalette.muted : DashboardPalette.rausch)
+                                }
+                                NotetakerInlineMarkdownText(
+                                    text: parsed.body,
+                                    fontSize: 13,
+                                    color: done ? DashboardPalette.muted : DashboardPalette.body,
+                                    strikethrough: done,
+                                    onTimestampTap: { stamp in
+                                        coordinator.jumpToTimestamp(stamp, in: record)
+                                    }
+                                )
+                            }
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                        }
+                        .padding(.vertical, 3)
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+        }
+        .dashboardSurfaceCard(padding: Theme.Spacing.xl)
+    }
+
+    private func structuredBulletCard(
+        title: String, icon: String, iconColor: Color, items: [String]
+    ) -> some View {
+        VStack(alignment: .leading, spacing: Theme.Spacing.md) {
+            Label(title, systemImage: icon)
+                .font(.system(size: 13.5, weight: .semibold))
+                .foregroundStyle(DashboardPalette.ink)
+
+            VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
+                ForEach(Array(items.enumerated()), id: \.offset) { _, entry in
+                    HStack(alignment: .firstTextBaseline, spacing: Theme.Spacing.md) {
+                        Image(systemName: icon)
+                            .font(.system(size: 12))
+                            .foregroundStyle(iconColor)
+                        NotetakerInlineMarkdownText(
+                            text: entry,
+                            fontSize: 13,
+                            onTimestampTap: { stamp in
+                                coordinator.jumpToTimestamp(stamp, in: record)
+                            }
+                        )
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                }
+            }
+        }
+        .dashboardSurfaceCard(padding: Theme.Spacing.xl)
+    }
+
     private var summaryControlsBar: some View {
         @Bindable var settings = settings
-        return HStack(spacing: Theme.Spacing.md) {
+        return HStack(spacing: Theme.Spacing.sm) {
             Label(MeetingNoteTemplate.defaultTemplate.name, systemImage: MeetingNoteTemplate.defaultTemplate.icon)
-                .font(.caption.weight(.medium))
+                .font(.system(size: 11.5, weight: .medium))
                 .foregroundStyle(DashboardPalette.muted)
+                .padding(.horizontal, 8)
+                .padding(.vertical, 4)
+                .background(DashboardPalette.surfaceSoft, in: Capsule())
 
             Picker("", selection: $settings.notetakerAutonomy) {
                 ForEach(MeetingAIAutonomy.allCases) { mode in
@@ -993,9 +761,9 @@ struct NotetakerDetailWorkspaceView: View {
             .labelsHidden()
             .accessibilityLabel(String(localized: "Summary synthesis style"))
             .controlSize(.small)
-            .frame(maxWidth: 170)
+            .frame(maxWidth: 165)
 
-            Spacer()
+            Spacer(minLength: Theme.Spacing.sm)
 
             Menu {
                 ForEach(NotetakerAIService.FollowUpFormat.allCases) { format in
@@ -1004,93 +772,186 @@ struct NotetakerDetailWorkspaceView: View {
                     }
                 }
             } label: {
-                Label("Draft Follow-Up", systemImage: "paperplane")
+                Label(
+                    coordinator.isDraftingFollowUp ? "Drafting…" : "Follow-Up",
+                    systemImage: "paperplane"
+                )
             }
             .controlSize(.small)
             .disabled(coordinator.isDraftingFollowUp || !coordinator.hasAnyAIProvider)
 
-            Button(record.summary.isEmpty ? "Generate Summary" : "Regenerate") {
+            Button {
                 coordinator.generateNotes(for: record)
+            } label: {
+                Label(
+                    record.summary.isEmpty ? "Generate" : "Regenerate",
+                    systemImage: "arrow.clockwise"
+                )
             }
-            .buttonStyle(.borderedProminent)
-            .tint(DashboardPalette.rausch)
-            .controlSize(.small)
+            .buttonStyle(.brandPrimary(compact: true))
             .disabled(coordinator.isBusyProcessing)
         }
     }
 
     // MARK: - Transcript Tab
 
+    private var filteredSegments: [TranscriptSegment] {
+        let query = transcriptFilter.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !query.isEmpty else { return record.segments }
+        return record.segments.filter {
+            $0.text.localizedCaseInsensitiveContains(query)
+                || $0.speaker.localizedCaseInsensitiveContains(query)
+        }
+    }
+
     private var transcriptTab: some View {
-        ScrollView {
-            LazyVStack(alignment: .leading, spacing: Theme.Spacing.xl) {
-                ForEach(record.segments) { segment in
-                    let isActive = coordinator.playback.isPlaying
-                        && coordinator.playback.currentTime >= segment.start
-                        && coordinator.playback.currentTime <= max(segment.end, segment.start + 0.5)
-
-                    VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
-                        HStack(spacing: Theme.Spacing.md) {
-                            Button(TranscriptTimeFormat.formatClock(segment.start)) {
-                                coordinator.playback.seek(to: segment.start, autoPlay: true)
-                            }
-                            .font(.caption.monospacedDigit())
-                            .buttonStyle(.borderless)
-                            .foregroundStyle(isActive ? DashboardPalette.rausch : .secondary)
-
-                            if !segment.speaker.isEmpty {
-                                Button(segment.speaker) {
-                                    renamingSpeaker = segment.speaker
-                                    speakerNewName = segment.speaker
-                                }
-                                .font(.caption.weight(.semibold))
-                                .padding(.horizontal, Theme.Spacing.md)
-                                .padding(.vertical, Theme.Spacing.xxs)
-                                .background(DashboardPalette.rauschSoft, in: Capsule())
-                                .buttonStyle(.plain)
-                                .help("Click to rename speaker across this transcript")
-                            }
-
-                            Spacer()
-                            Button {
-                                Paster.copyPlainText(segment.text)
-                            } label: {
-                                Image(systemName: "doc.on.doc")
-                                    .font(.caption)
-                            }
-                            .buttonStyle(.borderless)
-                            .accessibilityLabel(String(localized: "Copy segment text"))
+        VStack(spacing: 0) {
+            if !record.segments.isEmpty {
+                HStack(spacing: Theme.Spacing.sm) {
+                    Image(systemName: "magnifyingglass")
+                        .font(.caption)
+                        .foregroundStyle(DashboardPalette.muted)
+                    TextField("Filter transcript…", text: $transcriptFilter)
+                        .textFieldStyle(.plain)
+                        .font(.system(size: 12.5))
+                        .accessibilityLabel(String(localized: "Filter transcript"))
+                    if !transcriptFilter.isEmpty {
+                        Text("\(filteredSegments.count) of \(record.segments.count)")
+                            .font(.system(size: 11).monospacedDigit())
+                            .foregroundStyle(DashboardPalette.muted)
+                        Button { transcriptFilter = "" } label: {
+                            Image(systemName: "xmark.circle.fill")
+                                .font(.caption)
+                                .foregroundStyle(DashboardPalette.muted)
                         }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel(String(localized: "Clear transcript filter"))
+                    }
+                }
+                .padding(.horizontal, Theme.Spacing.md)
+                .padding(.vertical, 6)
+                .background(DashboardPalette.surfaceSoft, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                .overlay(
+                    RoundedRectangle(cornerRadius: 8, style: .continuous)
+                        .strokeBorder(DashboardPalette.hairline, lineWidth: Theme.Size.hairline)
+                )
+                .frame(maxWidth: 860)
+                .padding(.horizontal, Theme.Spacing.xxl)
+                .padding(.top, Theme.Spacing.md)
+                .padding(.bottom, Theme.Spacing.xs)
+            }
 
-                        if !segment.words.isEmpty && coordinator.playback.canPlay {
-                            NotetakerFlowWordView(
-                                words: segment.words,
-                                currentTime: coordinator.playback.currentTime
-                            ) { word in
-                                coordinator.playback.seek(to: word.start, autoPlay: true)
-                            }
-                        } else {
-                            Text(segment.text)
-                                .font(.body)
-                                .textSelection(.enabled)
+            ScrollView {
+                LazyVStack(alignment: .leading, spacing: Theme.Spacing.md) {
+                    let segments = filteredSegments
+                    if segments.isEmpty {
+                        Text(
+                            transcriptFilter.isEmpty
+                                ? "No transcript segments recorded."
+                                : "No segments match \"\(transcriptFilter)\"."
+                        )
+                        .font(.subheadline)
+                        .foregroundStyle(DashboardPalette.muted)
+                        .padding(.top, Theme.Spacing.lg)
+                    } else {
+                        ForEach(segments) { segment in
+                            transcriptSegmentCard(segment)
                         }
                     }
-                    .padding(Theme.Spacing.lg)
-                    .background(
-                        isActive ? DashboardPalette.rauschSoft : DashboardPalette.surfaceCard,
-                        in: RoundedRectangle(cornerRadius: Theme.Radius.card)
-                    )
-                    .overlay(
-                        RoundedRectangle(cornerRadius: Theme.Radius.card)
-                            .strokeBorder(
-                                isActive ? DashboardPalette.rauschGlowStroke : DashboardPalette.hairline,
-                                lineWidth: Theme.Size.hairline
-                            )
-                    )
                 }
+                .frame(maxWidth: 860, alignment: .leading)
+                .frame(maxWidth: .infinity)
+                .padding(Theme.Spacing.xxl)
             }
-            .padding(Theme.Spacing.xxl)
         }
+    }
+
+    private func transcriptSegmentCard(_ segment: TranscriptSegment) -> some View {
+        let isActive = coordinator.playback.isPlaying
+            && coordinator.playback.currentTime >= segment.start
+            && coordinator.playback.currentTime <= max(segment.end, segment.start + 0.5)
+
+        return VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
+            HStack(spacing: Theme.Spacing.sm) {
+                if !segment.speaker.isEmpty {
+                    Button {
+                        renamingSpeaker = segment.speaker
+                        speakerNewName = segment.speaker
+                    } label: {
+                        SpeakerBadgePill(name: segment.speaker)
+                    }
+                    .buttonStyle(.plain)
+                    .help("Click to rename speaker across this transcript")
+                }
+
+                Button {
+                    coordinator.playback.seek(to: segment.start, autoPlay: coordinator.playback.canPlay)
+                } label: {
+                    Text(TranscriptTimeFormat.formatClock(segment.start))
+                        .font(.system(size: 11, weight: .medium).monospacedDigit())
+                        .foregroundStyle(isActive ? DashboardPalette.rausch : DashboardPalette.muted)
+                }
+                .buttonStyle(.plain)
+
+                Spacer()
+
+                Button {
+                    Paster.copyPlainText(segment.text)
+                } label: {
+                    Image(systemName: "doc.on.doc")
+                        .font(.caption)
+                        .foregroundStyle(DashboardPalette.muted)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(String(localized: "Copy segment text"))
+            }
+
+            if !segment.words.isEmpty && coordinator.playback.canPlay && transcriptFilter.isEmpty {
+                NotetakerFlowWordView(
+                    words: segment.words,
+                    currentTime: coordinator.playback.currentTime
+                ) { word in
+                    coordinator.playback.seek(to: word.start, autoPlay: true)
+                }
+            } else {
+                Text(highlightedText(segment.text, query: transcriptFilter))
+                    .font(.system(size: 13))
+                    .lineSpacing(3.5)
+                    .foregroundStyle(DashboardPalette.body)
+                    .textSelection(.enabled)
+            }
+        }
+        .padding(Theme.Spacing.lg)
+        .background(
+            isActive ? DashboardPalette.rauschSoft : DashboardPalette.surfaceCard,
+            in: RoundedRectangle(cornerRadius: Theme.Radius.card, style: .continuous)
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: Theme.Radius.card, style: .continuous)
+                .strokeBorder(
+                    isActive ? DashboardPalette.rauschGlowStroke : DashboardPalette.hairline,
+                    lineWidth: Theme.Size.hairline
+                )
+        )
+    }
+
+    private func highlightedText(_ source: String, query: String) -> AttributedString {
+        let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        var attributed = AttributedString(source)
+        guard !trimmed.isEmpty else { return attributed }
+        var searchStart = source.startIndex
+        while let range = source.range(
+            of: trimmed, options: .caseInsensitive, range: searchStart..<source.endIndex
+        ) {
+            if let lower = AttributedString.Index(range.lowerBound, within: attributed),
+               let upper = AttributedString.Index(range.upperBound, within: attributed)
+            {
+                attributed[lower..<upper].backgroundColor = DashboardPalette.rauschSoft
+                attributed[lower..<upper].foregroundColor = DashboardPalette.ink
+            }
+            searchStart = range.upperBound
+        }
+        return attributed
     }
 
     // MARK: - Ask AI Tab
@@ -1108,55 +969,88 @@ struct NotetakerDetailWorkspaceView: View {
 
                     let history = coordinator.qaHistories[record.id] ?? []
                     if history.isEmpty {
-                        FlowPromptChips(
-                            prompts: [
-                                "Summarize key points",
-                                "List all action items & owners",
-                                "What were the open questions?",
-                                "What decisions were made?"
-                            ]
-                        ) { prompt in
-                            coordinator.askQuestion(prompt, for: record)
+                        VStack(alignment: .leading, spacing: Theme.Spacing.md) {
+                            Text("Ask anything about this meeting")
+                                .font(.system(size: 13.5, weight: .semibold))
+                                .foregroundStyle(DashboardPalette.ink)
+                            Text("Answers cite exact [MM:SS] moments so you can jump straight to playback.")
+                                .font(.caption)
+                                .foregroundStyle(DashboardPalette.muted)
+                            FlowPromptChips(
+                                prompts: [
+                                    "Summarize key points",
+                                    "List all action items & owners",
+                                    "What were the open questions?",
+                                    "What decisions were made?"
+                                ]
+                            ) { prompt in
+                                coordinator.askQuestion(prompt, for: record)
+                            }
                         }
+                        .dashboardSurfaceCard(padding: Theme.Spacing.xl)
                     }
 
                     ForEach(history) { msg in
                         VStack(alignment: msg.isUser ? .trailing : .leading, spacing: Theme.Spacing.xs) {
                             HStack {
                                 if msg.isUser { Spacer(minLength: 48) }
-                                Text(msg.text)
-                                    .textSelection(.enabled)
-                                    .padding(Theme.Spacing.lg)
-                                    .background(
-                                        msg.isUser ? DashboardPalette.rauschSoft : DashboardPalette.surfaceCard,
-                                        in: RoundedRectangle(cornerRadius: Theme.Radius.card)
-                                    )
-                                    .overlay(
-                                        RoundedRectangle(cornerRadius: Theme.Radius.card)
-                                            .strokeBorder(DashboardPalette.hairline, lineWidth: Theme.Size.hairline)
-                                    )
+                                Group {
+                                    if msg.isUser {
+                                        Text(msg.text)
+                                            .font(.system(size: 13))
+                                            .foregroundStyle(DashboardPalette.ink)
+                                            .textSelection(.enabled)
+                                    } else {
+                                        NotetakerMarkdownView(
+                                            markdown: msg.text,
+                                            style: .message,
+                                            onTimestampTap: { stamp in
+                                                coordinator.jumpToTimestamp(stamp, in: record)
+                                            }
+                                        )
+                                    }
+                                }
+                                .padding(Theme.Spacing.lg)
+                                .background(
+                                    msg.isUser ? DashboardPalette.rauschSoft : DashboardPalette.surfaceCard,
+                                    in: RoundedRectangle(cornerRadius: Theme.Radius.card, style: .continuous)
+                                )
+                                .overlay(
+                                    RoundedRectangle(cornerRadius: Theme.Radius.card, style: .continuous)
+                                        .strokeBorder(
+                                            msg.isUser ? DashboardPalette.rauschGlowStroke : DashboardPalette.hairline,
+                                            lineWidth: Theme.Size.hairline
+                                        )
+                                )
                                 if !msg.isUser { Spacer(minLength: 48) }
                             }
 
                             if !msg.isUser {
-                                let stamps = Self.extractTimestamps(from: msg.text)
-                                if !stamps.isEmpty || msg.providerLabel != nil {
-                                    HStack(spacing: Theme.Spacing.sm) {
-                                        ForEach(stamps, id: \.self) { stamp in
-                                            Button {
-                                                coordinator.jumpToTimestamp(stamp, in: record)
-                                            } label: {
-                                                Label(stamp, systemImage: "play.circle")
-                                                    .font(.caption2.monospacedDigit())
-                                            }
-                                            .buttonStyle(.bordered)
-                                            .controlSize(.mini)
+                                let stamps = NotetakerMarkdownParser.extractTimestamps(from: msg.text)
+                                HStack(spacing: Theme.Spacing.sm) {
+                                    Button {
+                                        Paster.copyPlainText(msg.text)
+                                        flashCopied(String(localized: "Copied Answer"))
+                                    } label: {
+                                        Label("Copy", systemImage: "doc.on.doc")
+                                            .font(.caption2)
+                                    }
+                                    .buttonStyle(.plain)
+                                    .foregroundStyle(DashboardPalette.muted)
+
+                                    ForEach(stamps, id: \.self) { stamp in
+                                        Button {
+                                            coordinator.jumpToTimestamp(stamp, in: record)
+                                        } label: {
+                                            Label(stamp, systemImage: "play.circle")
+                                                .font(.caption2.monospacedDigit())
                                         }
-                                        if let provider = msg.providerLabel {
-                                            Text("via \(provider)")
-                                                .font(.caption2)
-                                                .foregroundStyle(.secondary)
-                                        }
+                                        .buttonStyle(.brandSecondary(compact: true))
+                                    }
+                                    if let provider = msg.providerLabel {
+                                        Text("via \(provider)")
+                                            .font(.caption2)
+                                            .foregroundStyle(DashboardPalette.muted)
                                     }
                                 }
                             }
@@ -1164,12 +1058,21 @@ struct NotetakerDetailWorkspaceView: View {
                     }
 
                     if coordinator.isAnsweringQuestion {
-                        ProgressView().controlSize(.small)
+                        HStack(spacing: Theme.Spacing.sm) {
+                            ProgressView().controlSize(.small)
+                            Text("Thinking…")
+                                .font(.caption)
+                                .foregroundStyle(DashboardPalette.muted)
+                        }
                     }
                 }
+                .frame(maxWidth: 860, alignment: .leading)
+                .frame(maxWidth: .infinity)
                 .padding(Theme.Spacing.xxl)
             }
+
             Divider()
+
             HStack(spacing: Theme.Spacing.md) {
                 TextField("Ask anything about this meeting…", text: $questionInput)
                     .textFieldStyle(.roundedBorder)
@@ -1184,31 +1087,65 @@ struct NotetakerDetailWorkspaceView: View {
                     questionInput = ""
                     coordinator.askQuestion(q, for: record)
                 }
-                .buttonStyle(.borderedProminent)
-                .tint(DashboardPalette.rausch)
+                .buttonStyle(.brandPrimary(compact: true))
                 .disabled(
                     questionInput.trimmingCharacters(in: .whitespaces).isEmpty
                         || coordinator.isAnsweringQuestion
                         || !coordinator.hasAnyAIProvider
                 )
             }
+            .frame(maxWidth: 860)
+            .frame(maxWidth: .infinity)
             .padding(Theme.Spacing.xl)
         }
     }
+}
 
-    private static func extractTimestamps(from text: String) -> [String] {
-        guard let regex = timestampRegex else { return [] }
-        var seen = Set<String>()
-        var result = [String]()
-        for match in text.matches(of: regex) {
-            guard match.output.count > 1, let sub = match.output[1].substring else { continue }
-            let value = String(sub)
-            if seen.insert(value).inserted {
-                result.append(value)
-                if result.count >= 6 { break }
-            }
+// MARK: - Speaker Badge & Word-Level Seeking
+
+struct SpeakerBadgePill: View {
+    let name: String
+
+    private static let palette: [Color] = [
+        Color(red: 0.42, green: 0.62, blue: 0.96),
+        Color(red: 0.32, green: 0.78, blue: 0.58),
+        Color(red: 0.92, green: 0.60, blue: 0.28),
+        Color(red: 0.76, green: 0.48, blue: 0.94),
+        Color(red: 0.92, green: 0.44, blue: 0.56),
+        Color(red: 0.34, green: 0.76, blue: 0.84)
+    ]
+
+    private var tint: Color {
+        var hash = 5381
+        for byte in name.utf8 {
+            hash = ((hash &<< 5) &+ hash) &+ Int(byte)
         }
-        return result
+        return Self.palette[abs(hash) % Self.palette.count]
+    }
+
+    private var initials: String {
+        let parts = name.split(whereSeparator: \.isWhitespace)
+        if parts.count >= 2 {
+            return String(parts[0].prefix(1) + parts[1].prefix(1)).uppercased()
+        }
+        return String(name.prefix(2)).uppercased()
+    }
+
+    var body: some View {
+        HStack(spacing: 5) {
+            Text(initials)
+                .font(.system(size: 8.5, weight: .bold))
+                .foregroundStyle(tint)
+                .frame(width: 17, height: 17)
+                .background(tint.opacity(0.18), in: Circle())
+            Text(name)
+                .font(.system(size: 11.5, weight: .semibold))
+                .foregroundStyle(DashboardPalette.ink)
+        }
+        .padding(.trailing, 8)
+        .padding(.leading, 3)
+        .padding(.vertical, 2)
+        .background(tint.opacity(0.10), in: Capsule())
     }
 }
 
@@ -1221,15 +1158,14 @@ private struct NotetakerFlowWordView: View {
         NotetakerWordWrapLayout(spacing: 4) {
             ForEach(Array(words.enumerated()), id: \.offset) { _, word in
                 let highlighted = currentTime >= word.start && currentTime <= max(word.end, word.start + 0.15)
-                Button {
-                    onTap(word)
-                } label: {
+                Button { onTap(word) } label: {
                     Text(word.text)
-                        .font(.body)
+                        .font(.system(size: 13))
+                        .foregroundStyle(highlighted ? DashboardPalette.ink : DashboardPalette.body)
                         .padding(.horizontal, 2)
                         .background(
                             highlighted ? DashboardPalette.rauschSoft : Color.clear,
-                            in: RoundedRectangle(cornerRadius: 3)
+                            in: RoundedRectangle(cornerRadius: 3, style: .continuous)
                         )
                 }
                 .buttonStyle(.plain)

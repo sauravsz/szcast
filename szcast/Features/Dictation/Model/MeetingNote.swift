@@ -36,24 +36,22 @@ public struct MeetingNote: Identifiable, Codable, Equatable, Sendable {
         let formatter = DateFormatter()
         formatter.dateStyle = .medium
         formatter.timeStyle = .short
-        lines.append(
-            """
-            *Recorded on \(formatter.string(from: date)) · Duration: \(Int(duration / 60))m \
-            \(Int(duration.truncatingRemainder(dividingBy: 60)))s*
-            """
-        )
+        let minutes = Int(duration / 60)
+        let seconds = Int(duration.truncatingRemainder(dividingBy: 60))
+        lines.append("*Recorded on \(formatter.string(from: date)) · Duration: \(minutes)m \(seconds)s*")
         lines.append("")
 
-        if !summary.isEmpty {
-            lines.append("## Executive Summary")
-            lines.append(summary)
+        let trimmedSummary = summary.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !trimmedSummary.isEmpty {
+            lines.append("## Summary")
+            lines.append(trimmedSummary)
             lines.append("")
         }
 
         if !decisions.isEmpty {
             lines.append("## Key Decisions")
-            for d in decisions {
-                lines.append("- \(d)")
+            for decision in decisions {
+                lines.append("- \(decision)")
             }
             lines.append("")
         }
@@ -66,9 +64,10 @@ public struct MeetingNote: Identifiable, Codable, Equatable, Sendable {
             lines.append("")
         }
 
-        if !transcript.isEmpty {
+        let trimmedTranscript = transcript.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !trimmedTranscript.isEmpty {
             lines.append("## Full Transcript")
-            lines.append(transcript)
+            lines.append(trimmedTranscript)
         }
 
         return lines.joined(separator: "\n")
