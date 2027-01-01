@@ -396,11 +396,55 @@ struct KeeSZTests {
         expect(service.totpEntries.contains { $0.title == "Bank Portal" }, "TOTP filter tracks entry")
 
         if let savedEntry, let uuid = UUID(uuidString: savedEntry.uuid ?? "") {
+            service.resumedEntry = savedEntry
+            expect(service.hasAutofillSite("https://bank.test", in: savedEntry), "hasAutofillSite matches primary URL")
+            expect(
+                service.editAddingBrowserSite(
+                    "https://bank.test", id: savedEntry.id, modified: savedEntry.lastModificationTime)
+                    == .alreadyPresent,
+                "editAddingBrowserSite is idempotent for existing primary origin")
+            expect(
+                service.editAddingBrowserSite(
+                    "https://sso.bank.test", id: savedEntry.id, modified: savedEntry.lastModificationTime)
+                    == .openedEditor,
+                "editAddingBrowserSite opens editor for new origin")
+            expect(
+                service.editorDraft?.customFields.contains {
+                    AutofillSiteField.isSite($0.key) && $0.value == "https://sso.bank.test"
+                } == true,
+                "editAddingBrowserSite appends AutofillSiteField when primary URL is occupied")
+            if let siteDraft = service.editorDraft {
+                let withSite = await service.saveEntryDraft(siteDraft)
+                expect(withSite != nil, "saveEntryDraft persists added autofill site")
+                if let withSite {
+                    expect(
+                        service.hasAutofillSite("https://sso.bank.test", in: withSite),
+                        "hasAutofillSite matches additional autofill site field")
+                    expect(
+                        service.editAddingBrowserSite(
+                            "https://sso.bank.test", id: withSite.id, modified: withSite.lastModificationTime)
+                            == .alreadyPresent,
+                        "editAddingBrowserSite is idempotent for saved custom site field")
+                    expect(
+                        service.editAddingBrowserSite(
+                            "http://insecure.bank.test", id: withSite.id, modified: withSite.lastModificationTime)
+                            == .rejected,
+                        "editAddingBrowserSite rejects insecure HTTP origin")
+                    expect(
+                        service.editAddingBrowserSite(
+                            "https://other.bank.test", id: withSite.id,
+                            modified: withSite.lastModificationTime?.addingTimeInterval(-10))
+                            == .rejected,
+                        "editAddingBrowserSite rejects stale modification timestamp")
+                }
+            }
+            service.cancelFormFlow()
+
             var editDraft = draft
             editDraft.entryUUID = uuid
             editDraft.password = "BankPassword#2"
             let updated = await service.saveEntryDraft(editDraft)
-            expect(updated?.historyCount == 1, "Updating entry archives history snapshot")
+            expect(updated?.historyCount == 2, "Updating entry archives history snapshot")
 
             let restoredHist = await service.restoreHistoryVersion(entryUUID: uuid, historyIndex: 0)
             expect(restoredHist, "History snapshot restores cleanly")

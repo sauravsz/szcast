@@ -256,20 +256,18 @@ final class HotKeyManager {
             }
         }
         seedSwitchModelHotKeyIfNeeded()
-        seedAutofillHotKeyIfNeeded()
+        retireAutofillDefaultIfNeeded()
         seedDictationAddWordHotKeyIfNeeded()
     }
 
-    private func seedAutofillHotKeyIfNeeded() {
+    private func retireAutofillDefaultIfNeeded() {
         let key = "szcastAutofillHotKeySeeded"
-        guard !defaults.bool(forKey: key) else { return }
+        guard defaults.bool(forKey: key) else { return }
         let action = HotKeyAction.command(.autofillLogin)
-        let binding = HotKeyBinding.combo(KeyShortcut(
+        let legacy = HotKeyBinding.combo(KeyShortcut(
             carbonKeyCode: kVK_ANSI_L, carbonModifiers: KeyShortcut.carbonModifiers(from: [.command, .shift])))
-        if bindings[action] == nil, conflictOwner(of: binding, excluding: action) == nil {
-            setBinding(binding, for: action)
-        }
-        defaults.set(true, forKey: key)
+        if bindings[action] == legacy { setBinding(nil, for: action) }
+        defaults.removeObject(forKey: key)
     }
 
     private func seedSwitchModelHotKeyIfNeeded() {

@@ -221,13 +221,32 @@ struct KeeSZScreen: PaletteScreen {
         guard let entry else { return nil }
 
         var menuItems: [PopoverMenuItem] = []
-        if let id = entry.uuid, !entry.isInRecycleBin, !entry.password.isEmpty,
-           !service.isSaving, !service.isLoading, !service.shouldFill(entry),
-           let action = core.autofillCoordinator.addSiteAction(for: .keesz, edit: {
-               [weak service, modified = entry.lastModificationTime] site in
-               service?.editAddingSite(site, id: id, modified: modified)
-           }) {
-            menuItems.append(action)
+        if let id = entry.uuid, !entry.isInRecycleBin, !service.isSaving, !service.isLoading {
+            let modified = entry.lastModificationTime
+            if !entry.password.isEmpty, !service.shouldFill(entry),
+               let action = core.autofillCoordinator.addSiteAction(for: .keesz, edit: {
+                   [weak service] site in
+                   service?.editAddingSite(site, id: id, modified: modified)
+               }) {
+                menuItems.append(action)
+            } else if service.resumedEntry != nil,
+                      let action = core.autofillCoordinator.addSiteFromBrowserAction(
+                        for: .keesz,
+                        edit: { [weak service, weak core] site in
+                            guard let service, let core else { return }
+                            switch service.editAddingBrowserSite(site, id: id, modified: modified) {
+                            case .openedEditor:
+                                break
+                            case .alreadyPresent:
+                                core.showMessage(String(localized: "This website is already saved on this login."))
+                            case .rejected:
+                                core.showMessage(
+                                    String(localized: "Could not add the current website to this login."),
+                                    tone: .danger)
+                            }
+                        }) {
+                menuItems.append(action)
+            }
         }
         if !entry.isInRecycleBin && !entry.password.isEmpty {
             menuItems.append(

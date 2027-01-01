@@ -24,24 +24,29 @@ struct HotKeyDispatchTest {
 
     static func autofillDefaults() {
         let action = HotKeyAction.command(.autofillLogin)
-        let expected = HotKeyBinding.combo(KeyShortcut(
+        let legacy = HotKeyBinding.combo(KeyShortcut(
             carbonKeyCode: kVK_ANSI_L, carbonModifiers: KeyShortcut.carbonModifiers(from: [.command, .shift])))
-        for occupied in [false, true] {
+        let custom = DefaultHotKeys.combo(kVK_ANSI_L)
+        for prior in [nil, legacy, custom] as [HotKeyBinding?] {
             let domain = "szcast.autofill-defaults.\(UUID())"
             let defaults = UserDefaults(suiteName: domain)!
             defer { defaults.removePersistentDomain(forName: domain) }
             let manager = HotKeyManager(defaults: defaults)
-            if occupied { manager.setBinding(expected, for: .togglePalette) }
-            manager.seedDefaultsIfNeeded()
-            if occupied {
-                check("Autofill respects an existing shortcut", manager.binding(for: action) == nil)
-                check("Existing binding unchanged", manager.binding(for: .togglePalette) == expected)
-            } else {
-                check("Autofill has a default shortcut", manager.binding(for: action) == expected)
-                manager.setBinding(nil, for: action)
-                manager.seedDefaultsIfNeeded()
-                check("Clearing the Autofill shortcut persists", manager.binding(for: action) == nil)
+            if let prior {
+                manager.setBinding(prior, for: action)
+                defaults.set(true, forKey: "szcastAutofillHotKeySeeded")
             }
+            manager.seedDefaultsIfNeeded()
+            check(
+                "Autofill is opt-in and preserves custom chords",
+                manager.binding(for: action) == (prior == custom ? custom : nil)
+            )
+            manager.setBinding(legacy, for: action)
+            manager.seedDefaultsIfNeeded()
+            check("User can reassign the retired shortcut", manager.binding(for: action) == legacy)
+            manager.setBinding(nil, for: action)
+            manager.seedDefaultsIfNeeded()
+            check("Clearing the Autofill shortcut persists", manager.binding(for: action) == nil)
         }
     }
 

@@ -160,6 +160,7 @@ struct PaletteMenuClickTests {
         view.addSubview(field)
         field.isEditable = true
         boundaryArrows(in: panel, field: field)
+        actionsShortcut(in: panel, state: state, field: field)
 
         // Stationary pointer: scroll wheel and keyDown disarm hover; mouseMoved never disarms.
         let disarmsBefore = state.disarmCount
@@ -253,5 +254,55 @@ struct PaletteMenuClickTests {
         send(kVK_RightArrow)
         check(boundaries.count == 3, "marked IME text owns boundary arrows")
         editor.unmarkText()
+    }
+
+    private static func actionsShortcut(
+        in panel: PalettePanel, state: PaletteState, field: NSTextField
+    ) {
+        var calls = 0
+        panel.onActionsShortcut = { event in
+            guard event.charactersIgnoringModifiers?.lowercased() == "k" else { return false }
+            calls += 1
+            return true
+        }
+        defer { panel.onActionsShortcut = nil }
+
+        func keyEvent(_ char: String, modifiers: NSEvent.ModifierFlags, keyCode: Int) -> NSEvent {
+            NSEvent.keyEvent(
+                with: .keyDown, location: .zero, modifierFlags: modifiers,
+                timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: panel.windowNumber,
+                context: nil, characters: char, charactersIgnoringModifiers: char,
+                isARepeat: false, keyCode: UInt16(keyCode))!
+        }
+
+        state.isComposing = false
+        panel.makeFirstResponder(nil)
+        panel.sendEvent(keyEvent("k", modifiers: [.command], keyCode: kVK_ANSI_K))
+        check(calls == 1, "bare Cmd+K invokes onActionsShortcut with no focused control")
+
+        let equivalent = panel.performKeyEquivalent(
+            with: keyEvent("k", modifiers: [.command], keyCode: kVK_ANSI_K))
+        check(equivalent && calls == 2, "performKeyEquivalent dispatches bare Cmd+K")
+
+        panel.sendEvent(keyEvent("k", modifiers: [.command, .shift], keyCode: kVK_ANSI_K))
+        panel.sendEvent(keyEvent("k", modifiers: [.command, .option], keyCode: kVK_ANSI_K))
+        panel.sendEvent(keyEvent("k", modifiers: [.command, .control], keyCode: kVK_ANSI_K))
+        panel.sendEvent(keyEvent("j", modifiers: [.command], keyCode: kVK_ANSI_J))
+        check(calls == 2, "modified Cmd+K chords and non-K keys do not trigger Actions")
+
+        state.isComposing = true
+        panel.sendEvent(keyEvent("k", modifiers: [.command], keyCode: kVK_ANSI_K))
+        check(calls == 2, "Cmd+K is ignored while paletteState.isComposing is true")
+        state.isComposing = false
+
+        panel.makeFirstResponder(field)
+        if let editor = panel.firstResponder as? NSTextView {
+            editor.setMarkedText(
+                "あ", selectedRange: NSRange(location: 1, length: 0),
+                replacementRange: NSRange(location: 0, length: 0))
+            panel.sendEvent(keyEvent("k", modifiers: [.command], keyCode: kVK_ANSI_K))
+            check(calls == 2, "Cmd+K is ignored while the field editor has marked text")
+            editor.unmarkText()
+        }
     }
 }

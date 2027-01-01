@@ -180,6 +180,11 @@ extension RootPaletteView {
     /// Right at an inline field's end and Left at its start continue the same ring as Tab.
     func installHeaderArrowHandler(in window: NSWindow?) {
         guard let panel = window as? PalettePanel else { return }
+        panel.onActionsShortcut = { event in
+            let key = ASCIIKeyboardLayout.character(for: event) ?? event.charactersIgnoringModifiers
+            guard key?.lowercased() == "k", !core.isDimmingPaletteForDialog else { return false }
+            return event.isARepeat || toggleActionsFromKeyboard()
+        }
         panel.onHeaderFieldBoundaryArrow = { boundary in
             if bareWindow {
                 return moveCompactSelection(boundary == .leading ? -1 : 1)

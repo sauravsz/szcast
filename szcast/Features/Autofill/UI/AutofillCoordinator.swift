@@ -100,13 +100,16 @@ final class AutofillCoordinator {
         }
     }
 
+    static let addSiteShortcut = "⇧⌘U"
+
     func addSiteAction(
         for provider: AutofillProvider, edit: @escaping @MainActor (String) -> Void
     ) -> PopoverMenuItem? {
         guard activeProvider == provider, let origin = currentPicker(on: provider)?.webOrigin,
               let app = core.paletteCoordinator.targetApp else { return nil }
         return PopoverMenuItem(
-            title: String(localized: "Add Current Site to Login"), icon: .symbol("globe"), detail: origin
+            title: String(localized: "Add Current Site to Login"), icon: .symbol("globe"),
+            shortcut: Self.addSiteShortcut, detail: origin
         ) { [weak self] in
             guard let self, activeProvider == provider, currentPicker(on: provider)?.webOrigin == origin else { return }
             siteCheck?.cancel()
@@ -126,6 +129,46 @@ final class AutofillCoordinator {
                       core.paletteCoordinator.targetApp == app, currentPicker(on: provider)?.webOrigin == origin else { return }
                 guard case .web(let url)? = page, AutofillDestination.origin(url) == origin else {
                     core.showMessage(String(localized: "The active page changed. Reopen Autofill Login."), tone: .danger)
+                    return
+                }
+                edit(origin)
+            }
+        }
+    }
+
+    func addSiteFromBrowserAction(
+        for provider: AutofillProvider, edit: @escaping @MainActor (String) -> Void
+    ) -> PopoverMenuItem? {
+        guard activeProvider == nil,
+              let app = core.paletteCoordinator.targetApp,
+              let bundle = app.bundleIdentifier,
+              AutofillBrowser(rawValue: bundle) != nil
+        else { return nil }
+        return PopoverMenuItem(
+            title: String(localized: "Add Current Site to Login"), icon: .symbol("globe"),
+            shortcut: Self.addSiteShortcut
+        ) { [weak self] in
+            guard let self else { return }
+            siteCheck?.cancel()
+            let id = UUID()
+            siteCheckID = id
+            siteCheck = Task { [weak self] in
+                defer {
+                    if let self, self.siteCheckID == id {
+                        self.siteCheckID = nil
+                        self.siteCheck = nil
+                    }
+                }
+                guard !Task.isCancelled else { return }
+                let page = await AutofillTarget.suggestion(for: app)
+                guard let self, self.siteCheckID == id, !Task.isCancelled,
+                      core.isAutofillProviderEnabled(provider),
+                      core.paletteCoordinator.isShowing(mode(for: provider)),
+                      core.paletteCoordinator.targetApp == app else { return }
+                guard case .web(let url)? = page, let origin = AutofillDestination.origin(url) else {
+                    core.showMessage(
+                        String(localized: "Couldn’t verify an HTTPS website in the active browser."),
+                        tone: .danger)
                     return
                 }
                 edit(origin)

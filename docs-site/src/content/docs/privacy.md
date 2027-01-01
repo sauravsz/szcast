@@ -42,7 +42,7 @@ szcast makes other network requests only when you use a feature that needs them:
 
 ## Autofill & Sensitive Fields
 
-Autofill (`⌘⇧L`) needs Accessibility access and never submits forms automatically. If a login includes a one-time code, szcast copies it locally, skips clipboard history, and clears it after 30 seconds or when szcast quits. Password fields and sensitive apps are excluded from dictation context scanners and screen OCR.
+Autofill needs Accessibility access and never submits forms automatically. If a login includes a one-time code, szcast copies it locally, skips clipboard history, and clears it after 30 seconds or when szcast quits. Password fields and sensitive apps are excluded from dictation context scanners and screen OCR.
 
 ## Source & License
 

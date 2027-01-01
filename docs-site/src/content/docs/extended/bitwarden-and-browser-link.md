@@ -37,7 +37,7 @@ Filter items in the palette with plain text or field prefixes: `name:`, `user:`,
 
 ## Autofill Login
 
-Choose your default autofill provider in **Settings > Autofill** (`szcast://settings/autofill`). The global **Autofill Login** command (`szcast://command/autofill-login`) ships with a seeded shortcut of `⌘⇧L` so you can match and fill a login for the focused app or form.
+Choose your default autofill provider in **Settings > Autofill** (`szcast://settings/autofill`). The global **Autofill Login** command (`szcast://command/autofill-login`) has no default shortcut. Record or clear a shortcut under **Settings > Autofill > Commands**. In the Actions menu, use `⇧⌘U` to add the current website when the selected login supports it.
 
 ## Browser Link (Native Messaging)
 

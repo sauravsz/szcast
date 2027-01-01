@@ -1,6 +1,21 @@
 import SwiftUI
 
 extension RootPaletteView {
+    func toggleActionsFromKeyboard() -> Bool {
+        guard vm.isVisible, !vm.isControlListOpen, canActOnSelection else { return false }
+        if openMenu == .actions {
+            closeMenus()
+            return true
+        }
+        guard !menuOpen else { return false }
+        let (current, resolution) = resolvedScreenWithReconcile()
+        let index = resolution.selectedIndex
+        guard !resolution.snapshot.rowIDs.isEmpty || current.actsWithoutRows,
+            current.hasPrimaryAction(at: index), current.hasActions(at: index)
+        else { return false }
+        openActions()
+        return true
+    }
     /// Split from `body`: one chain of this length is past what the type-checker will infer.
     @ViewBuilder
     func keyHandlers(_ content: some View, selection sel: Int) -> some View {
@@ -133,22 +148,8 @@ extension RootPaletteView {
                     press.modifiers.isDisjoint(with: [.option, .shift, .control]),
                     ASCIIKeyboardLayout.matches(press.key, character: "k")
                 else { return .ignored }
-                // A control's open list owns the screen, so a second panel may never open over it.
-                guard !vm.isControlListOpen else { return .handled }
-                guard canActOnSelection else { return .handled }
-                let (currentScreen, resolution) = resolvedScreenWithReconcile()
-                guard !resolution.snapshot.rowIDs.isEmpty || currentScreen.actsWithoutRows else {
-                    return .handled
-                }
-                // An error calc card has no actions, so don't open an empty panel.
-                guard currentScreen.hasPrimaryAction(at: resolution.selectedIndex) else {
-                    return .handled
-                }
-                // ⌘K opens exactly what the footer advertises, never a menu it doesn't offer.
-                guard currentScreen.hasActions(at: resolution.selectedIndex) else {
-                    return .handled
-                }
-                toggleActions()
+                guard !hasMarkedText else { return .ignored }
+                _ = toggleActionsFromKeyboard()
                 return .handled
             }
             // The screen answers row chords; a bare backspace is intercepted in `sendEvent`.

@@ -285,6 +285,7 @@ extension RootPaletteView {
         if menuOpen { closeMenus() } else { menuPanel.hide() }
         if let panel = hostWindow as? PalettePanel {
             panel.onHeaderFieldBoundaryArrow = nil
+            panel.onActionsShortcut = nil
         }
     }
 

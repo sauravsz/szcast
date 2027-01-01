@@ -253,6 +253,17 @@ extension RootPaletteView {
         let panel = hostWindow as? PalettePanel
         if vm.mode.isNativeEditor, event.modifierFlags.contains(.command), !event.isARepeat,
            panel?.onCommandShortcut?(event) == true { return true }
+        if openMenu == .actions,
+            event.modifierFlags.intersection([.command, .shift, .control, .option]) == [.command, .shift],
+            (ASCIIKeyboardLayout.character(for: event) ?? event.charactersIgnoringModifiers)?.lowercased() == "u",
+            let content = menuContent,
+            let index = (0..<content.rowCount).first(where: {
+                content.shortcutAt($0) == AutofillCoordinator.addSiteShortcut && content.isSelectable($0)
+            })
+        {
+            if !event.isARepeat { activateMenuItem(index) }
+            return true
+        }
         let route = PaletteMenuRouting.resolve(event, actionsOpen: openMenu == .actions)
         switch route {
         case .consume: return true

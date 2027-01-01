@@ -24,7 +24,7 @@ Fresh installs seed these bindings once (clearing one keeps it cleared):
 | Switch Transcription Model | `✦P` | Settings > Dictation |
 | Capture Screen Text (OCR) | `⌥⇧2` | Settings > Commands |
 | Generate DuckDuckGo Email | `✦D` | Settings > DuckDuckGo Email |
-| Autofill Login | `⌘⇧L` | Settings > Commands / Autofill |
+| Autofill Login | Unassigned | Settings > Autofill > Commands |
 
 ## User-Assigned Global Shortcuts
 

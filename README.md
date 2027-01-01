@@ -21,12 +21,12 @@ Unlike Spotlight or cloud-gated launchers, szcast runs locally on your Mac. Pres
 - **Dictation & meetings:** Offline dictation in 65+ languages (**Accurate** or **Instant**) with rules-first cleanup and 10 vocabulary packs, file transcription, and call notes with speaker labels.
 - **Notes, clipboard & snippets:** Live Markdown notes, searchable clipboard history (**⌘⇧V**), reusable snippets, opt-in Contextual Completion (**;;**), and a reading list.
 - **AI assistant:** Chat anytime (**⌥ Space**) or rewrite selected text with Apple Intelligence, OpenAI, Gemini, Groq, Ollama, or local models.
-- **Passwords & autofill:** Bitwarden or self-hosted Vaultwarden (sign in in Settings or the launcher), KeePass vaults via KeeSZ with Touch ID, offline two-factor codes (**Hyper+T**), and **⌘⇧L** login autofill.
+- **Passwords & autofill:** Bitwarden or self-hosted Vaultwarden (sign in in Settings or the launcher), KeePass vaults via KeeSZ with Touch ID, offline two-factor codes (**Hyper+T**), and login autofill with an optional shortcut.
 - **Mac tools & extensions:** Window snapping, per-monitor brightness, screen text and QR capture (**⌥⇧2**), keyboard cleaning lock, system stats, Raycast extensions, and six adaptive themes.
 
 ## Privacy
 
-- **Autofill (⌘⇧L):** Requires Accessibility access and never submits forms. If a login has a one-time code, szcast copies it locally, skips clipboard history, and clears it after 30 seconds or on quit.
+- **Autofill:** Requires Accessibility access and never submits forms. If a login has a one-time code, szcast copies it locally, skips clipboard history, and clears it after 30 seconds or on quit.
 - **Daily usage count:** On by default to count active Macs anonymously (random ID + app version, once per active day, no activity details). Turn it off anytime in **Settings → General → Share daily usage count**. [Read the full privacy details](https://szcast-docs.vercel.app/privacy).
 
 ## Quick Install

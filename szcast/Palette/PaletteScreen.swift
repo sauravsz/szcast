@@ -11,6 +11,7 @@ enum PaletteAxis {
     let isSelectable: (Int) -> Bool
     let keepsMenuOpen: (Int) -> Bool
     let titleAt: (Int) -> String?
+    let shortcutAt: (Int) -> String?
     /// Built on demand: `moveMenu` resolves the open menu on every arrow key.
     let view: (MenuPanelCorner) -> AnyView
     /// Bounds-checked by the caller against `rowCount`, so a row index is always one this menu has.
@@ -22,7 +23,8 @@ enum PaletteAxis {
         activate: @escaping (Int) -> Void,
         isSelectable: @escaping (Int) -> Bool = { _ in true },
         keepsMenuOpen: @escaping (Int) -> Bool = { _ in false },
-        titleAt: @escaping (Int) -> String? = { _ in nil }
+        titleAt: @escaping (Int) -> String? = { _ in nil },
+        shortcutAt: @escaping (Int) -> String? = { _ in nil }
     ) {
         self.rowCount = rowCount
         self.preferredSelection = preferredSelection
@@ -31,6 +33,7 @@ enum PaletteAxis {
         self.isSelectable = isSelectable
         self.keepsMenuOpen = keepsMenuOpen
         self.titleAt = titleAt
+        self.shortcutAt = shortcutAt
     }
 
     init(
@@ -52,7 +55,8 @@ enum PaletteAxis {
             activate: { popover.items[$0].action() },
             isSelectable: { popover.items[$0].isSelectable },
             keepsMenuOpen: { popover.items[$0].keepsMenuOpen },
-            titleAt: { popover.items.indices.contains($0) ? popover.items[$0].title : nil })
+            titleAt: { popover.items.indices.contains($0) ? popover.items[$0].title : nil },
+            shortcutAt: { popover.items.indices.contains($0) ? popover.items[$0].shortcut : nil })
     }
 }
 

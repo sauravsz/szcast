@@ -16,6 +16,7 @@ final class PalettePanel: NSPanel, AnimatedPanel {
     var onToggleShortcut: ((NSEvent) -> Bool)?
     /// Command chords the field editor swallows, plus the ones no main menu handles.
     var onCommandShortcut: ((NSEvent) -> Bool)?
+    var onActionsShortcut: ((NSEvent) -> Bool)?
     /// The palette's typing context, handed over each time a field takes focus.
     var onFieldEditorFocused: ((NSTextInputContext) -> Void)?
     /// Inline argument fields use arrows at their text boundaries to continue their focus ring.
@@ -136,6 +137,18 @@ final class PalettePanel: NSPanel, AnimatedPanel {
         editor.updateInsertionPointStateAndRestartTimer(!hidden)
     }
 
+    // Detail views may have no focused SwiftUI control to receive onKeyPress.
+    private func dispatchActionsShortcut(_ event: NSEvent) -> Bool {
+        guard event.type == .keyDown, !hasMarkedText, paletteState?.isComposing != true,
+            event.modifierFlags.intersection([.command, .shift, .option, .control]) == .command
+        else { return false }
+        return onActionsShortcut?(event) == true
+    }
+
+    override func performKeyEquivalent(with event: NSEvent) -> Bool {
+        dispatchActionsShortcut(event) || super.performKeyEquivalent(with: event)
+    }
+
     override func sendEvent(_ event: NSEvent) {
         if consumeMenuDismissal(event) { return }
         if event.type == .scrollWheel, paletteState?.mode.isNativeEditor == true {
@@ -156,6 +169,7 @@ final class PalettePanel: NSPanel, AnimatedPanel {
         if event.type == .keyDown, onToggleShortcut?(event) == true {
             return
         }
+        if dispatchActionsShortcut(event) { return }
         // Before every other rule, so the arrows' own policies apply to the chords too.
         if event.type == .keyDown, !hasMarkedText, let arrow = Self.emacsArrow(for: event) {
             sendEvent(arrow)

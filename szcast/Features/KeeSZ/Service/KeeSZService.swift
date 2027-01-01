@@ -716,14 +716,24 @@ final class KeeSZService {
         }
     }
 
-    func editAddingSite(_ site: String, id: String, modified: Date?) {
-        enforceAutoLockDeadlineIfNeeded()
-        guard isUnlocked, !isFormActive, !isSaving, !isLoading,
-              autofillPicker?.webOrigin == site, resumedEntry?.id == id,
-              let live = activeEntries.first(where: { $0.id == id }), live.lastModificationTime == modified,
-              !shouldFill(live), !live.password.isEmpty else { return }
+    enum AddSiteOutcome: Equatable, Sendable {
+        case openedEditor
+        case alreadyPresent
+        case rejected
+    }
+
+    func hasAutofillSite(_ site: String, in entry: KeeSZEntry) -> Bool {
+        guard let url = URL(string: site),
+              AutofillDestination.origin(url) == site,
+              let destination = AutofillDestination.verifiedPage(window: nil, page: url, nested: false)
+        else { return false }
+        return destination.accepts(entry.url.trimmingCharacters(in: .whitespacesAndNewlines), match: nil)
+            || additionalAutofillSites(for: entry).contains { destination.accepts($0, match: nil) }
+    }
+
+    private func openEditAddingSite(_ site: String, live: KeeSZEntry) -> Bool {
         beginEditEntry(live)
-        guard var draft = editorDraft, draft.entryUUID?.uuidString == live.uuid else { return }
+        guard var draft = editorDraft, draft.entryUUID?.uuidString == live.uuid else { return false }
         if draft.url.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
             draft.url = site
         } else {
@@ -731,6 +741,27 @@ final class KeeSZService {
             draft.customFields.append(CustomFieldDraft(key: key, value: site, isProtected: false))
         }
         editorDraft = draft
+        return true
+    }
+
+    func editAddingSite(_ site: String, id: String, modified: Date?) {
+        enforceAutoLockDeadlineIfNeeded()
+        guard isUnlocked, !isFormActive, !isSaving, !isLoading,
+              autofillPicker?.webOrigin == site, resumedEntry?.id == id,
+              let live = activeEntries.first(where: { $0.id == id }), live.lastModificationTime == modified,
+              !shouldFill(live), !live.password.isEmpty else { return }
+        _ = openEditAddingSite(site, live: live)
+    }
+
+    func editAddingBrowserSite(_ site: String, id: String, modified: Date?) -> AddSiteOutcome {
+        enforceAutoLockDeadlineIfNeeded()
+        guard isUnlocked, !isFormActive, !isSaving, !isLoading,
+              let url = URL(string: site), AutofillDestination.origin(url) == site,
+              resumedEntry?.id == id,
+              let live = activeEntries.first(where: { $0.id == id }),
+              live.lastModificationTime == modified else { return .rejected }
+        if hasAutofillSite(site, in: live) { return .alreadyPresent }
+        return openEditAddingSite(site, live: live) ? .openedEditor : .rejected
     }
 
     func requestAutofill(for entry: KeeSZEntry) {
