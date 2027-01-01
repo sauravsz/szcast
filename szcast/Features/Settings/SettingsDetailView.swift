@@ -3,6 +3,8 @@ import SwiftUI
 struct SettingsDetailView: View {
     @Environment(SettingsNavigationState.self) private var navigation
     @Environment(AppSettings.self) private var settings
+    // Keep unsaved edits when navigating to another settings pane and back.
+    @State private var snippetDraft: SnippetEditorSession?
 
     // Apply the same limit to scrolling pages, custom panes and fixed tab bars.
     private static let columnWidth: CGFloat = 960
@@ -26,7 +28,7 @@ struct SettingsDetailView: View {
             case .extensions:
                 ExtensionsSettingsView()
             case .snippets:
-                SnippetsSettingsView()
+                SnippetsSettingsView(draft: $snippetDraft)
             case .extendedFeatures:
                 ExtendedFeaturesSettingsView()
             case .completion:
@@ -60,7 +62,11 @@ struct SettingsDetailView: View {
             }
         }
         .dashboardFont(size: settings.settingsRowSubtitleFontSize)
-        .frame(maxWidth: Self.columnWidth, maxHeight: .infinity, alignment: .top)
+        .frame(
+            maxWidth: navigation.tab == .snippets ? .infinity : Self.columnWidth,
+            maxHeight: .infinity,
+            alignment: .top
+        )
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .background(DashboardPalette.canvas)
         // One host for every pane, above their scroll views so a callout is never clipped.
