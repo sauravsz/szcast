@@ -145,7 +145,9 @@ jobs:
           done
       - name: Debug compile check (unsigned)
         run: |
-          trace="$RUNNER_TEMP/szcast-frontend"
+          mkdir -p "$RUNNER_TEMP/trace/bin"
+          ln -s "$(dirname "$(xcrun -f swift-frontend)")/../lib" "$RUNNER_TEMP/trace/lib"
+          trace="$RUNNER_TEMP/trace/bin/szcast-frontend"
           cat > "$trace" <<'TRACE'
           #!/bin/bash
           log=$(mktemp) || exit 1
@@ -158,6 +160,7 @@ jobs:
               prev=''
               for arg in "$@"; do
                 if [[ "$prev" == '-primary-file' ]]; then basename "$arg"; fi
+                if [[ "$prev" == '-primary-filelist' && -f "$arg" ]]; then awk -F/ '{print $NF}' "$arg"; fi
                 prev="$arg"
               done
               grep -E 'While |Assertion failed|Fatal error|Stack dump|LLVM ERROR|[.]swift:[0-9]+:[0-9]+: error:|^([0-9]+ +)?swift-frontend ' "$log" | cut -c1-260 | head -45
@@ -170,7 +173,7 @@ jobs:
           xcodebuild build -project szcast.xcodeproj -scheme Szcast -configuration Debug CODE_SIGNING_ALLOWED=NO \
             "OTHER_SWIFT_FLAGS=\$(inherited) -driver-use-frontend-path $trace" -quiet || {
               status=$?
-              for report in "$RUNNER_TEMP"/szcast-crash-*.txt; do
+              for report in "$RUNNER_TEMP"/trace/bin/szcast-crash-*.txt; do
                 if [[ -f "$report" ]]; then head -80 "$report"; fi
               done
               exit "$status"
