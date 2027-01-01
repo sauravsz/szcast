@@ -7,15 +7,30 @@ final class SettingsNavigationState {
     private var history: SettingsHistory
     private var requests = 0
     private(set) var lastCoreFeatureTab: SettingsTab = .applications
+    /// Durable sub-tab selection inside `Dictation & AI`, so first-open jumps never race view mounting.
+    private(set) var dictationSection: DictationSettingsSection = .insights
 
-    init(tab: SettingsTab) {
-        let target = tab.commandSection.map(SettingsTarget.section)
-        let destination = target?.tab ?? (tab == .coreFeatures ? .applications : tab)
+    init(
+        tab: SettingsTab,
+        revealing requested: SettingsTarget? = nil,
+        dictationSection: DictationSettingsSection? = nil
+    ) {
+        let target = requested ?? tab.commandSection.map(SettingsTarget.section)
+        let rawDestination = target?.tab ?? tab
+        let destination = rawDestination == .coreFeatures ? .applications : rawDestination
         if SettingsTab.coreFeatureTabs.contains(destination) {
             lastCoreFeatureTab = destination
         }
         history = SettingsHistory(current: destination)
-        if let target { select(target.tab, revealing: target) }
+        if let dictationSection {
+            self.dictationSection = dictationSection
+        } else if let target, let section = Self.dictationSection(for: target) {
+            self.dictationSection = section
+        }
+        if let target {
+            requests += 1
+            scrollRequest = SettingsScrollRequest(target: target, token: requests)
+        }
     }
 
     var tab: SettingsTab { history.current }
@@ -30,7 +45,12 @@ final class SettingsNavigationState {
     private(set) var externalNavigationToken = 0
 
     /// A search result navigates and asks the pane to reveal one section; a sidebar row just navigates.
-    func select(_ tab: SettingsTab, revealing requested: SettingsTarget? = nil, fromSearch: Bool = false) {
+    func select(
+        _ tab: SettingsTab,
+        revealing requested: SettingsTarget? = nil,
+        dictationSection: DictationSettingsSection? = nil,
+        fromSearch: Bool = false
+    ) {
         let target = requested ?? tab.commandSection.map(SettingsTarget.section)
         let rawDestination = target?.tab ?? tab
         let destination = rawDestination == .coreFeatures ? lastCoreFeatureTab : rawDestination
@@ -38,6 +58,11 @@ final class SettingsNavigationState {
             lastCoreFeatureTab = destination
         }
         history.select(destination)
+        if let dictationSection {
+            self.dictationSection = dictationSection
+        } else if let target, let section = Self.dictationSection(for: target) {
+            self.dictationSection = section
+        }
         if !fromSearch {
             externalNavigationToken += 1
         }
@@ -49,6 +74,35 @@ final class SettingsNavigationState {
         }
         requests += 1
         scrollRequest = SettingsScrollRequest(target: target, token: requests)
+    }
+
+    func selectDictationSection(_ section: DictationSettingsSection) {
+        guard dictationSection != section else { return }
+        dictationSection = section
+        if scrollRequest?.target.tab == .dictationAndAI {
+            scrollRequest = nil
+            flashing = nil
+        }
+    }
+
+    static func dictationSection(for target: SettingsTarget) -> DictationSettingsSection? {
+        let anchor = target.anchor
+        guard anchor.tab == .dictationAndAI else { return nil }
+        if let section = anchor.dictationSection { return section }
+        if anchor == .dictationOutput {
+            if case .row(_, let title) = target {
+                switch title {
+                case "Input device", "Media during dictation", "Cleanup mode":
+                    return .general
+                case "Audio archive retention":
+                    return .history
+                default:
+                    return .vocabulary
+                }
+            }
+            return .general
+        }
+        return nil
     }
 
     func beginFlash(_ target: SettingsTarget) {

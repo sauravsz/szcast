@@ -25,15 +25,24 @@ final class SettingsCoordinator {
 
     /// A fresh window mounts on `tab`; an open one navigates to it, recording the jump in history.
     /// A nil `tab` only reveals the window, so re-opening a minimised one keeps the pane it was on.
-    func showSettings(tab: SettingsTab? = nil, revealing target: SettingsTarget? = nil) {
+    func showSettings(
+        tab: SettingsTab? = nil,
+        revealing target: SettingsTarget? = nil,
+        dictationSection: DictationSettingsSection? = nil
+    ) {
         core.usageCounter.recordUse()
         Task.detached(priority: .utility) { SettingsSearchCatalog.prewarm() }
         if window.focus() {
-            if let destination = target?.tab ?? tab { navigation?.select(destination, revealing: target) }
+            if let destination = target?.tab ?? tab {
+                navigation?.select(destination, revealing: target, dictationSection: dictationSection)
+            } else if let dictationSection {
+                navigation?.select(.dictationAndAI, dictationSection: dictationSection)
+            }
             return
         }
-        let navigation = SettingsNavigationState(tab: target?.tab ?? tab ?? .general)
-        if let target { navigation.select(target.tab, revealing: target) }
+        let initialTab = target?.tab ?? tab ?? (dictationSection != nil ? .dictationAndAI : .general)
+        let navigation = SettingsNavigationState(
+            tab: initialTab, revealing: target, dictationSection: dictationSection)
         let editorPresenter = SettingsEditorPresenter(core: core, navigation: navigation)
         self.navigation = navigation
         self.editorPresenter = editorPresenter

@@ -324,7 +324,7 @@ final class AppCore {
         dictionaryStore: dictationCoordinator.dictionaryStore,
         meetingNotetaker: meetingNotetaker,
         openNotetakerSettings: { [unowned self] in
-            self.settingsCoordinator.showSettings(tab: .dictationAndAI)
+            self.settingsCoordinator.showSettings(tab: .dictationAndAI, dictationSection: .notetaker)
         },
         showMessage: { [unowned self] in self.showMessage($0, tone: $1) })
     @ObservationIgnored private(set) lazy var quicklinkCoordinator = QuicklinkCoordinator(

@@ -30,6 +30,9 @@ struct SettingsHistoryTests {
         catalogFindsKnownRows()
         catalogRanksTitlesFirst()
         catalogAnchorsMatchTheirPane()
+        dictationSectionRoutingAndUniqueCommandsAnchors()
+        notetakerAndWindowCatalogRouting()
+        slugRoutesPreserveSubTabsAndSections()
         revealingRecordsANewRequestEachTime()
         flashOutlivesThePaneThatLitIt()
         adjacentTabClampsAndSteps()
@@ -314,5 +317,146 @@ struct SettingsHistoryTests {
         expect(
             SettingsNavigationState.adjacentTab(from: .dictationAndAI, delta: 1, in: []) == nil,
             "empty visible tab list returns nil")
+    }
+
+    // MARK: - Sub-tab & anchor routing
+
+    static func dictationSectionRoutingAndUniqueCommandsAnchors() {
+        // Distinct identity for sections sharing the visible title "Commands" inside Dictation & AI.
+        expect(SettingsAnchor.aiCommands != SettingsAnchor.dictationCommands,
+               "Quick AI Commands anchor is distinct from Dictation Commands")
+        expect(SettingsAnchor.dictationCommands != SettingsAnchor.notetakerCommands,
+               "Dictation Commands anchor is distinct from Notetaker Commands")
+        expect(SettingsAnchor.aiCommands != SettingsAnchor.notetakerCommands,
+               "Quick AI Commands anchor is distinct from Notetaker Commands")
+
+        // First-open routing for every Dictation & AI sub-tab (no scrollRequest needed for browser/dashboard views).
+        for section in DictationSettingsSection.allCases {
+            let fresh = SettingsNavigationState(tab: .dictationAndAI, dictationSection: section)
+            expect(fresh.tab == .dictationAndAI, "fresh open targets Dictation & AI for \(section.title)")
+            expect(fresh.dictationSection == section, "fresh open lands directly on \(section.title)")
+            expect(fresh.scrollRequest == nil, "plain sub-tab open does not force a section scroll")
+            expect(!fresh.canGoBack, "fresh open does not stack duplicate history entries")
+        }
+
+        // Repeat navigation switches between Insights <-> Notetaker without stacking history.
+        let nav = SettingsNavigationState(tab: .dictationAndAI, dictationSection: .notetaker)
+        expect(nav.dictationSection == .notetaker, "Open Notetaker fresh open lands on Notetaker")
+        nav.select(.dictationAndAI, dictationSection: .insights)
+        expect(nav.dictationSection == .insights, "repeat navigation switches to Insights")
+        expect(!nav.canGoBack, "sub-tab switch inside Dictation & AI does not push duplicate history")
+        nav.select(.dictationAndAI, dictationSection: .notetaker)
+        expect(nav.dictationSection == .notetaker, "repeat navigation switches back to Notetaker")
+
+        // User clicking a different Dictation sub-tab clears an in-flight Dictation scrollRequest.
+        nav.select(.dictationAndAI, revealing: .section(.notetakerCommands))
+        expect(nav.dictationSection == .notetaker, "notetakerCommands switches to Notetaker")
+        expect(nav.scrollRequest != nil, "notetakerCommands emits scrollRequest")
+        nav.selectDictationSection(.quickAI)
+        expect(nav.dictationSection == .quickAI, "manual sub-tab selection updates dictationSection")
+        expect(nav.scrollRequest == nil, "manual sub-tab selection clears stale dictation scrollRequest")
+
+        // All three "Commands" anchors route to their own sub-tab.
+        let commandAnchors: [(SettingsAnchor, DictationSettingsSection)] = [
+            (.aiCommands, .quickAI),
+            (.dictationCommands, .general),
+            (.notetakerCommands, .notetaker)
+        ]
+        for (anchor, expected) in commandAnchors {
+            let fresh = SettingsNavigationState(tab: .dictationAndAI, revealing: .section(anchor))
+            expect(fresh.dictationSection == expected, "\(anchor.title) opens \(expected.title)")
+            expect(fresh.scrollRequest?.target == .section(anchor), "scrollRequest preserves \(expected.title) anchor")
+            expect(!fresh.canGoBack, "fresh open with target does not double-push history")
+        }
+
+        // Every Dictation & AI catalog entry with an anchor resolves to a valid sub-tab.
+        for entry in SettingsSearchCatalog.entries where entry.tab == .dictationAndAI {
+            guard let target = entry.target else { continue }
+            expect(SettingsNavigationState.dictationSection(for: target) != nil,
+                   "Dictation catalog entry “\(entry.title)” resolves to a sub-tab")
+        }
+
+        // Specific row splits on shared `.dictationOutput`.
+        expect(SettingsNavigationState.dictationSection(for: .row(.dictationOutput, "Input device")) == .general,
+               "Input device routes to General")
+        expect(SettingsNavigationState.dictationSection(for: .row(.dictationOutput, "Media during dictation")) == .general,
+               "Media during dictation routes to General")
+        expect(SettingsNavigationState.dictationSection(for: .row(.dictationOutput, "Cleanup mode")) == .general,
+               "Cleanup mode routes to General")
+        expect(SettingsNavigationState.dictationSection(for: .row(.dictationOutput, "Audio archive retention")) == .history,
+               "Audio archive retention routes to History")
+        expect(SettingsNavigationState.dictationSection(for: .row(.dictationOutput, "Self-Learning Dictionary")) == .vocabulary,
+               "Self-Learning Dictionary routes to Vocabulary")
+
+        // Breadcrumbs disambiguate duplicate "Commands" titles.
+        let notetakerCommands = SettingsSearchCatalog.entries.first { $0.anchor == .notetakerCommands }
+        expect(notetakerCommands?.breadcrumb == "Dictation & AI › Notetaker › Commands",
+               "Notetaker Commands breadcrumb includes sub-tab")
+        let aiCommands = SettingsSearchCatalog.entries.first { $0.anchor == .aiCommands }
+        expect(aiCommands?.breadcrumb == "Dictation & AI › Quick AI › Commands",
+               "Quick AI Commands breadcrumb includes sub-tab")
+    }
+
+    static func notetakerAndWindowCatalogRouting() {
+        let enableNotetaker = SettingsSearchCatalog.results(for: "enable notetaker").first
+        expect(enableNotetaker?.anchor == .notetakerNotetaker,
+               "“enable notetaker” is indexed and lands on Notetaker")
+        let autoDetect = SettingsSearchCatalog.results(for: "automatically detect calls").first
+        expect(autoDetect?.anchor == .notetakerDetection,
+               "“automatically detect calls” lands on Meeting Detection")
+        let captureAudio = SettingsSearchCatalog.results(for: "capture system audio").first
+        expect(captureAudio?.anchor == .notetakerRecording,
+               "“capture system audio” lands on Recording & Audio")
+        let synthesis = SettingsSearchCatalog.results(for: "summary synthesis style").first
+        expect(synthesis?.anchor == .notetakerAI,
+               "“summary synthesis style” lands on Notetaker AI")
+        let importEntry = SettingsSearchCatalog.results(for: "import transcripts").first
+        expect(importEntry?.anchor == .notetakerImport,
+               "“import transcripts” lands on Import & CLI")
+
+        let windowCommands = SettingsSearchCatalog.entries.first { $0.title == "Window commands" }
+        expect(windowCommands?.anchor == .windowManagementCommands,
+               "Window commands points to Shortcuts & Sizes anchor")
+
+        let autofillEntry = SettingsSearchCatalog.entries.first { $0.title == "Autofill Provider" }
+        expect(autofillEntry?.keywords.contains("cmd shift l") == false,
+               "Autofill Provider removes stale cmd shift l keyword")
+
+        // All Core Features and Extended Features tabs open cleanly on fresh and repeat navigation.
+        for tab in SettingsTab.coreFeatureTabs {
+            let fresh = SettingsNavigationState(tab: tab)
+            expect(fresh.tab == tab && fresh.tab.sidebarTab == .coreFeatures,
+                   "Core tab \(tab.title) opens directly under Core Features")
+        }
+        for tab in SettingsTab.extendedFeatureTabs {
+            let fresh = SettingsNavigationState(tab: tab)
+            expect(fresh.tab == tab && fresh.tab.sidebarTab == .extendedFeatures,
+                   "Extended tab \(tab.title) opens directly under Extended Features")
+        }
+    }
+
+    static func slugRoutesPreserveSubTabsAndSections() {
+        for tab in SettingsTab.allCases {
+            let route = SettingsTab.route(forSlug: tab.slug)
+            expect(route?.tab == tab, "canonical slug \(tab.slug) resolves to \(tab.title)")
+        }
+        expect(SettingsTab.route(forSlug: "fallbacks")?.target == .section(.generalFallbacks),
+               "fallbacks slug reveals Fallbacks section")
+        expect(SettingsTab.route(forSlug: "navigation")?.target == .section(.generalNavigation),
+               "navigation slug reveals Navigation section")
+        expect(SettingsTab.route(forSlug: "permissions")?.target == .section(.generalPermissions),
+               "permissions slug reveals Permissions section")
+        expect(SettingsTab.route(forSlug: "ai")?.dictationSection == .quickAI,
+               "ai slug opens Quick AI sub-tab")
+        expect(SettingsTab.route(forSlug: "dictation")?.dictationSection == .general,
+               "dictation slug opens General sub-tab")
+        expect(SettingsTab.route(forSlug: "model-library")?.dictationSection == .modelLibrary,
+               "model-library slug opens Model Library sub-tab")
+        expect(SettingsTab.route(forSlug: "quick-actions")?.dictationSection == .quickActions,
+               "quick-actions slug opens Quick Actions sub-tab")
+        expect(SettingsTab.route(forSlug: "notetaker")?.dictationSection == .notetaker,
+               "notetaker slug opens Notetaker sub-tab")
+        expect(SettingsTab.route(forSlug: "nope") == nil,
+               "unknown slug returns nil")
     }
 }

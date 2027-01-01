@@ -1,3 +1,18 @@
+enum DictationSettingsSection: String, CaseIterable, Identifiable, Hashable, Sendable {
+    case insights = "Insights"
+    case general = "General"
+    case modelLibrary = "Model Library"
+    case quickAI = "Quick AI"
+    case quickActions = "Quick Actions"
+    case notetaker = "Notetaker"
+    case vocabulary = "Vocabulary"
+    case history = "History"
+
+    var id: Self { self }
+
+    var title: String { rawValue }
+}
+
 enum SettingsTab: CaseIterable, Identifiable {
     case general, coreFeatures, appearance, applications, systemSettings, systemActions, commands, quicklinks,
         appleShortcuts, clipboard, snippets, completion, fileSearch, windowManagement, displayTweaks,

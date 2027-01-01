@@ -3,28 +3,15 @@ import AVFoundation
 import SwiftUI
 import UniformTypeIdentifiers
 
-enum DictationSettingsSection: String, CaseIterable, Identifiable {
-    case insights = "Insights"
-    case general = "General"
-    case modelLibrary = "Model Library"
-    case quickAI = "Quick AI"
-    case quickActions = "Quick Actions"
-    case notetaker = "Notetaker"
-    case vocabulary = "Vocabulary"
-    case history = "History"
-
-    var id: Self { self }
-
-    var title: String { rawValue }
-}
-
 struct DictationSettingsView: View {
     @Environment(DictationCoordinator.self) var coordinator
-    @Environment(TranscriptStudioCoordinator.self) private var transcriptStudio
     @Environment(AppSettings.self) var settings
     @Environment(HotKeyManager.self) var hotKeys
     @Environment(SettingsNavigationState.self) var navigation
-    @State var selectedSection: DictationSettingsSection = .insights
+    var selectedSection: DictationSettingsSection {
+        get { navigation.dictationSection }
+        nonmutating set { navigation.selectDictationSection(newValue) }
+    }
     @State var microphones: [AVCaptureDevice] = []
     @State var microphoneAccess = Permissions.microphoneAccess()
 
@@ -129,15 +116,6 @@ struct DictationSettingsView: View {
             hasScreenRecordingAccess = Permissions.hasScreenRecordingAccess()
             microphones = DictationCapture.microphones
         }
-        .onChange(of: navigation.scrollRequest, initial: true) { _, request in
-            syncSectionForScrollRequest(request)
-        }
-        .onChange(of: coordinator.insightsRevealToken) { _, _ in
-            selectedSection = .insights
-        }
-        .onChange(of: transcriptStudio.notetakerRevealToken) { _, _ in
-            selectedSection = .notetaker
-        }
         .onChange(of: settings.dictationWarmPreRoll) { _, _ in
             coordinator.syncCapturePreferences()
         }
@@ -203,38 +181,6 @@ struct DictationSettingsView: View {
                 unblockUndoToken: $unblockUndoToken,
                 confirmClearBlockedWords: $confirmClearBlockedWords
             )
-        }
-    }
-
-    private func syncSectionForScrollRequest(_ request: SettingsScrollRequest?) {
-        guard let anchor = request?.target.anchor, anchor.tab == .dictationAndAI else { return }
-        switch anchor {
-        case .dictationCommands:
-            selectedSection = .general
-        case .modelLibrarySpeech, .modelLibraryTextModels:
-            selectedSection = .modelLibrary
-        case .aiAI, .aiCommands:
-            selectedSection = .quickAI
-        case .quickActionsQuickActions, .quickActionsActions, .quickActionsTranslate:
-            selectedSection = .quickActions
-        case .notetakerNotetaker, .notetakerDetection, .notetakerRecording,
-            .notetakerAI, .notetakerImport, .notetakerCommands:
-            selectedSection = .notetaker
-        case .dictationOutput:
-            if case .row(_, let title) = request?.target {
-                switch title {
-                case "Input device", "Media during dictation", "Cleanup mode":
-                    selectedSection = .general
-                case "Audio archive retention":
-                    selectedSection = .history
-                default:
-                    selectedSection = .vocabulary
-                }
-            } else {
-                selectedSection = .general
-            }
-        default:
-            break
         }
     }
 }

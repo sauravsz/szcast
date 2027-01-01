@@ -35,10 +35,17 @@ struct SettingsSearchEntry: Identifiable, Hashable, Sendable {
 
     var anchor: SettingsAnchor? { target?.anchor }
 
-    var id: String { "\(tab.title)/\(anchor?.title ?? "")/\(title)" }
+    var id: String { "\(tab.title)/\(anchor?.dictationSection?.rawValue ?? "")/\(anchor?.title ?? "")/\(title)" }
 
     var breadcrumb: String {
-        guard let anchor, anchor.title != tab.title else { return tab.title }
+        guard let anchor else { return tab.title }
+        if let section = anchor.dictationSection {
+            if anchor.title == section.title {
+                return "\(tab.title) › \(section.title)"
+            }
+            return "\(tab.title) › \(section.title) › \(anchor.title)"
+        }
+        guard anchor.title != tab.title else { return tab.title }
         return "\(tab.title) › \(anchor.title)"
     }
 }
@@ -131,7 +138,7 @@ enum SettingsSearchCatalog {
     static let entries: [SettingsSearchEntry] =
         general + coreFeatures + appearance + applications + systemSettings + systemActions + commands + quicklinks
         + appleShortcuts + clipboard + snippets + completion + fileSearch + windowManagement
-        + cleanKeyboard + notes + calendar + emoji + dictationAndAI
+        + cleanKeyboard + notes + calendar + emoji + dictationAndAI + notetaker
         + extensions + backup + displayTweaks + totp + duckDuckGoEmail
         + systemsReader + autofill + keesz + bitwarden + stats + extendedFeatures + changelog + about
 
@@ -534,7 +541,7 @@ enum SettingsSearchCatalog {
             .windowManagementOptions, "Shortcut preset",
             keywords: ["rectangle", "magnet", "spectacle", "defaults", "import", "shortcuts"]),
         .init(
-            group: .windowManagementOptions, "Window commands",
+            group: .windowManagementCommands, "Window commands",
             keywords: ["shortcut", "alias", "left half", "maximize", "center"]),
         .init(
             group: .windowManagementLayoutCommands, "Layout and room commands",
@@ -775,7 +782,7 @@ enum SettingsSearchCatalog {
             keywords: ["autofill", "login", "password", "provider", "bitwarden", "keesz", "browser", "shortcut"]),
         .init(
             .autofillProvider, "Autofill Provider",
-            keywords: ["autofill", "provider", "default", "bitwarden", "keesz", "login", "cmd shift l"])
+            keywords: ["autofill", "provider", "default", "bitwarden", "keesz", "login"])
     ]
 
     private static let keesz: [SettingsSearchEntry] = [

@@ -6,10 +6,17 @@ struct SettingsAnchor: Hashable, Sendable {
     let tab: SettingsTab
     /// The `Section`'s own header text, which is also what a result's breadcrumb reads.
     let title: String
+    /// Disambiguates sub-tab sections inside `Dictation & AI` that share a visible title (e.g. "Commands").
+    let dictationSection: DictationSettingsSection?
 
-    init(tab: SettingsTab, title: LocalizedStringResource) {
+    init(
+        tab: SettingsTab,
+        title: LocalizedStringResource,
+        dictationSection: DictationSettingsSection? = nil
+    ) {
         self.tab = tab
         self.title = title.resolved()
+        self.dictationSection = dictationSection
     }
 }
 
@@ -50,25 +57,37 @@ extension SettingsAnchor {
         tab: .commands,
         title: LocalizedStringResource("apple-shortcuts-section", defaultValue: "Shortcuts"))
 
-    static let aiAI = Self(tab: .dictationAndAI, title: "Quick AI")
-    static let aiCommands = Self(tab: .dictationAndAI, title: "Commands")
+    static let aiAI = Self(tab: .dictationAndAI, title: "Quick AI", dictationSection: .quickAI)
+    static let aiCommands = Self(tab: .dictationAndAI, title: "Commands", dictationSection: .quickAI)
 
-    static let quickActionsQuickActions = Self(tab: .dictationAndAI, title: "Quick Actions")
-    static let quickActionsActions = Self(tab: .dictationAndAI, title: "Actions")
-    static let quickActionsTranslate = Self(tab: .dictationAndAI, title: "Translate")
+    static let quickActionsQuickActions = Self(
+        tab: .dictationAndAI, title: "Quick Actions", dictationSection: .quickActions)
+    static let quickActionsActions = Self(
+        tab: .dictationAndAI, title: "Actions", dictationSection: .quickActions)
+    static let quickActionsTranslate = Self(
+        tab: .dictationAndAI, title: "Translate", dictationSection: .quickActions)
 
-    static let dictationCommands = Self(tab: .dictationAndAI, title: "Commands")
+    static let dictationCommands = Self(
+        tab: .dictationAndAI, title: "Commands", dictationSection: .general)
     static let dictationOutput = Self(tab: .dictationAndAI, title: "Output")
 
-    static let modelLibrarySpeech = Self(tab: .dictationAndAI, title: "Voice Models")
-    static let modelLibraryTextModels = Self(tab: .dictationAndAI, title: "Text Models")
+    static let modelLibrarySpeech = Self(
+        tab: .dictationAndAI, title: "Voice Models", dictationSection: .modelLibrary)
+    static let modelLibraryTextModels = Self(
+        tab: .dictationAndAI, title: "Text Models", dictationSection: .modelLibrary)
 
-    static let notetakerNotetaker = Self(tab: .dictationAndAI, title: "Notetaker")
-    static let notetakerDetection = Self(tab: .dictationAndAI, title: "Meeting Detection")
-    static let notetakerRecording = Self(tab: .dictationAndAI, title: "Recording & Audio")
-    static let notetakerAI = Self(tab: .dictationAndAI, title: "AI")
-    static let notetakerImport = Self(tab: .dictationAndAI, title: "Import & CLI")
-    static let notetakerCommands = Self(tab: .dictationAndAI, title: "Commands")
+    static let notetakerNotetaker = Self(
+        tab: .dictationAndAI, title: "Notetaker", dictationSection: .notetaker)
+    static let notetakerDetection = Self(
+        tab: .dictationAndAI, title: "Meeting Detection", dictationSection: .notetaker)
+    static let notetakerRecording = Self(
+        tab: .dictationAndAI, title: "Recording & Audio", dictationSection: .notetaker)
+    static let notetakerAI = Self(
+        tab: .dictationAndAI, title: "AI", dictationSection: .notetaker)
+    static let notetakerImport = Self(
+        tab: .dictationAndAI, title: "Import & CLI", dictationSection: .notetaker)
+    static let notetakerCommands = Self(
+        tab: .dictationAndAI, title: "Commands", dictationSection: .notetaker)
 
     static let fileSearchCommands = Self(tab: .fileSearch, title: "Commands")
     static let fileSearchIgnorePatterns = Self(tab: .fileSearch, title: "Ignore Patterns")
@@ -169,6 +188,12 @@ extension SettingsAnchor {
     static let aboutLinks = Self(tab: .about, title: "Links")
 }
 
+struct SettingsRoute: Equatable, Sendable {
+    let tab: SettingsTab
+    var target: SettingsTarget?
+    var dictationSection: DictationSettingsSection?
+}
+
 extension SettingsTab {
     /// Keep existing settings URLs working without exposing duplicate sidebar destinations.
     var commandSection: SettingsAnchor? {
@@ -177,6 +202,31 @@ extension SettingsTab {
         case .systemActions: .systemActionsSystemActions
         case .systemSettings: .systemSettingsSystemSettings
         default: nil
+        }
+    }
+
+    /// Resolves `szcast://settings/<slug>` including legacy aliases that target sub-tabs or sections.
+    static func route(forSlug slug: String) -> SettingsRoute? {
+        guard let tab = SettingsTab(slug: slug) else { return nil }
+        switch slug {
+        case "fallbacks":
+            return SettingsRoute(tab: tab, target: .section(.generalFallbacks))
+        case "navigation":
+            return SettingsRoute(tab: tab, target: .section(.generalNavigation))
+        case "permissions":
+            return SettingsRoute(tab: tab, target: .section(.generalPermissions))
+        case "ai":
+            return SettingsRoute(tab: tab, dictationSection: .quickAI)
+        case "dictation":
+            return SettingsRoute(tab: tab, dictationSection: .general)
+        case "model-library":
+            return SettingsRoute(tab: tab, dictationSection: .modelLibrary)
+        case "quick-actions":
+            return SettingsRoute(tab: tab, dictationSection: .quickActions)
+        case "notetaker":
+            return SettingsRoute(tab: tab, dictationSection: .notetaker)
+        default:
+            return SettingsRoute(tab: tab, target: tab.commandSection.map(SettingsTarget.section))
         }
     }
 }

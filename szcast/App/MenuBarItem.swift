@@ -57,8 +57,7 @@ struct MenuBarMenu: View {
         }
         if dictationEnabled {
             Button("Open Dictation Insights…") {
-                core.dictationCoordinator.revealInsightsSection()
-                core.settingsCoordinator.showSettings(tab: .dictationAndAI)
+                core.settingsCoordinator.showSettings(tab: .dictationAndAI, dictationSection: .insights)
             }
         }
 

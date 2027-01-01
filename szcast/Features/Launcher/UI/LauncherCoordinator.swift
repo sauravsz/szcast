@@ -454,8 +454,7 @@ final class LauncherCoordinator {
             WrappedWindowController.shared.show(core: core, activationPolicy: core.activationPolicy)
         case .dictationInsights:
             dismissPalette()
-            core.dictationCoordinator.revealInsightsSection()
-            core.settingsCoordinator.showSettings(tab: .dictationAndAI)
+            core.settingsCoordinator.showSettings(tab: .dictationAndAI, dictationSection: .insights)
         case .switchTranscriptionModel:
             paletteCoordinator.togglePalette(mode: .switchTranscriptionModel, seeding: searchQuery)
         case .transcriptStudio:
@@ -605,6 +604,10 @@ final class LauncherCoordinator {
             return
         }
         if let owner = app.settingsOwner {
+            if owner == .dictationAndAI, CommandCatalog.command(for: app) == .dictationInsights {
+                core.settingsCoordinator.showSettings(tab: .dictationAndAI, dictationSection: .insights)
+                return
+            }
             let target = ownerTarget(for: app, owner: owner)
             core.settingsCoordinator.showSettings(tab: owner, revealing: target)
             return
@@ -692,6 +695,8 @@ final class LauncherCoordinator {
                 return rowTarget(.quickActionsActions, for: app)
             case .transcriptStudio, .recordMeeting, .transcribeMediaURL:
                 return rowTarget(.notetakerCommands, for: app)
+            case .switchTranscriptionModel:
+                return .section(.modelLibrarySpeech)
             default:
                 return .section(.dictationCommands)
             }

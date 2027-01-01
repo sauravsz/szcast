@@ -59,8 +59,9 @@ final class DeepLinkCoordinator {
         case .launcher(let text):
             openLauncher(typing: text, source: source)
         case .settings(let slug):
-            guard let tab = SettingsTab(slug: slug) else { return reportUnknownLink() }
-            settingsCoordinator.showSettings(tab: tab)
+            guard let route = SettingsTab.route(forSlug: slug) else { return reportUnknownLink() }
+            settingsCoordinator.showSettings(
+                tab: route.tab, revealing: route.target, dictationSection: route.dictationSection)
         case .note(let name):
             guard isAllowed(.command(.showNotes)) else { return }
             core.notesCoordinator.open(NoteID(rawValue: name))
