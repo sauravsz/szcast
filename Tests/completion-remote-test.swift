@@ -241,7 +241,9 @@ struct CompletionRemoteTest {
             ["server": "ipv6-box", "ssh": "[::1]"],
             ["server": "bad-jump", "ssh": "-J bastion inner"],
             ["server": "bad-mosh", "ssh": "mosh mini.local"],
-            ["server": "bad-inject", "ssh": "host;whoami"]
+            ["server": "bad-inject", "ssh": "host;whoami"],
+            ["server": "bad\nlabel", "ssh": "studio.local"],
+            ["server": "bad-target", "ssh": "ssh\nstudio.local"]
         ])
         expect(mappings.count == 3, "parseRexHosts should keep only valid direct SSH targets")
 
@@ -357,6 +359,16 @@ struct CompletionRemoteTest {
     // MARK: - Rex Delivery Classifier
 
     private static func testRexDeliveryModeClassifier() {
+        func mode(_ text: String) -> CompletionRexDeliveryMode {
+            CompletionRemoteProtocol.classifyRexDeliveryMode(
+                isProviderOutput: false, rawTemplate: "{{nested}}", expandedText: text)
+        }
+        expect(mode("café 雪\nsecond line") == .typedText, "type ordinary Unicode and multiline snippets")
+        expect(mode(String(repeating: "a", count: 1_024)) == .typedText, "typed text limit is inclusive")
+        expect(mode(String(repeating: "a", count: 1_025)) == .paste, "bound events after expansion")
+        expect(mode("") == .paste, "empty expansions use the regular path")
+        expect(mode("prefix\u{1B}[A") == .paste, "never type terminal escape sequences")
+        expect(mode("a\rb") == .paste && mode("a\tb") == .paste, "never type return or tab controls")
         expect(
             CompletionRemoteProtocol.classifyRexDeliveryMode(
                 isProviderOutput: false,

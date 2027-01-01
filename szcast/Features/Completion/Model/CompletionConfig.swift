@@ -155,6 +155,7 @@ struct CompletionResolvedConfig: Equatable, Sendable {
     var snippets: [CompletionSnippetRecord]
     var appSnippets: [String: [CompletionSnippetRecord]]
     var customProviders: [CompletionRawProviderConfig]
+    var rexHosts: [RexHostMapping]
     var effectiveGlobalFormat: CompletionConfigFormat?
     var isGlobalReadOnlyInGUI: Bool
     var warnings: [CompletionConfigWarning]
@@ -173,6 +174,7 @@ struct CompletionResolvedConfig: Equatable, Sendable {
         snippets: [CompletionSnippetRecord] = [],
         appSnippets: [String: [CompletionSnippetRecord]] = [:],
         customProviders: [CompletionRawProviderConfig] = [],
+        rexHosts: [RexHostMapping] = [],
         effectiveGlobalFormat: CompletionConfigFormat? = nil,
         isGlobalReadOnlyInGUI: Bool = false,
         warnings: [CompletionConfigWarning] = []
@@ -190,6 +192,7 @@ struct CompletionResolvedConfig: Equatable, Sendable {
         self.snippets = snippets
         self.appSnippets = appSnippets
         self.customProviders = customProviders
+        self.rexHosts = rexHosts
         self.effectiveGlobalFormat = effectiveGlobalFormat
         self.isGlobalReadOnlyInGUI = isGlobalReadOnlyInGUI
         self.warnings = warnings
@@ -293,7 +296,8 @@ enum CompletionConfig {
         "popup_position_by_app",
         "file_insertion_mode",
         "skill_insertion_mode",
-        "appearance"
+        "appearance",
+        "rex_hosts"
     ]).union(flatAppearanceKeys)
 
     private static let knownTopLevelKeys: Set<String> = Set([
@@ -386,6 +390,7 @@ enum CompletionConfig {
         var snippets: [CompletionSnippetRecord] = []
         var appSnippets: [String: [CompletionSnippetRecord]] = [:]
         var customProviders: [CompletionRawProviderConfig] = []
+        var rexHosts: [RexHostMapping] = []
 
         let normalizedProjectRoot = projectRoot.map { normalizeLexicalPath(resolveSymlinks($0.path)) }
 
@@ -503,6 +508,10 @@ enum CompletionConfig {
                         } else {
                             warnings.append(warning(layer, input, "Expected table for 'appearance'"))
                         }
+                    }
+
+                    if let rawHosts = table["rex_hosts"] {
+                        mergeRexHosts(rawHosts, into: &rexHosts, input: input, warnings: &warnings)
                     }
 
                     if let rawAppSnippets = table["app_snippets"] {
@@ -653,6 +662,7 @@ enum CompletionConfig {
             snippets: snippets,
             appSnippets: appSnippets,
             customProviders: customProviders,
+            rexHosts: rexHosts,
             effectiveGlobalFormat: effectiveGlobalFormat,
             isGlobalReadOnlyInGUI: effectiveGlobalFormat == .toml,
             warnings: warnings)
@@ -1282,6 +1292,41 @@ enum CompletionConfig {
             }
         }
         return result
+    }
+
+    private static func mergeRexHosts(
+        _ raw: CompletionTOMLValue,
+        into hosts: inout [RexHostMapping],
+        input: CompletionConfigInput,
+        warnings: inout [CompletionConfigWarning]
+    ) {
+        guard let entries = raw.arrayValue else {
+            warnings.append(warning(input.layer, input, "Expected array for 'rex_hosts'"))
+            return
+        }
+        if entries.isEmpty {
+            hosts.removeAll()
+            return
+        }
+        var indices = Dictionary(uniqueKeysWithValues: hosts.enumerated().map { ($0.element.server.lowercased(), $0.offset) })
+        for (index, entry) in entries.enumerated() {
+            guard let table = entry.tableValue,
+                let server = table["server"]?.stringValue,
+                let ssh = table["ssh"]?.stringValue,
+                let mapping = CompletionRemoteProtocol.validatedRexHost(server: server, ssh: ssh)
+            else {
+                let message = "Ignored invalid rex_hosts[\(index)]: expected a server and direct SSH target"
+                warnings.append(warning(input.layer, input, message))
+                continue
+            }
+            let key = mapping.server.lowercased()
+            if let previous = indices[key] {
+                hosts[previous] = mapping
+            } else {
+                indices[key] = hosts.count
+                hosts.append(mapping)
+            }
+        }
     }
 
     private static func mergeCustomProviders(

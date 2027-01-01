@@ -4,11 +4,11 @@ import Foundation
 
 /// Optional callback delivering snippet bodies into Rex / Claude Code prompts as typed text.
 typealias RexTypedInsertHandler = @MainActor (
-    _ text: String,
-    _ target: InjectionTarget?,
+    _ text: InjectedText,
+    _ target: InjectionTarget,
     _ keyword: String,
     _ deletionCount: Int
-) -> Bool
+) -> Void
 
 /// Orchestrates contextual completion triggering, privacy gating, popup UI, and text delivery.
 @MainActor
@@ -42,7 +42,7 @@ final class CompletionCoordinator {
     private(set) var isRexBrowserMode = false
     private(set) var rexSearchFocused = false
     private(set) var activeRemoteHost: String?
-    private(set) var rexHosts: [RexHostMapping] = []
+    var rexHosts: [RexHostMapping] { effectiveConfig.rexHosts }
     private(set) var discoveredConfigFiles: [CompletionConfigDiscoveredFile] = []
     private(set) var customProviderSpecs: [CompletionProviderSpec] = []
     private(set) var activeProjectRootPath: String?
@@ -121,7 +121,7 @@ final class CompletionCoordinator {
     @ObservationIgnored private let pathService: CompletionPathService
     @ObservationIgnored private let customRunner: CompletionCustomRunner
     @ObservationIgnored private let remoteSession: CompletionRemoteSession
-    @ObservationIgnored private var onRexTypedInsert: RexTypedInsertHandler?
+    @ObservationIgnored private let onRexTypedInsert: RexTypedInsertHandler?
     @ObservationIgnored private let secureInputMonitor = SecureInputMonitor()
     @ObservationIgnored private var popupController: CompletionPopupController?
     @ObservationIgnored private var observers: [NotificationToken] = []
@@ -287,14 +287,6 @@ final class CompletionCoordinator {
         remoteStatusBanner = nil
         emptyListHint = nil
         statusBanner = nil
-    }
-
-    func setRexHosts(_ mappings: [RexHostMapping]) {
-        rexHosts = mappings
-    }
-
-    func setRexTypedInsertHandler(_ handler: RexTypedInsertHandler?) {
-        onRexTypedInsert = handler
     }
 
     /// Opens the completion popup in "Browse Snippets in Rex" mode with optional target host.
@@ -895,7 +887,7 @@ final class CompletionCoordinator {
         let target = activeTarget
         let trigger = activeTrigger
         let querySnapshot = parsedQuery.searchTerm
-        let shouldDeliverViaRex = isRexBrowserMode || Self.isRexApp(target?.externalApp)
+        let injected = InjectedText(text, cursorOffsetFromEnd: cursorOffsetFromEnd)
         let deletionCount = isRexBrowserMode
             ? 0
             : CompletionQuery.totalDeletionLength(
@@ -917,7 +909,7 @@ final class CompletionCoordinator {
                 context: context)
         }
 
-        if shouldDeliverViaRex, item.kind == .text {
+        if item.kind == .text, let target, Self.isRexApp(target.externalApp), let onRexTypedInsert {
             let isProviderOutput: Bool
             if case .custom = item.source {
                 isProviderOutput = true
@@ -927,17 +919,16 @@ final class CompletionCoordinator {
             let mode = CompletionRemoteProtocol.classifyRexDeliveryMode(
                 isProviderOutput: isProviderOutput,
                 rawTemplate: rawTemplate,
-                containsClipboardReference: containsClipboardReference)
-            if mode == .typedText,
-                let onRexTypedInsert,
-                onRexTypedInsert(text, target, trigger, deletionCount)
-            {
+                containsClipboardReference: containsClipboardReference,
+                expandedText: text)
+            if mode == .typedText {
+                onRexTypedInsert(injected, target, trigger, deletionCount)
                 return
             }
         }
 
         injector.deliver(
-            InjectedText(text, cursorOffsetFromEnd: cursorOffsetFromEnd),
+            injected,
             target: target,
             expectedKeyword: trigger,
             keywordLength: deletionCount,
@@ -1034,6 +1025,12 @@ final class CompletionCoordinator {
     }
 
     private func applyConfigResult(_ result: CompletionConfigLoadResult) {
+        // Do not let a pending Rex lookup or an open popup use an obsolete host mapping.
+        if effectiveConfig.rexHosts != result.config.rexHosts,
+            isRexBrowserMode || Self.isRexApp(activeTarget?.externalApp)
+        {
+            dismiss()
+        }
         effectiveConfig = result.config
         discoveredConfigFiles = result.discoveredFiles
         activeMainCheckoutPath = result.mainCheckoutRoot?.path
@@ -1054,7 +1051,6 @@ final class CompletionCoordinator {
         customScopeIDs = scopeIDs
 
         configWarnings = result.warnings.map(\.formatted) + validation.warnings
-        rexHosts = Self.extractRexHosts(from: result.discoveredFiles)
         allowedSources = effectiveConfig.allowedSourceIDs(customScopes: customScopes)
         let allowedCustomIDs = Set(validation.providers.filter { isSourceAllowed($0.sourceID) }.map(\.id))
         customScanItems = customScanItems.filter { item in
@@ -1583,48 +1579,6 @@ final class CompletionCoordinator {
         let bundle = app.bundleID?.lowercased() ?? ""
         let name = app.localizedName?.lowercased() ?? ""
         return bundle.contains("superlogical.rex") || name == "rex"
-    }
-
-    private static func extractRexHosts(from files: [CompletionConfigDiscoveredFile]) -> [RexHostMapping] {
-        // Mirror CompletionConfig.resolve precedence: TOML overrides JSON per (layer, prefix).
-        var winningFiles: [CompletionConfigDiscoveredFile] = []
-        for layer in CompletionConfigLayer.allCases {
-            for prefix in [CompletionConfigPrefix.tabtype, .szcast] {
-                let matches = files.filter { $0.layer == layer && $0.prefix == prefix }
-                guard !matches.isEmpty else { continue }
-                let tomlMatches = matches.filter { $0.format == .toml }
-                winningFiles.append(contentsOf: tomlMatches.isEmpty ? matches : tomlMatches)
-            }
-        }
-        var rawEntries: [[String: String]] = []
-        for file in winningFiles {
-            guard let data = try? Data(contentsOf: file.url) else { continue }
-            switch file.format {
-            case .toml:
-                guard let text = String(data: data, encoding: .utf8),
-                    let table = try? CompletionTOMLParser.parse(text),
-                    let array = table["rex_hosts"]?.arrayValue
-                else { continue }
-                for item in array {
-                    guard let entry = item.tableValue,
-                        let server = entry["server"]?.stringValue,
-                        let ssh = entry["ssh"]?.stringValue
-                    else { continue }
-                    rawEntries.append(["server": server, "ssh": ssh])
-                }
-            case .json:
-                guard let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-                    let array = obj["rex_hosts"] as? [[String: Any]]
-                else { continue }
-                for entry in array {
-                    guard let server = entry["server"] as? String,
-                        let ssh = entry["ssh"] as? String
-                    else { continue }
-                    rawEntries.append(["server": server, "ssh": ssh])
-                }
-            }
-        }
-        return CompletionRemoteProtocol.parseRexHosts(fromRawEntries: rawEntries)
     }
 
     private func ensurePopupController() -> CompletionPopupController {

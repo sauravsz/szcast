@@ -882,19 +882,22 @@ enum CompletionRemoteProtocol {
 
     /// Parses `rex_hosts` entries from a raw JSON array of `{ "server": ..., "ssh": ... }` objects.
     static func parseRexHosts(fromRawEntries entries: [[String: String]]) -> [RexHostMapping] {
-        var mappings: [RexHostMapping] = []
-        mappings.reserveCapacity(entries.count)
-        for entry in entries {
-            guard let server = entry["server"]?.trimmingCharacters(in: .whitespacesAndNewlines),
-                let ssh = entry["ssh"]?.trimmingCharacters(in: .whitespacesAndNewlines),
-                !server.isEmpty,
-                !ssh.isEmpty
-            else { continue }
-            let tokens = ssh.split(whereSeparator: { $0.isWhitespace }).map(String.init)
-            guard case .accepted = classifySSHSession(args: tokens) else { continue }
-            mappings.append(RexHostMapping(server: server, ssh: ssh))
+        entries.compactMap { entry in
+            guard let server = entry["server"], let ssh = entry["ssh"] else { return nil }
+            return validatedRexHost(server: server, ssh: ssh)
         }
-        return mappings
+    }
+
+    static func validatedRexHost(server: String, ssh: String) -> RexHostMapping? {
+        let server = server.trimmingCharacters(in: .whitespacesAndNewlines)
+        let ssh = ssh.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !server.isEmpty, !ssh.isEmpty,
+            server.rangeOfCharacter(from: .controlCharacters) == nil,
+            ssh.rangeOfCharacter(from: .controlCharacters) == nil
+        else { return nil }
+        let tokens = ssh.split(whereSeparator: { $0.isWhitespace }).map(String.init)
+        guard case .accepted = classifySSHSession(args: tokens) else { return nil }
+        return RexHostMapping(server: server, ssh: ssh)
     }
 
     // MARK: - Rex / Claude Code Delivery Classification
@@ -903,11 +906,17 @@ enum CompletionRemoteProtocol {
     static func classifyRexDeliveryMode(
         isProviderOutput: Bool,
         rawTemplate: String,
-        containsClipboardReference: Bool = false
+        containsClipboardReference: Bool = false,
+        expandedText: String? = nil
     ) -> CompletionRexDeliveryMode {
         if isProviderOutput || containsClipboardReference || templateContainsClipboardToken(rawTemplate) {
             return .paste
         }
+        // Bound both the number of simulated events and the time a terminal is busy receiving them.
+        let text = expandedText ?? rawTemplate
+        guard !text.isEmpty, text.utf16.prefix(1_025).count <= 1_024,
+            !text.unicodeScalars.contains(where: { $0.value < 32 && $0 != "\n" || $0.value == 127 })
+        else { return .paste }
         return .typedText
     }
 

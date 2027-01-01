@@ -505,6 +505,7 @@ final class TextInjector {
         expectedKeyword: String?,
         keywordLength: Int,
         automaticGeneration: AutomaticGeneration?,
+        preferTyping: Bool = false,
         isValid: @escaping @MainActor () -> Bool = { true },
         onDelivered: @escaping @MainActor () -> Void = {},
         onFailed: @escaping @MainActor () -> Void = {}
@@ -542,6 +543,7 @@ final class TextInjector {
                 expectedKeyword: expectedKeyword,
                 keywordLength: keywordLength,
                 automaticGeneration: automaticGeneration,
+                preferTyping: preferTyping,
                 isValid: isValid,
                 completion: completion)
         }
@@ -599,6 +601,7 @@ final class TextInjector {
         expectedKeyword: String?,
         keywordLength: Int,
         automaticGeneration: AutomaticGeneration?,
+        preferTyping: Bool = false,
         isValid: @MainActor () -> Bool,
         completion: DeliveryCompletion
     ) async {
@@ -620,10 +623,20 @@ final class TextInjector {
                     promptForInteractiveAccessibility: false)
         }
         guard canDeliver() else { return }
-        let replacement = await replaceUsingAccessibility(
-            injected, targetApp: targetApp, expectedKeyword: expectedKeyword,
-            keywordLength: keywordLength, automaticGeneration: automaticGeneration,
-            isValid: canDeliver)
+        let replacement: AccessibilityReplacement
+        if preferTyping, let targetApp {
+            // Check a readable trigger without replacing it through Accessibility.
+            let state = await accessibilityTarget(
+                in: targetApp, expectedKeyword: expectedKeyword, keywordLength: keywordLength,
+                automaticGeneration: automaticGeneration, isValid: canDeliver)
+            if case .rejected = state { return }
+            replacement = .unavailable
+        } else {
+            replacement = await replaceUsingAccessibility(
+                injected, targetApp: targetApp, expectedKeyword: expectedKeyword,
+                keywordLength: keywordLength, automaticGeneration: automaticGeneration,
+                isValid: canDeliver)
+        }
         guard canDeliver() else { return }
         if replacement == .delivered {
             completion.confirm()
@@ -631,7 +644,8 @@ final class TextInjector {
         }
         guard replacement.fallsBackToEvents,
             await deliverUsingEvents(
-                injected.text, keywordLength: keywordLength, targetApp: targetApp, isValid: canDeliver),
+                injected.text, keywordLength: keywordLength, targetApp: targetApp,
+                preferTyping: preferTyping, isValid: canDeliver),
             canDeliver(),
             await moveCursor(
                 injected.cursorOffsetFromEnd, isValid: canDeliver,
@@ -657,11 +671,13 @@ final class TextInjector {
         _ text: String,
         keywordLength: Int,
         targetApp: NSRunningApplication?,
+        preferTyping: Bool,
         isValid: @MainActor () -> Bool
     ) async -> Bool {
         guard isValid(), let deletions = makeDeletionEvents(count: keywordLength) else { return false }
-        // Copy-only expansion deletes the trigger; it must not paste an empty item.
-        if !text.isEmpty {
+        // Only fall back before any events have been posted; replaying a partial delivery duplicates input.
+        let typedEvents = preferTyping ? makeUnicodeEvents(text) : nil
+        if typedEvents == nil, !text.isEmpty {
             let pasted = await withTemporaryPaste(
                 text, keywordLength: keywordLength, isValid: isValid,
                 delete: { lease in
@@ -685,7 +701,7 @@ final class TextInjector {
             if let pasted { return pasted }
         }
 
-        guard isValid(), let insertions = makeUnicodeEvents(text),
+        guard isValid(), let insertions = typedEvents ?? makeUnicodeEvents(text),
             await postEventGroups(deletions, targetApp: targetApp, isValid: isValid),
             isValid(), await waitAfterKeywordDeletion(keywordLength), isValid(),
             await postEventGroups(insertions, targetApp: targetApp, isValid: isValid),

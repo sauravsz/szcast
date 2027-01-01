@@ -110,7 +110,18 @@ final class AppCore {
             learningStore: learningStore,
             snippetsStore: snippetsStore,
             pasteboard: NSPasteboard.general,
-            showMessage: { [unowned self] in self.showMessage($0, tone: $1) })
+            showMessage: { [unowned self] in self.showMessage($0, tone: $1) },
+            onRexTypedInsert: { [textInjector] text, target, keyword, count in
+                textInjector.deliver(
+                    text, target: target, expectedKeyword: keyword, keywordLength: count,
+                    automaticGeneration: nil, preferTyping: true,
+                    isValid: {
+                        guard let app = target.externalApp, app.isActive,
+                            NSWorkspace.shared.frontmostApplication == app
+                        else { return false }
+                        return !DictationInsertionContext.isFocusedFieldSecure(in: target)
+                    })
+            })
     }()
     @ObservationIgnored var didCreateDictationCoordinator = false
     @ObservationIgnored private(set) lazy var dictationCoordinator: DictationCoordinator = {

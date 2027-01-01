@@ -61,7 +61,8 @@ szcast hot-reloads completion config files automatically on save:
 5. Project local override: `<root>/.szcast-completion.local.{toml,json}` (or `.tabtype.local.{toml,json}`)
 
 - **TOML takes precedence:** If both TOML and JSON exist in the same layer, TOML wins with a warning. When your global config is TOML, the controls in **Settings > Completion** turn read-only so szcast never overwrites your file.
-- **Settings edits write JSON:** Changes made in Settings update `~/.config/szcast/completion.json` while preserving unknown keys such as `snippets`, `custom_providers`, and `rex_hosts`.
+- **Settings edits write JSON:** Changes made in Settings update `~/.config/szcast/completion.json` while preserving `snippets`, `custom_providers`, and `rex_hosts`.
+- **Personal settings stay global:** Only global and global-local files can set `trigger`, `app_snippets`, or `rex_hosts`. Project files, including worktree and `.local` overrides, cannot change your trigger, replace app snippets, or redirect a Rex connection. Ignored keys appear in Diagnostics.
 - **Category ordering & toggles:** Moving a category up/down or turning it off in Settings updates `providers`, stops scanning disabled sources, and preserves custom providers.
 - **Diagnostics:** **Settings > Completion** displays live status for Secure Input, Accessibility, custom providers, active remote SSH/Rex sessions, and any config warnings.
 
@@ -74,6 +75,16 @@ Define `custom_providers` in JSON or TOML to feed project-specific completions f
 - **Output formats:** Auto-detects 1–4 column TSV or JSON (`[...]` or `{ "items": [...] }`).
 
 ## Remote SSH & Rex Sessions
+
+In your global completion JSON, map a Rex server name to a direct SSH destination:
+
+```json
+{ "rex_hosts": [{ "server": "Studio", "ssh": "studio.local" }] }
+```
+
+A later mapping replaces an earlier one with the same server name, ignoring case. Other names stay available. Set `rex_hosts` to `[]` to clear inherited mappings. Invalid entries are skipped with a warning. Changing mappings closes an open Rex completion popup; reopen it to use the new destination.
+
+In a focused Rex prompt, short text snippets use simulated typing and preserve the `$0` cursor marker. Provider output, clipboard expansions, and text over 1,024 UTF-16 units use the regular insertion path. No Return key is sent.
 
 Inside a supported terminal running direct, passwordless `ssh` to another Mac (or a Rex pane mapped via `rex_hosts`), szcast splits locality cleanly:
 

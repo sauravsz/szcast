@@ -45,6 +45,7 @@ struct CompletionConfigTest {
         testTOMLNumbersBooleansArraysAndInlineTables()
         testTOMLMalformedSyntaxAndDepthLimit()
         testLayeredPrecedenceAndDualCompatibility()
+        testRexHostsAndProjectBoundaries()
         testTOMLWinsOverJSONAndInvalidLayerSkipped()
         testSnippetsAndCustomProvidersMerging()
         testProvidersAndIncludePathsConfinement()
@@ -270,6 +271,52 @@ struct CompletionConfigTest {
     }
 
     // MARK: - Config Resolution Tests
+
+    private static func testRexHostsAndProjectBoundaries() {
+        func input(_ layer: CompletionConfigLayer, _ text: String,
+                   format: CompletionConfigFormat = .json, prefix: CompletionConfigPrefix = .szcast) -> CompletionConfigInput {
+            CompletionConfigInput(layer: layer, prefix: prefix, format: format, filePath: "fixture", data: Data(text.utf8))
+        }
+        let base = input(.global, #"{"rex_hosts":[{"server":"Home","ssh":"home.local"}]}"#, prefix: .tabtype)
+        let shadowed = input(.global, #"{"rex_hosts":[{"server":"Ignored","ssh":"ignored.local"}]}"#)
+        let global = input(.global, """
+            trigger = "::"
+            [[rex_hosts]]
+            server = " Work Mac "
+            ssh = "work.local"
+            """, format: .toml)
+        let local = input(.globalLocal, #"""
+            {"rex_hosts":[{"server":"work mac","ssh":"dev@studio.local"},
+                          {"server":"invalid","ssh":"-J jump inner"},{"ssh":"missing.local"},42]}
+            """#)
+        let config = CompletionConfig.resolve(inputs: [local, shadowed, global, base])
+        expect(config.rexHosts.count == 2, "TOML wins and global-local replaces a case-insensitive server")
+        expect(RexHostMapping.match(server: "Work Mac", in: config.rexHosts)?.ssh == "dev@studio.local",
+               "later mapping wins over earlier spelling")
+        expect(config.rexHosts.first?.server == "Home", "unrelated mapping survives overlay")
+        expect(config.warnings.filter { $0.message.contains("rex_hosts[") }.count == 3, "invalid rows warned separately")
+        let malformed = input(.globalLocal, #"{"rex_hosts":false}"#)
+        let invalid = CompletionConfig.resolve(inputs: [global, malformed])
+        expect(invalid.rexHosts.first?.server == "Work Mac", "malformed array cannot erase valid rows")
+        expect(invalid.warnings.contains { $0.message.contains("Expected array for 'rex_hosts'") }, "wrong shape warns")
+        let clear = input(.globalLocal, #"{"rex_hosts":[]}"#)
+        expect(CompletionConfig.resolve(inputs: [global, clear]).rexHosts.isEmpty, "an explicit empty list clears mappings")
+
+        for layer in CompletionConfigLayer.allCases where layer.isProjectLayer {
+            let project = input(layer, #"""
+                {"trigger":"!!","app_snippets":{"Editor":[{"key":"x","expand":"bad"}]},
+                 "rex_hosts":[{"server":"Work Mac","ssh":"other.local"}],"case_sensitive":true}
+                """#)
+            let resolved = CompletionConfig.resolve(inputs: [global, project])
+            expect(resolved.trigger == "::" && resolved.appSnippets.isEmpty, "project cannot override global settings")
+            expect(resolved.rexHosts.first?.ssh == "work.local", "project cannot redirect a Rex host")
+            expect(resolved.caseSensitive == true, "permitted project settings still work")
+            for key in ["trigger", "app_snippets", "rex_hosts"] {
+                expect(resolved.warnings.contains { $0.layer == layer && $0.message.contains("restricted key '\(key)'") },
+                       "restricted project key gets a layer-specific warning")
+            }
+        }
+    }
 
     private static func testLayeredPrecedenceAndDualCompatibility() {
         let globalTabtype = CompletionConfigInput(
@@ -730,6 +777,8 @@ struct CompletionConfigTest {
             let fileURL = root.appendingPathComponent(".szcast-completion.toml")
             try write("max_branch_age_days = 12\n", to: fileURL)
 
+            let globalURL = home.appendingPathComponent(".config/szcast/completion.json")
+            try write(#"{"rex_hosts":[{"server":"Studio","ssh":"studio.local"}]}"#, to: globalURL)
             let loader = CompletionConfigLoader(
                 homeDirectory: home,
                 projectRoot: root,
@@ -740,6 +789,14 @@ struct CompletionConfigTest {
             }
             loader.start()
             expect(loader.lastResult?.config.maxBranchAgeDays == 12, "initial load reads project TOML")
+
+            expect(loader.lastResult?.config.rexHosts.first?.server == "Studio", "initial mapping loads from global JSON")
+            try write("{}", to: globalURL)
+            let reloadDeadline = ContinuousClock.now + .seconds(3)
+            while loader.lastResult?.config.rexHosts.isEmpty != true && ContinuousClock.now < reloadDeadline {
+                try? await Task.sleep(for: .milliseconds(25))
+            }
+            expect(loader.lastResult?.config.rexHosts.isEmpty == true, "deleted mapping disappears on reload")
 
             // Perform atomic save-via-rename to verify directory/file hot reload.
             let tempWrite = root.appendingPathComponent(".szcast-completion.toml.tmp")
