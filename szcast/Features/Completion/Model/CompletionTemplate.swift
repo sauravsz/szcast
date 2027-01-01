@@ -266,25 +266,21 @@ enum CompletionTemplate {
     ) -> ExpansionResult {
         var state = ExpansionState()
         let initialVisited = rootKey.map { Set([normalizedKey($0)]) } ?? []
-        let expanded = expandRaw(
+        var expanded = ""
+        expandRaw(
             template,
             snippets: snippets,
             context: context,
             depth: 0,
             visited: initialVisited,
-            state: &state
+            state: &state,
+            output: &expanded
         )
 
-        var finalText = expanded
-        var cursorOffsetFromEnd: Int?
-        if let markerRange = expanded.range(of: "$0") {
-            let prefixCount = expanded[..<markerRange.lowerBound].count
-            finalText.removeSubrange(markerRange)
-            cursorOffsetFromEnd = finalText.count - prefixCount
-        }
+        let cursorOffsetFromEnd = state.cursorIndex.map { expanded.count - $0 }
 
         return ExpansionResult(
-            text: finalText,
+            text: expanded,
             cursorOffsetFromEnd: cursorOffsetFromEnd,
             usedClipboard: state.usedClipboard,
             unresolvedKeys: state.unresolvedKeys,
@@ -365,6 +361,7 @@ enum CompletionTemplate {
         var unresolvedKeys: [String] = []
         var unresolvedSet: Set<String> = []
         var hitMaxDepth = false
+        var cursorIndex: Int?
 
         mutating func readClipboard(from context: Context) -> String {
             usedClipboard = true
@@ -451,13 +448,22 @@ enum CompletionTemplate {
         context: Context,
         depth: Int,
         visited: Set<String>,
-        state: inout ExpansionState
-    ) -> String {
-        var output = ""
+        state: inout ExpansionState,
+        output: inout String
+    ) {
         for step in scanTokens(in: source) {
             switch step {
             case .literal(let chunk):
-                output += chunk
+                // Strip only the first template `$0`; expanded variables (e.g. clipboard) keep literal `$0`.
+                if state.cursorIndex == nil, let markerRange = chunk.range(of: "$0") {
+                    let prefix = chunk[..<markerRange.lowerBound]
+                    let suffix = chunk[markerRange.upperBound...]
+                    state.cursorIndex = output.count + prefix.count
+                    output += prefix
+                    output += suffix
+                } else {
+                    output += chunk
+                }
             case .token(let raw, let body):
                 let trimmed = body.trimmingCharacters(in: .whitespacesAndNewlines)
                 guard !trimmed.isEmpty else {
@@ -489,13 +495,14 @@ enum CompletionTemplate {
                     state.hitMaxDepth = true
                     output += raw
                 } else if let record = snippets[lower] {
-                    output += expandRaw(
+                    expandRaw(
                         record.rawTemplate,
                         snippets: snippets,
                         context: context,
                         depth: depth + 1,
                         visited: visited.union([lower]),
-                        state: &state
+                        state: &state,
+                        output: &output
                     )
                 } else {
                     state.recordUnresolved(trimmed)
@@ -503,7 +510,6 @@ enum CompletionTemplate {
                 }
             }
         }
-        return output
     }
 
     private static func isBuiltInVariable(_ lowercasedToken: String) -> Bool {

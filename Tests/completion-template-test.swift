@@ -51,6 +51,7 @@ struct CompletionTemplateTest {
         testValidationAndURLSchemes()
         testReferencesClipboard()
         testSoleURLAndBridgeStoredSnippets()
+        testClipboardDollarZeroNotStripped()
 
         print("\(passes) passed, \(failures) failed")
         if failures > 0 { exit(1) }
@@ -419,5 +420,12 @@ struct CompletionTemplateTest {
         expect(textRec.key == "standup-note", "slug fallback when keyword missing")
         expect(!textRec.isURL && textRec.source == .manual, "text snippet maps to .manual")
         expect(textRec.expand == "Today {{date}}", "text payload preserved")
+    }
+
+    private static func testClipboardDollarZeroNotStripped() {
+        let ctx = CompletionTemplate.Context(clipboard: { "echo $0 --flag" })
+        let res = CompletionTemplate.expand("cmd: {{clipboard}}$0!", context: ctx)
+        expect(res.text == "cmd: echo $0 --flag!", "clipboard literal $0 preserved while template $0 stripped")
+        expect(res.cursorOffsetFromEnd == 1, "cursor lands at template $0 position")
     }
 }
