@@ -173,6 +173,37 @@ enum CompletionConfigEditor {
         }
     }
 
+    static func setCaseSensitive(
+        _ enabled: Bool,
+        in data: Data?,
+        isGlobalReadOnlyInGUI: Bool
+    ) throws -> Data {
+        try updateJSON(existingData: data, isGlobalReadOnlyInGUI: isGlobalReadOnlyInGUI) { root in
+            root["case_sensitive"] = enabled
+        }
+    }
+
+    static func setMaxBranchAgeDays(
+        _ days: Int,
+        in data: Data?,
+        isGlobalReadOnlyInGUI: Bool
+    ) throws -> Data {
+        let clamped = max(0, days)
+        return try updateJSON(existingData: data, isGlobalReadOnlyInGUI: isGlobalReadOnlyInGUI) { root in
+            root["max_branch_age_days"] = clamped
+        }
+    }
+
+    static func setSkillInsertionMode(
+        _ mode: CompletionSkillInsertionMode,
+        in data: Data?,
+        isGlobalReadOnlyInGUI: Bool
+    ) throws -> Data {
+        try updateJSON(existingData: data, isGlobalReadOnlyInGUI: isGlobalReadOnlyInGUI) { root in
+            root["skill_insertion_mode"] = mode.rawValue
+        }
+    }
+
     static func setAppearance(
         _ appearance: CompletionAppearance,
         in data: Data?,
@@ -204,18 +235,16 @@ enum CompletionConfigEditor {
             for flatKey in CompletionConfig.flatAppearanceKeys {
                 root.removeValue(forKey: flatKey)
             }
+            for alias in CompletionConfig.camelCaseAppearanceAliases {
+                nested.removeValue(forKey: alias)
+            }
             writeAppearanceFields(appearance, into: &nested)
             root["appearance"] = nested
         } else {
-            root.removeValue(forKey: "font_color")
-            root.removeValue(forKey: "fontColorHex")
-            root.removeValue(forKey: "solidTone")
-            root.removeValue(forKey: "fontSize")
-            root.removeValue(forKey: "rowPadding")
-            root.removeValue(forKey: "rowHeight")
-            root.removeValue(forKey: "badgePalette")
-            root.removeValue(forKey: "popupWidth")
-            root.removeValue(forKey: "detailWidth")
+            root.removeValue(forKey: "appearance")
+            for flatKey in CompletionConfig.flatAppearanceKeys {
+                root.removeValue(forKey: flatKey)
+            }
             writeAppearanceFields(appearance, into: &root)
         }
     }
@@ -294,13 +323,31 @@ enum CompletionConfigEditor {
 
     static func serializeProviders(
         categories: [CompletionCategoryToggleState],
-        extraEntries: [String]
+        extraEntries: [String],
+        existingProviders: [String]? = nil
     ) -> [String] {
+        var existingByCategory: [CompletionCategory: [String]] = [:]
+        if let existingProviders {
+            for entry in existingProviders {
+                let trimmed = entry.trimmingCharacters(in: .whitespacesAndNewlines)
+                guard !trimmed.isEmpty,
+                    let source = resolveBuiltInSource(trimmed),
+                    let category = source.browserCategory
+                else { continue }
+                existingByCategory[category, default: []].append(trimmed)
+            }
+        }
+
         var result: [String] = []
         var seen: Set<String> = []
         for state in categories where state.isEnabled {
-            for token in canonicalTokens(for: state.category) where seen.insert(token).inserted {
-                result.append(token)
+            let tokens = existingByCategory[state.category].flatMap { $0.isEmpty ? nil : $0 }
+                ?? canonicalTokens(for: state.category)
+            for token in tokens {
+                let key = token.lowercased()
+                if seen.insert(key).inserted {
+                    result.append(token)
+                }
             }
         }
         for entry in extraEntries {
@@ -321,7 +368,10 @@ enum CompletionConfigEditor {
         isGlobalReadOnlyInGUI: Bool
     ) throws -> Data {
         let extras = extraProviderEntries(from: existingProviders)
-        let serialized = serializeProviders(categories: categories, extraEntries: extras)
+        let serialized = serializeProviders(
+            categories: categories,
+            extraEntries: extras,
+            existingProviders: existingProviders)
         return try updateJSON(existingData: data, isGlobalReadOnlyInGUI: isGlobalReadOnlyInGUI) { root in
             root["providers"] = serialized
         }
@@ -338,6 +388,23 @@ enum CompletionConfigEditor {
         }
         var updated = list
         updated.swapAt(index, destination)
+        return updated
+    }
+
+    static func reorderCategory(
+        from sourceIndex: Int,
+        to destinationIndex: Int,
+        in list: [CompletionCategoryToggleState]
+    ) -> [CompletionCategoryToggleState] {
+        guard list.indices.contains(sourceIndex),
+            list.indices.contains(destinationIndex),
+            sourceIndex != destinationIndex
+        else {
+            return list
+        }
+        var updated = list
+        let item = updated.remove(at: sourceIndex)
+        updated.insert(item, at: destinationIndex)
         return updated
     }
 
@@ -366,13 +433,15 @@ enum CompletionConfigEditor {
         to url: URL,
         fileManager: FileManager = .default
     ) throws {
-        let directory = url.deletingLastPathComponent()
+        // Follow symlinks so dotfile-managed completion.json stays a symlink instead of being replaced.
+        let targetURL = url.resolvingSymlinksInPath()
+        let directory = targetURL.deletingLastPathComponent()
         try fileManager.createDirectory(
             at: directory,
             withIntermediateDirectories: true,
             attributes: [.posixPermissions: 0o700])
-        try data.write(to: url, options: .atomic)
-        try? fileManager.setAttributes([.posixPermissions: 0o600], ofItemAtPath: url.path)
+        try data.write(to: targetURL, options: .atomic)
+        try? fileManager.setAttributes([.posixPermissions: 0o600], ofItemAtPath: targetURL.path)
     }
 
     static func buildDiagnostics(
@@ -484,7 +553,7 @@ enum CompletionConfigEditor {
 extension CompletionPopupPosition {
     var settingsLabel: String {
         switch self {
-        case .auto: "Automatic near caret"
+        case .auto: "Auto (follow caret)"
         case .topLeft: "Top left"
         case .topRight: "Top right"
         case .bottomLeft: "Bottom left"

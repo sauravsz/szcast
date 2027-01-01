@@ -90,6 +90,15 @@ struct CompletionSettingsTest {
         expectError(.readOnlyTOMLActive, "setPopupPosition blocked when TOML active") {
             _ = try CompletionConfigEditor.setPopupPosition(.center, in: nil, isGlobalReadOnlyInGUI: true)
         }
+        expectError(.readOnlyTOMLActive, "setCaseSensitive blocked when TOML active") {
+            _ = try CompletionConfigEditor.setCaseSensitive(true, in: nil, isGlobalReadOnlyInGUI: true)
+        }
+        expectError(.readOnlyTOMLActive, "setMaxBranchAgeDays blocked when TOML active") {
+            _ = try CompletionConfigEditor.setMaxBranchAgeDays(30, in: nil, isGlobalReadOnlyInGUI: true)
+        }
+        expectError(.readOnlyTOMLActive, "setSkillInsertionMode blocked when TOML active") {
+            _ = try CompletionConfigEditor.setSkillInsertionMode(.name, in: nil, isGlobalReadOnlyInGUI: true)
+        }
         expectError(.readOnlyTOMLActive, "setAppearance blocked when TOML active") {
             _ = try CompletionConfigEditor.setAppearance(.init(), in: nil, isGlobalReadOnlyInGUI: true)
         }
@@ -120,11 +129,25 @@ struct CompletionSettingsTest {
                 .bottomRight,
                 in: data,
                 isGlobalReadOnlyInGUI: false)
+            data = try CompletionConfigEditor.setCaseSensitive(
+                true,
+                in: data,
+                isGlobalReadOnlyInGUI: false)
+            data = try CompletionConfigEditor.setMaxBranchAgeDays(
+                -15,
+                in: data,
+                isGlobalReadOnlyInGUI: false)
+            data = try CompletionConfigEditor.setSkillInsertionMode(
+                .name,
+                in: data,
+                isGlobalReadOnlyInGUI: false)
 
             let parsed = try JSONSerialization.jsonObject(with: data) as? [String: Any]
             expect(parsed?["trigger"] as? String == "::", "updated trigger written")
             expect(parsed?["popup_position"] as? String == "bottom-right", "updated popup_position written")
-            expect(parsed?["max_branch_age_days"] as? Int == 30, "unknown scalar preserved")
+            expect(parsed?["case_sensitive"] as? Bool == true, "updated case_sensitive written")
+            expect(parsed?["max_branch_age_days"] as? Int == 0, "negative max_branch_age_days clamped to 0")
+            expect(parsed?["skill_insertion_mode"] as? String == "name", "updated skill_insertion_mode written")
             expect((parsed?["snippets"] as? [[String: Any]])?.count == 1, "snippets preserved")
             expect((parsed?["custom_providers"] as? [[String: Any]])?.count == 1, "custom_providers preserved")
             expect((parsed?["rex_hosts"] as? [[String: Any]])?.count == 1, "rex_hosts preserved")
@@ -134,6 +157,8 @@ struct CompletionSettingsTest {
                 inputs: [CompletionConfigInput(layer: .global, format: .json, data: data)])
             expect(resolved.trigger == "::", "resolved config reads written trigger")
             expect(resolved.popupPosition == .bottomRight, "resolved config reads written popup_position")
+            expect(resolved.caseSensitive == true, "resolved config reads written case_sensitive")
+            expect(resolved.maxBranchAgeDays == 0, "resolved config reads clamped max_branch_age_days")
         } catch {
             failures += 1
             print("FAIL: unexpected error \(error)")
@@ -227,6 +252,18 @@ struct CompletionSettingsTest {
             CompletionConfigEditor.moveCategory(at: 0, by: -1, in: states) == states,
             "moveCategory clamps at top boundary")
 
+        let reordered = CompletionConfigEditor.reorderCategory(from: 0, to: 2, in: states)
+        expect(
+            reordered.prefix(3).map(\.category) == [.git, .manual, .skills],
+            "reorderCategory moves item forward cleanly")
+        let reorderedBack = CompletionConfigEditor.reorderCategory(from: 2, to: 0, in: reordered)
+        expect(
+            reorderedBack.prefix(3).map(\.category) == [.skills, .git, .manual],
+            "reorderCategory moves item backward cleanly")
+        expect(
+            CompletionConfigEditor.reorderCategory(from: 0, to: 99, in: states) == states,
+            "reorderCategory rejects out-of-bounds destination")
+
         do {
             let data = try CompletionConfigEditor.setProviders(
                 moved,
@@ -246,6 +283,26 @@ struct CompletionSettingsTest {
                 from: resolved,
                 allowedSources: allowed)
             expect(visible == [.git, .skills, .manual], "orderedVisibleCategories reflects saved order")
+
+            // Narrow allow-lists like ["branch", "npm"] must stay narrow after toggling another category.
+            let narrowConfig = CompletionResolvedConfig(providers: ["branch", "npm"])
+            var narrowStates = CompletionConfigEditor.categoryStates(from: narrowConfig)
+            if let docsIdx = narrowStates.firstIndex(where: { $0.category == .docs }) {
+                narrowStates[docsIdx].isEnabled = true
+            }
+            let narrowData = try CompletionConfigEditor.setProviders(
+                narrowStates,
+                existingProviders: narrowConfig.providers,
+                in: nil,
+                isGlobalReadOnlyInGUI: false)
+            let narrowResolved = CompletionConfig.resolve(
+                inputs: [CompletionConfigInput(layer: .global, format: .json, data: narrowData)])
+            let narrowAllowed = narrowResolved.allowedSourceIDs() ?? []
+            expect(narrowAllowed.contains(.branch), "narrow allow-list keeps branch")
+            expect(!narrowAllowed.contains(.tag), "narrow allow-list does not widen to tag")
+            expect(narrowAllowed.contains(.npm), "narrow allow-list keeps npm")
+            expect(!narrowAllowed.contains(.make), "narrow allow-list does not widen to make")
+            expect(narrowAllowed.contains(.docs), "newly enabled docs added cleanly")
         } catch {
             failures += 1
             print("FAIL: unexpected error \(error)")
