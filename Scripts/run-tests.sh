@@ -1671,6 +1671,13 @@ run autofill-policy-test   szcast/Features/Autofill/Model/*.swift
 run autofill-clipboard-test szcast/Features/Autofill/Service/AutofillClipboard.swift
 run browser-link-test      Packages/SzcastBrowserLinkCore/Sources/SzcastBrowserLinkCore/BrowserLinkProtocol.swift \
                            Packages/SzcastBrowserLinkCore/Sources/SzcastBrowserLinkCore/BrowserSite.swift
+run agent-control-core-test Packages/SzcastAgentControlCore/Sources/SzcastAgentControlCore/*.swift
+run agent-control-cli-test  Packages/SzcastAgentControlCore/Sources/SzcastAgentControlCore/*.swift \
+                           szcast/Features/AgentControl/CLI/AgentControlCLI.swift
+run agent-control-bridge-test Packages/SzcastAgentControlCore/Sources/SzcastAgentControlCore/*.swift \
+                           szcast/Features/AgentControl/Model/AgentControlAuditEntry.swift \
+                           szcast/Features/AgentControl/Service/AgentControlBridge.swift \
+                           szcast/Features/AgentControl/CLI/AgentControlCLI.swift
 run usage-day-test         szcast/Features/UsageCount/Model/*.swift
 run focus-timer-test       szcast/Features/FocusTimer/Model/*.swift \
                            szcast/Features/FocusTimer/Service/*.swift

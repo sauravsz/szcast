@@ -62,6 +62,7 @@ targets:
         # Helper-only sources: compiling them in would link Vision and PDFKit into the app.
         excludes:
           - Features/TextInjection/Model
+          - Features/AgentControl
           - Features/Clipboard/Service/ClipboardTextExtractor.swift
           - Features/Clipboard/Service/ClipboardTextHelper.swift
           - Features/Dictation/CLI
