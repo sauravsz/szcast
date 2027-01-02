@@ -612,6 +612,26 @@ final class NotesStore {
         try? repository.load(id)
     }
 
+    func readDocumentWithRevision(id: NoteID) -> (document: NoteDocument, revision: NoteRevision)? {
+        try? repository.loadWithRevision(id)
+    }
+
+    func createHeadless(title: String, source: String) throws -> NoteDocument {
+        let doc = try repository.create(title: title, source: source)
+        Task { _ = await self.reload() }
+        return doc
+    }
+
+    func saveHeadless(
+        id: NoteID,
+        source: String,
+        expectation: NotesRepository.WriteExpectation
+    ) throws(NotesRepository.Failure) -> NoteRevision {
+        let rev = try repository.save(id: id, source: source, expectation: expectation)
+        Task { _ = await self.reload() }
+        return rev
+    }
+
     private func reload(preferredID: NoteID?) async -> Bool {
         guard renamingID == nil else { return isLoaded }
         let original = editorStamp

@@ -139,6 +139,11 @@ feature's doc, under its own `## Invariants`.
   persisted must stay keyed by `Bundle.main.bundleIdentifier`.
 - **XcodeGen owns the project.** `szcast.xcodeproj` is committed but generated from `project.yml`;
   after editing it, run `xcodegen generate` and commit both. No SwiftPM, and never `Bundle.module`.
+- **Agent CLI (`szcast-cli`) invariants.** Pure-Foundation client embedded at
+  `Contents/Helpers/szcast-cli` speaks wire v1 over owner-only `ctl.sock` (`0700`/`0600`, `getpeereid`);
+  heavy CoreML lives in the unbundled `szcast-transcribe` target. Keep `agentControl*` keys out of
+  `settings.json` and portable backups, never log payload bodies in audit entries, and classify every
+  new `CommandID` in `AgentControlDispatcher.isCommandAllowed(_:)`. See [agent-cli.md](docs/features/agent-cli.md).
 - **User-facing release copy stays plain.** Keep `ChangelogSettingsView.swift`, GitHub Release notes,
   `README.md`, `site/index.html`, and the new-user header in `docs/README.md` concise and free of
   developer jargon (internal invariants belong in `docs/features/*.md`). For `site/index.html`, avoid

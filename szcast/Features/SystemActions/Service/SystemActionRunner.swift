@@ -433,6 +433,10 @@ enum SystemActionRunner {
     /// Restore level for the mute fallback, written only when a mute drops it to zero.
     private static var lastNonZeroVolume: Float32 = 0.5
 
+    static func setOutputMuted(_ muted: Bool) throws {
+        try setMuted(muted, on: try defaultOutputDevice())
+    }
+
     private static func setMuted(_ muted: Bool, on device: AudioDeviceID) throws {
         var address = muteAddress
         guard AudioObjectHasProperty(device, &address) else {

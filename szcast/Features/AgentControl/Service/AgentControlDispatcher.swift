@@ -1,9 +1,11 @@
+import AppKit
 import Foundation
 import SzcastAgentControlCore
 import SzcastCalcCore
 import SzcastNotesCore
+import SzcastURLCore
 
-/// `@MainActor` adapter executing Tier 0 discovery and Tier 1 read-only commands against live `AppCore` stores.
+/// `@MainActor` adapter executing Tier 0–3 `szcast-cli` commands against live `AppCore` stores.
 @MainActor
 final class AgentControlDispatcher {
     private typealias JSONValue = SzcastAgentControlCore.JSONValue
@@ -11,6 +13,7 @@ final class AgentControlDispatcher {
     private static let maxLimit = 100
     private static let previewLimit = 512
     private static let fullContentLimit = 32 * 1024
+    private static let allowedQuicklinkSchemes: Set<String> = ["http", "https", "mailto"]
 
     private weak var core: AppCore?
     let channel: AgentControlChannel
@@ -20,6 +23,41 @@ final class AgentControlDispatcher {
         self.core = core
         self.channel = channel
         self.socketPath = socketPath
+    }
+
+    /// Exhaustive `CommandID` allowlist so new commands fail to compile until classified.
+    static func isCommandAllowed(_ id: CommandID) -> Bool {
+        switch id {
+        case .runShellCommand, .totp, .generateDuckAddress, .keesz, .bitwarden, .autofillLogin, .quit:
+            return false
+        case .quickAI, .fixGrammar, .rewrite, .makeShorter, .makeLonger, .simplify, .changeTone,
+             .toneProfessional, .toneCasual, .toneDirect, .toneAcademic, .toneDiplomatic, .translate,
+             .summarize, .explain, .findActionItems, .convertTypeScript, .slackReply, .emailReply,
+             .summarizeYouTube, .calculatorHistory, .clipboardHistory, .pasteSequentially,
+             .searchEmoji, .searchFiles, .searchMenuItems, .rexNewSession, .rexNewTab, .rexTabInFolder,
+             .rexSplitRight, .rexSplitBelow, .switchWindows, .switchWindowsBackwards, .openCamera,
+             .openInBrowser, .createCustomCommand, .searchCustomCommands, .define, .joinNextMeeting,
+             .mySchedule, .createEvent, .copyMeetingLink, .openInCalendar, .showNotes, .createNote,
+             .createDailyNote, .searchNotes, .createWindowLayout, .captureWindowLayout, .switchRoom,
+             .createRoom, .switchToPreviousRoom, .tidyCurrentRoom, .createQuicklink,
+             .searchQuicklinks, .importQuicklinks, .exportQuicklinks, .searchSnippets, .createSnippet,
+             .exportSettings, .importSettings, .importFromRaycast, .checkForUpdates, .settings,
+             .about, .changelog, .focusTimer, .captureScreenText, .askAIAboutScreenArea, .scanQRCode,
+             .cleanClipboardURL, .saveToSystemsReader, .saveBrowserTabToSystemsReader,
+             .saveClipboardToSystemsReader, .saveSelectionToSystemsReader, .cleanKeyboard,
+             .systemStats, .wrapped2026, .dictationInsights, .switchTranscriptionModel,
+             .transcriptStudio, .recordMeeting, .transcribeMediaURL:
+            return true
+        }
+    }
+
+    static func isPaletteModeAllowed(_ mode: PaletteMode) -> Bool {
+        switch mode {
+        case .totp, .duckDuckGoEmail, .keesz, .bitwarden:
+            return false
+        default:
+            return true
+        }
     }
 
     func handle(_ request: AgentControlRequest) async -> AgentControlResponse {
@@ -96,6 +134,7 @@ final class AgentControlDispatcher {
         let limit = resolvedLimit(request.args)
 
         switch command {
+        // MARK: Tier 0 — Discovery
         case "status":
             let version = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "unknown"
             return ok(request, data: .object([
@@ -125,6 +164,7 @@ final class AgentControlDispatcher {
         case "schema":
             return ok(request, data: AgentControlCatalog.schemaJSON(for: request.args["command"]?.stringValue))
 
+        // MARK: Tier 1 — Read-Only
         case "clipboard.list":
             let kindFilter = request.args["kind"]?.stringValue?.lowercased()
             let filtered = core.clipboardStore.items.filter { item in
@@ -232,14 +272,7 @@ final class AgentControlDispatcher {
                 rates: core.currencyRates.rates,
                 region: Locale.current.region?.identifier
             ) else {
-                return .failure(
-                    id: request.id, channel: channel, command: request.command,
-                    error: AgentControlError(
-                        code: .invalidInput,
-                        message: "Could not evaluate '\(expr)'.",
-                        suggestedFix: "Pass a valid arithmetic, unit, date, or currency expression."
-                    )
-                )
+                return invalidArg(request, message: "Could not evaluate '\(expr)'.")
             }
             switch result.payload {
             case .value(let display, let copyText):
@@ -250,14 +283,7 @@ final class AgentControlDispatcher {
                     "isCurrency": .bool(result.isCurrency)
                 ]))
             case .error(let message):
-                return .failure(
-                    id: request.id, channel: channel, command: request.command,
-                    error: AgentControlError(
-                        code: .invalidInput,
-                        message: message,
-                        suggestedFix: "Adjust the expression and retry."
-                    )
-                )
+                return invalidArg(request, message: message)
             }
 
         case "dict.define":
@@ -359,19 +385,11 @@ final class AgentControlDispatcher {
             }))
 
         case "focus.status":
-            let focus = core.focusTimerCoordinator
-            return ok(request, data: .object([
-                "mode": .string(String(describing: focus.mode)),
-                "status": .string(String(describing: focus.status)),
-                "remainingSeconds": .int(Int64(focus.remainingSeconds)),
-                "totalSeconds": .int(Int64(focus.totalSeconds)),
-                "isActive": .bool(focus.isActive),
-                "formattedRemaining": .string(focus.formattedRemaining)
-            ]))
+            return ok(request, data: focusStatusJSON(core.focusTimerCoordinator))
 
         case "commands.list":
             let builtIn = CommandID.allCases
-                .filter { !AgentControlCatalog.isHardDenied($0.rawValue) }
+                .filter(Self.isCommandAllowed)
                 .map { JSONValue.object(["id": .string($0.rawValue), "kind": .string("builtIn")]) }
             let custom = core.customCommands.commands
                 .filter { !AgentControlCatalog.isHardDenied($0.name) }
@@ -385,10 +403,7 @@ final class AgentControlDispatcher {
 
         case "dictation.models":
             return ok(request, data: .array(DictationModel.allCases.map { model in
-                .object([
-                    "id": .string(model.rawValue),
-                    "title": .string(model.title)
-                ])
+                .object(["id": .string(model.rawValue), "title": .string(model.title)])
             }))
 
         case "dictation.history":
@@ -431,18 +446,520 @@ final class AgentControlDispatcher {
                 "layoutsCount": .int(Int64(core.windowLayouts.layouts.count))
             ]))
 
+        // MARK: Tier 2 — Safe Headless Mutations
+        case "notes.create":
+            return handleNotesCreate(request, core: core)
+        case "notes.append":
+            return handleNotesAppend(request, core: core)
+        case "notes.update":
+            return handleNotesUpdate(request, core: core)
+        case "snippets.create":
+            return await handleSnippetsCreate(request, core: core)
+        case "snippets.update":
+            return await handleSnippetsUpdate(request, core: core)
+        case "snippets.delete":
+            return await handleSnippetsDelete(request, core: core)
+        case "quicklinks.create":
+            return handleQuicklinksCreate(request, core: core)
+        case "quicklinks.delete":
+            return handleQuicklinksDelete(request, core: core)
+        case "clipboard.copy":
+            return handleClipboardCopy(request)
+        case "clipboard.pin":
+            return handleClipboardPin(request, core: core, pin: true)
+        case "clipboard.unpin":
+            return handleClipboardPin(request, core: core, pin: false)
+        case "clipboard.clean-url":
+            guard let raw = request.args["url"]?.stringValue, !raw.isEmpty else {
+                return missingArg(request, name: "url")
+            }
+            let result = URLSanitizer.sanitize(raw)
+            return ok(request, data: .object([
+                "originalURL": .string(result.originalURL),
+                "cleanURL": .string(result.cleanURL),
+                "removedParameters": .array(result.removedParameters.map(JSONValue.string)),
+                "wasUnwrapped": .bool(result.wasUnwrapped)
+            ]))
+        case "focus.start":
+            let minutes = request.args["minutes"]?.intValue.map { max(1, min(Int($0), 240)) }
+            if request.dryRun {
+                return ok(request, data: .object([
+                    "action": .string("focus.start"),
+                    "minutes": minutes.map { .int(Int64($0)) } ?? .null
+                ]))
+            }
+            core.focusTimerCoordinator.start(mode: .work, customDuration: minutes.map { $0 * 60 })
+            return ok(request, data: focusStatusJSON(core.focusTimerCoordinator))
+        case "focus.pause":
+            if !request.dryRun { core.focusTimerCoordinator.pause() }
+            return ok(request, data: focusStatusJSON(core.focusTimerCoordinator))
+        case "focus.resume":
+            if !request.dryRun { core.focusTimerCoordinator.resume() }
+            return ok(request, data: focusStatusJSON(core.focusTimerCoordinator))
+        case "focus.stop":
+            if !request.dryRun { core.focusTimerCoordinator.reset() }
+            return ok(request, data: focusStatusJSON(core.focusTimerCoordinator))
+        case "rooms.switch":
+            return handleRoomsSwitch(request, core: core)
+        case "rooms.previous":
+            if !request.dryRun { core.roomCoordinator.enterPreviousRoom() }
+            return ok(request, data: .object(["action": .string("rooms.previous")]))
+        case "rooms.tidy":
+            if !request.dryRun { core.roomCoordinator.tidyCurrentRoom() }
+            return ok(request, data: .object(["action": .string("rooms.tidy")]))
+        case "layouts.apply":
+            return handleLayoutsApply(request, core: core)
+        case "window.move":
+            return handleWindowMove(request, core: core)
+        case "dictation.start":
+            guard core.dictationCoordinator.phase == .idle else {
+                return conflict(request, message: "Dictation is already active.")
+            }
+            if !request.dryRun { _ = core.dictationCoordinator.startFromIntent() }
+            return ok(request, data: .object(["action": .string("dictation.start")]))
+        case "dictation.stop":
+            if !request.dryRun { core.dictationCoordinator.released() }
+            return ok(request, data: .object(["action": .string("dictation.stop")]))
+        case "dictation.cancel":
+            if !request.dryRun { core.dictationCoordinator.cancel() }
+            return ok(request, data: .object(["action": .string("dictation.cancel")]))
+        case "system.volume":
+            guard let level = request.args["level"]?.intValue, (0...100).contains(level) else {
+                return invalidArg(request, message: "'level' must be an integer between 0 and 100.")
+            }
+            if !request.dryRun { core.systemActionCoordinator.setVolume(Double(level)) }
+            return ok(request, data: .object(["level": .int(level)]))
+        case "system.mute":
+            guard let state = request.args["state"]?.stringValue?.lowercased(),
+                  state == "on" || state == "off" else {
+                return invalidArg(request, message: "'state' must be 'on' or 'off'.")
+            }
+            let muted = state == "on"
+            if !request.dryRun {
+                do {
+                    try SystemActionRunner.setOutputMuted(muted)
+                } catch {
+                    return internalError(request, message: String(describing: error))
+                }
+            }
+            return ok(request, data: .object(["muted": .bool(muted)]))
+
+        // MARK: Tier 3 — UI, External & AI Actions
+        case "palette.open":
+            return handlePaletteOpen(request, core: core)
+        case "quicklink.open":
+            return handleQuicklinkOpen(request, core: core)
+        case "app.open":
+            return handleAppOpen(request)
+        case "shortcut.run":
+            return await handleShortcutRun(request)
+        case "command.run":
+            return handleCommandRun(request, core: core)
+        case "ai.prompt":
+            return await handleAIPrompt(request, core: core)
+
         default:
+            return invalidArg(request, message: "Unhandled command '\(command)'.")
+        }
+    }
+
+    // MARK: - Tier 2 Implementations
+
+    private func handleNotesCreate(_ request: AgentControlRequest, core: AppCore) -> AgentControlResponse {
+        guard let title = request.args["title"]?.stringValue?.trimmingCharacters(in: .whitespacesAndNewlines),
+              !title.isEmpty else {
+            return missingArg(request, name: "title")
+        }
+        let body = request.args["body"]?.stringValue ?? ""
+        if request.dryRun {
+            return ok(request, data: .object([
+                "action": .string("notes.create"),
+                "title": .string(title),
+                "bodyBytes": .int(Int64(body.utf8.count))
+            ]))
+        }
+        do {
+            let doc = try core.notesStore.createHeadless(title: title, source: body)
+            return ok(request, data: .object(["id": .string(doc.id.rawValue), "title": .string(title)]))
+        } catch {
+            return internalError(request, message: "Could not create note: \(error)")
+        }
+    }
+
+    private func handleNotesAppend(_ request: AgentControlRequest, core: AppCore) -> AgentControlResponse {
+        guard let rawID = request.args["id"]?.stringValue, !rawID.isEmpty else {
+            return missingArg(request, name: "id")
+        }
+        guard let text = request.args["text"]?.stringValue, !text.isEmpty else {
+            return missingArg(request, name: "text")
+        }
+        let noteID = NoteID(rawValue: rawID)
+        guard let loaded = core.notesStore.readDocumentWithRevision(id: noteID) else {
+            return notFound(request, what: "note '\(rawID)'")
+        }
+        let separator = loaded.document.source.isEmpty || loaded.document.source.hasSuffix("\n") ? "" : "\n"
+        let updated = loaded.document.source + separator + text
+        if request.dryRun {
+            return ok(request, data: .object([
+                "action": .string("notes.append"),
+                "id": .string(rawID),
+                "addedBytes": .int(Int64(text.utf8.count))
+            ]))
+        }
+        do {
+            _ = try core.notesStore.saveHeadless(
+                id: noteID,
+                source: updated,
+                expectation: .matching(loaded.revision)
+            )
+            return ok(request, data: .object(["id": .string(rawID), "bytes": .int(Int64(updated.utf8.count))]))
+        } catch let failure {
+            if case .externalConflict = failure {
+                return conflict(request, message: "Note '\(rawID)' changed concurrently; re-read and retry.")
+            }
+            return internalError(request, message: String(describing: failure))
+        }
+    }
+
+    private func handleNotesUpdate(_ request: AgentControlRequest, core: AppCore) -> AgentControlResponse {
+        guard let rawID = request.args["id"]?.stringValue, !rawID.isEmpty else {
+            return missingArg(request, name: "id")
+        }
+        let noteID = NoteID(rawValue: rawID)
+        guard let loaded = core.notesStore.readDocumentWithRevision(id: noteID) else {
+            return notFound(request, what: "note '\(rawID)'")
+        }
+        let newSource = request.args["body"]?.stringValue ?? loaded.document.source
+        if request.dryRun {
+            return ok(request, data: .object([
+                "action": .string("notes.update"),
+                "id": .string(rawID),
+                "bytes": .int(Int64(newSource.utf8.count))
+            ]))
+        }
+        do {
+            _ = try core.notesStore.saveHeadless(
+                id: noteID,
+                source: newSource,
+                expectation: .matching(loaded.revision)
+            )
+            return ok(request, data: .object(["id": .string(rawID), "bytes": .int(Int64(newSource.utf8.count))]))
+        } catch let failure {
+            if case .externalConflict = failure {
+                return conflict(request, message: "Note '\(rawID)' changed concurrently; re-read and retry.")
+            }
+            return internalError(request, message: String(describing: failure))
+        }
+    }
+
+    private func handleSnippetsCreate(_ request: AgentControlRequest, core: AppCore) async -> AgentControlResponse {
+        guard let name = request.args["name"]?.stringValue?.trimmingCharacters(in: .whitespacesAndNewlines),
+              !name.isEmpty else {
+            return missingArg(request, name: "name")
+        }
+        guard let text = request.args["text"]?.stringValue, !text.isEmpty else {
+            return missingArg(request, name: "text")
+        }
+        let keyword = request.args["keyword"]?.stringValue?.trimmingCharacters(in: .whitespacesAndNewlines)
+        if let keyword, !keyword.isEmpty,
+           core.snippetsStore.snippets.contains(where: { $0.snippet.keyword == keyword }) {
+            return conflict(request, message: "Snippet keyword '\(keyword)' is already in use.")
+        }
+        if request.dryRun {
+            var obj: [String: JSONValue] = ["action": .string("snippets.create"), "name": .string(name)]
+            if let keyword, !keyword.isEmpty { obj["keyword"] = .string(keyword) }
+            return ok(request, data: .object(obj))
+        }
+        let snippet = Snippet(name: name, text: text, keyword: (keyword?.isEmpty == false) ? keyword : nil)
+        do {
+            let stored = try await core.snippetsStore.create(snippet)
+            return ok(request, data: snippetJSON(stored))
+        } catch {
+            return internalError(request, message: String(describing: error))
+        }
+    }
+
+    private func handleSnippetsUpdate(_ request: AgentControlRequest, core: AppCore) async -> AgentControlResponse {
+        guard let id = request.args["id"]?.stringValue, !id.isEmpty else {
+            return missingArg(request, name: "id")
+        }
+        guard var stored = core.snippetsStore.snippets.first(where: { $0.id == id }) else {
+            return notFound(request, what: "snippet '\(id)'")
+        }
+        if let name = request.args["name"]?.stringValue { stored.snippet.name = name }
+        if let text = request.args["text"]?.stringValue { stored.snippet.text = text }
+        if let keyword = request.args["keyword"]?.stringValue {
+            let trimmed = keyword.trimmingCharacters(in: .whitespacesAndNewlines)
+            if !trimmed.isEmpty, core.snippetsStore.snippets.contains(where: {
+                $0.id != id && $0.snippet.keyword == trimmed
+            }) {
+                return conflict(request, message: "Snippet keyword '\(trimmed)' is already in use.")
+            }
+            stored.snippet.keyword = trimmed.isEmpty ? nil : trimmed
+        }
+        if request.dryRun { return ok(request, data: snippetJSON(stored)) }
+        do {
+            let saved = try await core.snippetsStore.save(stored)
+            return ok(request, data: snippetJSON(saved))
+        } catch {
+            return internalError(request, message: String(describing: error))
+        }
+    }
+
+    private func handleSnippetsDelete(_ request: AgentControlRequest, core: AppCore) async -> AgentControlResponse {
+        guard let id = request.args["id"]?.stringValue, !id.isEmpty else {
+            return missingArg(request, name: "id")
+        }
+        guard let stored = core.snippetsStore.snippets.first(where: { $0.id == id }) else {
+            return notFound(request, what: "snippet '\(id)'")
+        }
+        if request.dryRun {
+            return ok(request, data: .object(["action": .string("snippets.delete"), "id": .string(stored.id)]))
+        }
+        do {
+            try await core.snippetsStore.delete(id: stored.id)
+            return ok(request, data: .object(["deleted": .bool(true), "id": .string(stored.id)]))
+        } catch {
+            return internalError(request, message: String(describing: error))
+        }
+    }
+
+    private func handleQuicklinksCreate(_ request: AgentControlRequest, core: AppCore) -> AgentControlResponse {
+        guard let name = request.args["name"]?.stringValue?.trimmingCharacters(in: .whitespacesAndNewlines),
+              !name.isEmpty else {
+            return missingArg(request, name: "name")
+        }
+        guard let rawURL = request.args["url"]?.stringValue?.trimmingCharacters(in: .whitespacesAndNewlines),
+              let scheme = URL(string: rawURL)?.scheme?.lowercased(),
+              Self.allowedQuicklinkSchemes.contains(scheme) else {
+            return invalidArg(request, message: "Quicklink URL must use http, https, or mailto.")
+        }
+        if request.dryRun {
+            return ok(request, data: .object([
+                "action": .string("quicklinks.create"),
+                "name": .string(name),
+                "link": .string(rawURL)
+            ]))
+        }
+        let draft = Quicklink(id: UUID(), name: name, link: rawURL)
+        do {
+            let added = try core.quicklinks.add(draft)
+            core.quicklinkCoordinator.applyQuicklinksPresence()
+            return ok(request, data: quicklinkJSON(added))
+        } catch {
+            return internalError(request, message: String(describing: error))
+        }
+    }
+
+    private func handleQuicklinksDelete(_ request: AgentControlRequest, core: AppCore) -> AgentControlResponse {
+        guard let idString = request.args["id"]?.stringValue, let uuid = UUID(uuidString: idString) else {
+            return missingArg(request, name: "id")
+        }
+        guard core.quicklinks.quicklink(id: uuid) != nil else {
+            return notFound(request, what: "quicklink '\(idString)'")
+        }
+        if request.dryRun {
+            return ok(request, data: .object(["action": .string("quicklinks.delete"), "id": .string(idString)]))
+        }
+        do {
+            try core.quicklinks.remove(id: uuid)
+            core.quicklinkCoordinator.applyQuicklinksPresence()
+            return ok(request, data: .object(["deleted": .bool(true), "id": .string(idString)]))
+        } catch {
+            return internalError(request, message: String(describing: error))
+        }
+    }
+
+    private func handleClipboardCopy(_ request: AgentControlRequest) -> AgentControlResponse {
+        guard let text = request.args["text"]?.stringValue else {
+            return missingArg(request, name: "text")
+        }
+        let concealed = request.args["concealed"]?.boolValue == true
+        if request.dryRun {
+            return ok(request, data: .object([
+                "action": .string("clipboard.copy"),
+                "bytes": .int(Int64(text.utf8.count)),
+                "concealed": .bool(concealed)
+            ]))
+        }
+        let pasteboard = NSPasteboard.general
+        pasteboard.clearContents()
+        pasteboard.setString(text, forType: .string)
+        if concealed {
+            pasteboard.setString("", forType: .init("org.nspasteboard.ConcealedType"))
+            pasteboard.setString("", forType: .init("de.petermaurer.TransientPasteboardType"))
+        }
+        return ok(request, data: .object([
+            "copied": .bool(true),
+            "bytes": .int(Int64(text.utf8.count)),
+            "concealed": .bool(concealed)
+        ]))
+    }
+
+    private func handleClipboardPin(
+        _ request: AgentControlRequest,
+        core: AppCore,
+        pin: Bool
+    ) -> AgentControlResponse {
+        guard let idString = request.args["id"]?.stringValue, let uuid = UUID(uuidString: idString) else {
+            return missingArg(request, name: "id")
+        }
+        guard let item = core.clipboardStore.items.first(where: { $0.id == uuid }) else {
+            return notFound(request, what: "clipboard entry '\(idString)'")
+        }
+        if !request.dryRun && item.isPinned != pin {
+            core.clipboardStore.togglePinned(item)
+        }
+        return ok(request, data: .object(["id": .string(idString), "isPinned": .bool(pin)]))
+    }
+
+    private func handleRoomsSwitch(_ request: AgentControlRequest, core: AppCore) -> AgentControlResponse {
+        guard let target = request.args["target"]?.stringValue, !target.isEmpty else {
+            return missingArg(request, name: "target")
+        }
+        let room = UUID(uuidString: target).flatMap { core.rooms.room(id: $0) }
+            ?? core.rooms.room(named: target)
+        guard let room else { return notFound(request, what: "room '\(target)'") }
+        if !request.dryRun { core.roomCoordinator.enterRoom(id: room.id) }
+        return ok(request, data: .object(["id": .string(room.id.uuidString), "name": .string(room.name)]))
+    }
+
+    private func handleLayoutsApply(_ request: AgentControlRequest, core: AppCore) -> AgentControlResponse {
+        guard let target = request.args["target"]?.stringValue, !target.isEmpty else {
+            return missingArg(request, name: "target")
+        }
+        let layout = UUID(uuidString: target).flatMap { core.windowLayouts.layout(id: $0) }
+            ?? core.windowLayouts.layouts.first { $0.name.caseInsensitiveCompare(target) == .orderedSame }
+        guard let layout else { return notFound(request, what: "layout '\(target)'") }
+        if !request.dryRun { core.windowLayoutCoordinator.runWindowLayout(id: layout.id) }
+        return ok(request, data: .object(["id": .string(layout.id.uuidString), "name": .string(layout.name)]))
+    }
+
+    private func handleWindowMove(_ request: AgentControlRequest, core: AppCore) -> AgentControlResponse {
+        guard let placement = request.args["placement"]?.stringValue, !placement.isEmpty else {
+            return missingArg(request, name: "placement")
+        }
+        guard let preset = WindowCommand.ID(rawValue: placement) else {
+            return invalidArg(request, message: "Unknown window preset '\(placement)'.")
+        }
+        if !request.dryRun { core.windowCommandCoordinator.runWindowCommand(id: preset) }
+        return ok(request, data: .object(["placement": .string(preset.rawValue)]))
+    }
+
+    // MARK: - Tier 3 Implementations
+
+    private func handlePaletteOpen(_ request: AgentControlRequest, core: AppCore) -> AgentControlResponse {
+        let modeName = request.args["mode"]?.stringValue ?? "launcher"
+        guard let mode = PaletteMode(rawValue: modeName) else {
+            return invalidArg(request, message: "Unknown palette mode '\(modeName)'.")
+        }
+        guard Self.isPaletteModeAllowed(mode) else {
             return .failure(
-                id: request.id,
-                channel: channel,
-                command: request.command,
-                dryRun: request.dryRun,
+                id: request.id, channel: channel, command: request.command,
                 error: AgentControlError(
-                    code: .tierDisabled,
-                    message: "Command '\(request.command)' is not yet wired in the read-only MVP dispatcher.",
-                    suggestedFix: "Use Tier 0/1 read-only commands for now; Phase 4 adds write/UI/AI handlers."
+                    code: .hardDenied,
+                    message: "Palette mode '\(modeName)' is permanently blocked by security policy.",
+                    suggestedFix: "Open sensitive vaults directly in the szcast UI."
                 )
             )
+        }
+        let query = request.args["query"]?.stringValue
+        if !request.dryRun {
+            core.paletteCoordinator.togglePalette(mode: mode, seeding: query)
+        }
+        return ok(request, data: .object(["mode": .string(mode.rawValue)]))
+    }
+
+    private func handleQuicklinkOpen(_ request: AgentControlRequest, core: AppCore) -> AgentControlResponse {
+        guard let target = request.args["target"]?.stringValue, !target.isEmpty else {
+            return missingArg(request, name: "target")
+        }
+        let link = UUID(uuidString: target).flatMap { core.quicklinks.quicklink(id: $0) }
+            ?? core.quicklinks.quicklinks.first { $0.name.caseInsensitiveCompare(target) == .orderedSame }
+        guard let link else { return notFound(request, what: "quicklink '\(target)'") }
+        if !request.dryRun {
+            core.quicklinkCoordinator.openQuicklink(id: link.id, filling: "")
+        }
+        return ok(request, data: quicklinkJSON(link))
+    }
+
+    private func handleAppOpen(_ request: AgentControlRequest) -> AgentControlResponse {
+        guard let target = request.args["target"]?.stringValue, !target.isEmpty else {
+            return missingArg(request, name: "target")
+        }
+        guard let appURL = NSWorkspace.shared.urlForApplication(withBundleIdentifier: target) else {
+            return notFound(request, what: "application '\(target)'")
+        }
+        if !request.dryRun {
+            let config = NSWorkspace.OpenConfiguration()
+            NSWorkspace.shared.openApplication(at: appURL, configuration: config)
+        }
+        return ok(request, data: .object(["bundleID": .string(target), "path": .string(appURL.path)]))
+    }
+
+    private func handleShortcutRun(_ request: AgentControlRequest) async -> AgentControlResponse {
+        guard let target = request.args["target"]?.stringValue, !target.isEmpty else {
+            return missingArg(request, name: "target")
+        }
+        do {
+            let list = try await AppleShortcutRunner.list()
+            guard let shortcut = list.first(where: {
+                $0.id.uuidString.caseInsensitiveCompare(target) == .orderedSame
+                    || $0.name.caseInsensitiveCompare(target) == .orderedSame
+            }) else {
+                return notFound(request, what: "Apple Shortcut '\(target)'")
+            }
+            if !request.dryRun {
+                try await AppleShortcutRunner.run(id: shortcut.id)
+            }
+            return ok(request, data: .object([
+                "id": .string(shortcut.id.uuidString),
+                "name": .string(shortcut.name)
+            ]))
+        } catch {
+            return internalError(request, message: String(describing: error))
+        }
+    }
+
+    private func handleCommandRun(_ request: AgentControlRequest, core: AppCore) -> AgentControlResponse {
+        guard let target = request.args["target"]?.stringValue, !target.isEmpty else {
+            return missingArg(request, name: "target")
+        }
+        guard let commandID = CommandID(rawValue: target) else {
+            return notFound(request, what: "command '\(target)'")
+        }
+        guard Self.isCommandAllowed(commandID) else {
+            return .failure(
+                id: request.id, channel: channel, command: request.command,
+                error: AgentControlError(
+                    code: .hardDenied,
+                    message: "Command '\(target)' is permanently blocked by security policy.",
+                    suggestedFix: "Use the szcast app UI directly."
+                )
+            )
+        }
+        if !request.dryRun {
+            core.launcherCoordinator.runCommand(commandID)
+        }
+        return ok(request, data: .object(["id": .string(commandID.rawValue)]))
+    }
+
+    private func handleAIPrompt(_ request: AgentControlRequest, core: AppCore) async -> AgentControlResponse {
+        guard let text = request.args["text"]?.stringValue?.trimmingCharacters(in: .whitespacesAndNewlines),
+              !text.isEmpty else {
+            return missingArg(request, name: "text")
+        }
+        if request.dryRun {
+            return ok(request, data: .object([
+                "action": .string("ai.prompt"),
+                "promptBytes": .int(Int64(text.utf8.count))
+            ]))
+        }
+        do {
+            let answer = try await core.runWorkflowAIPrompt(text)
+            return ok(request, data: .object(["output": .string(truncate(answer, maxBytes: Self.fullContentLimit))]))
+        } catch {
+            return internalError(request, message: String(describing: error))
         }
     }
 
@@ -469,6 +986,28 @@ final class AgentControlDispatcher {
         )
     }
 
+    private func invalidArg(_ request: AgentControlRequest, message: String) -> AgentControlResponse {
+        .failure(
+            id: request.id, channel: channel, command: request.command,
+            error: AgentControlError(
+                code: .invalidInput,
+                message: message,
+                suggestedFix: "Run 'szcast-cli schema \(request.command)' to inspect valid values."
+            )
+        )
+    }
+
+    private func conflict(_ request: AgentControlRequest, message: String) -> AgentControlResponse {
+        .failure(
+            id: request.id, channel: channel, command: request.command,
+            error: AgentControlError(
+                code: .conflictOrBusy,
+                message: message,
+                suggestedFix: "Re-read state and retry."
+            )
+        )
+    }
+
     private func notFound(_ request: AgentControlRequest, what: String) -> AgentControlResponse {
         .failure(
             id: request.id, channel: channel, command: request.command,
@@ -478,6 +1017,28 @@ final class AgentControlDispatcher {
                 suggestedFix: "Run the corresponding list command to get valid IDs."
             )
         )
+    }
+
+    private func internalError(_ request: AgentControlRequest, message: String) -> AgentControlResponse {
+        .failure(
+            id: request.id, channel: channel, command: request.command,
+            error: AgentControlError(
+                code: .internalError,
+                message: message,
+                suggestedFix: "Inspect szcast logs and retry."
+            )
+        )
+    }
+
+    private func focusStatusJSON(_ focus: FocusTimerCoordinator) -> JSONValue {
+        .object([
+            "mode": .string(String(describing: focus.mode)),
+            "status": .string(String(describing: focus.status)),
+            "remainingSeconds": .int(Int64(focus.remainingSeconds)),
+            "totalSeconds": .int(Int64(focus.totalSeconds)),
+            "isActive": .bool(focus.isActive),
+            "formattedRemaining": .string(focus.formattedRemaining)
+        ])
     }
 
     private func clipboardJSON(_ item: ClipboardItem, maxText: Int) -> JSONValue {
