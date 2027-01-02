@@ -596,7 +596,9 @@ run clipboard-text-test    Szcast/Features/Clipboard/Model/*.swift Szcast/Platfo
                            Szcast/Features/Clipboard/Service/ClipboardTextIndexer.swift \
                            Szcast/Features/Clipboard/Service/ClipboardTextWorker.swift \
                            Szcast/Platform/ProcessExit.swift
-run pasteboard-test        Szcast/Platform/PasteboardFiles.swift \
+run pasteboard-test        Szcast/Platform/AppPaths.swift \
+                           Szcast/Platform/EphemeralHTTP.swift \
+                           Szcast/Platform/PasteboardFiles.swift \
                            Szcast/Platform/QuickLookPolicy.swift \
                            Szcast/Platform/AccessibilityText.swift \
                            Szcast/Features/Dictation/Model/RemoteDesktopPasteMode.swift \

@@ -1,4 +1,3 @@
-import AppKit
 import Carbon.HIToolbox
 
 /// The bindings a fresh install starts with.
@@ -10,22 +9,16 @@ import Carbon.HIToolbox
 /// four. Spellings match `KeyShortcut.hyperChord(includesShift: true)`.
 enum DefaultHotKeys {
     /// The chord every default shares: Hyper with shift, the built-in setting.
-    static var hyperModifiers: NSEvent.ModifierFlags {
-        KeyShortcut.hyperChord(includesShift: true)
+    static var hyperCarbonModifiers: Int {
+        controlKey | optionKey | shiftKey | cmdKey
     }
 
     static func combo(_ keyCode: Int) -> HotKeyBinding {
-        .combo(
-            KeyShortcut(
-                carbonKeyCode: keyCode,
-                carbonModifiers: KeyShortcut.carbonModifiers(from: hyperModifiers)))
+        .combo(KeyShortcut(carbonKeyCode: keyCode, carbonModifiers: hyperCarbonModifiers))
     }
 
     static func optionShiftCombo(_ keyCode: Int) -> HotKeyBinding {
-        .combo(
-            KeyShortcut(
-                carbonKeyCode: keyCode,
-                carbonModifiers: KeyShortcut.carbonModifiers(from: [.option, .shift])))
+        .combo(KeyShortcut(carbonKeyCode: keyCode, carbonModifiers: optionKey | shiftKey))
     }
 
     /// Search Snippets, window halves, maximise and reasonable size.

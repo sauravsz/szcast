@@ -103,6 +103,15 @@ extension AppCore {
                 default: break
                 }
             }
+            paletteCoordinator.onPaletteHidden = { [weak self] in
+                guard let self else { return }
+                self.autofillCoordinator.closePicker()
+                self.inputSourceSwitcher.endSession()
+                self.calendarCoordinator.paletteDidHide()
+                self.roomCoordinator.paletteDidHide()
+                StatsMonitor.shared.isDashboardActive = false
+                self.clipboardStore.setTextSearchActive(false)
+            }
             updateCoordinator.applyEnabled()
             calendarCoordinator.applyEnabled()
             applyExtendedFeaturesPresence()
@@ -110,9 +119,9 @@ extension AppCore {
             Task { await emojiIndex.load(languages: SystemLanguages.preferred) }
             currencyRates.start()
             systemsReaderService.startBackgroundTranscriptSync()
-            memoryPressureMonitor = SystemMemoryPressureMonitor {
+            memoryPressureMonitor = SystemMemoryPressureMonitor { [weak self] in
                 IconCache.clearMemory()
-                ExtensionIconCache.clearMemory()
+                self?.extensions.clearMemory()
                 NoteImageCache.clear()
                 ClipboardLinkPreviewCache.shared.clearMemory()
                 StatsProcessIconCache.shared.clearMemory()

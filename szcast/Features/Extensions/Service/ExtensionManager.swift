@@ -169,6 +169,11 @@ final class ExtensionManager: ExtensionRuntimeDelegate, ExtensionHostContext {
     var hasActiveForegroundSession: Bool { sessionID != nil }
     var hasActiveBackgroundSession: Bool { backgroundSessionID != nil }
 
+    func clearMemory() {
+        ExtensionIconCache.clearMemory()
+        ExtensionBundleCache.shared.clear()
+    }
+
     func isCurrent(_ lease: SessionLease) -> Bool {
         isCurrent(
             owner: lease.ownerID,

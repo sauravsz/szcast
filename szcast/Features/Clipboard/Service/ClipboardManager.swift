@@ -1,4 +1,5 @@
 import AppKit
+import CryptoKit
 
 @MainActor
 final class ClipboardManager {
@@ -262,5 +263,298 @@ final class ClipboardManager {
         guard let html = pasteboard.data(forType: .html), html.count <= maxImportedHTMLBytes
         else { return nil }
         return NSAttributedString(html: html, documentAttributes: nil)?.string
+    }
+}
+
+@MainActor
+@Observable
+final class ClipboardLinkPreviewCache {
+    static let shared = ClipboardLinkPreviewCache()
+
+    struct Entry: Sendable {
+        let metadata: ClipboardLinkMetadata
+        let image: NSImage?
+        let favicon: NSImage?
+    }
+
+    private final class EntryBox {
+        let entry: Entry
+        init(_ entry: Entry) { self.entry = entry }
+    }
+
+    private let cache: NSCache<NSURL, EntryBox> = {
+        let cache = NSCache<NSURL, EntryBox>()
+        cache.countLimit = 80
+        cache.totalCostLimit = 48 * 1024 * 1024
+        return cache
+    }()
+    private var inFlight: [URL: Task<Entry?, Never>] = [:]
+
+    private init() {}
+
+    func cached(for url: URL) -> Entry? {
+        cache.object(forKey: url as NSURL)?.entry
+    }
+
+    func clearMemory() {
+        cache.removeAllObjects()
+    }
+
+    func prefetch(url: URL) {
+        guard cache.object(forKey: url as NSURL) == nil, inFlight[url] == nil else { return }
+        _ = startFetch(for: url)
+    }
+
+    func load(url: URL) async -> Entry? {
+        if let hit = cache.object(forKey: url as NSURL)?.entry { return hit }
+        if let existing = inFlight[url] { return await existing.value }
+        let task = startFetch(for: url)
+        return await task.value
+    }
+
+    private func startFetch(for url: URL) -> Task<Entry?, Never> {
+        let task = Task<Entry?, Never> { [weak self] in
+            let fetched = await Self.fetchAndCache(url: url)
+            await MainActor.run {
+                guard let self else { return }
+                self.inFlight[url] = nil
+                if let fetched {
+                    self.storeInMemory(fetched, for: url)
+                }
+            }
+            return fetched
+        }
+        inFlight[url] = task
+        return task
+    }
+
+    private func storeInMemory(_ entry: Entry, for url: URL) {
+        let cost = Self.imageCost(entry.image) + Self.imageCost(entry.favicon) + 1_024
+        cache.setObject(EntryBox(entry), forKey: url as NSURL, cost: cost)
+    }
+
+    private static func imageCost(_ image: NSImage?) -> Int {
+        guard let image else { return 0 }
+        let repBytes = image.representations.reduce(0) { sum, rep in
+            if let bitmap = rep as? NSBitmapImageRep {
+                return sum + max(0, bitmap.bytesPerRow * bitmap.pixelsHigh)
+            }
+            return sum
+        }
+        if repBytes > 0 { return repBytes }
+        if let cg = image.cgImage(forProposedRect: nil, context: nil, hints: nil) {
+            return max(1, cg.bytesPerRow * cg.height)
+        }
+        return max(1, Int(image.size.width * image.size.height * 4))
+    }
+
+    private nonisolated static var cacheDirectory: URL {
+        AppPaths.caches().appending(path: "ClipboardLinkPreviews", directoryHint: .isDirectory)
+    }
+
+    private nonisolated static func cacheKey(for url: URL) -> String {
+        let digest = SHA256.hash(data: Data(url.absoluteString.utf8))
+        return digest.map { String(format: "%02x", $0) }.joined()
+    }
+
+    private nonisolated static let maxDiskEntries = 150
+    private nonisolated static let maxDiskBytes: Int64 = 64 * 1024 * 1024
+    private nonisolated static let maxHTMLBytes = 262_144
+    private nonisolated static let maxImageBytes = 4 * 1024 * 1024
+    private nonisolated static let requestTimeout: TimeInterval = 6.0
+    private nonisolated static let resourceTimeout: TimeInterval = 8.0
+    private nonisolated static let userAgent =
+        "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 Safari/605.1.15"
+
+    private nonisolated static func fetchAndCache(url: URL) async -> Entry? {
+        guard EphemeralHTTP.isPublicHTTPURL(url) else { return nil }
+        let key = cacheKey(for: url)
+        let dir = cacheDirectory
+        let metaURL = dir.appending(path: "\(key).json")
+        let imageFileURL = dir.appending(path: "\(key).img")
+        let faviconFileURL = dir.appending(path: "\(key).fav")
+
+        if let data = try? Data(contentsOf: metaURL),
+           let meta = try? JSONDecoder().decode(ClipboardLinkMetadata.self, from: data) {
+            if let modified = (try? metaURL.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate,
+               Date().timeIntervalSince(modified) > 3_600
+            {
+                try? FileManager.default.setAttributes([.modificationDate: Date()], ofItemAtPath: metaURL.path)
+            }
+            let hero = (try? Data(contentsOf: imageFileURL)).flatMap { NSImage(data: $0) }
+            let fav = (try? Data(contentsOf: faviconFileURL)).flatMap { NSImage(data: $0) }
+            return Entry(metadata: meta, image: hero, favicon: fav)
+        }
+
+        guard let html = await fetchHTMLPrefix(url: url, maxBytes: maxHTMLBytes) else {
+            return nil
+        }
+
+        let metadata = ClipboardLinkMetadata.parse(html: html, baseURL: url)
+        let hasUsefulContent = metadata.title != nil || metadata.summary != nil || metadata.imageURL != nil
+        guard hasUsefulContent else { return nil }
+
+        async let heroDataTask: Data? = {
+            guard let imageURL = metadata.imageURL else { return nil }
+            return await fetchImageData(url: imageURL)
+        }()
+        async let favDataTask = fetchFaviconData(for: metadata.faviconURL, host: url.host)
+        let heroData = await heroDataTask
+        let favData = await favDataTask
+
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        if let encoded = try? JSONEncoder().encode(metadata) {
+            try? encoded.write(to: metaURL, options: .atomic)
+        }
+        if let heroData { try? heroData.write(to: imageFileURL, options: .atomic) }
+        if let favData { try? favData.write(to: faviconFileURL, options: .atomic) }
+        pruneDiskCache(in: dir)
+
+        return Entry(
+            metadata: metadata,
+            image: heroData.flatMap { NSImage(data: $0) },
+            favicon: favData.flatMap { NSImage(data: $0) }
+        )
+    }
+
+    private nonisolated static func pruneDiskCache(in dir: URL) {
+        let fm = FileManager.default
+        let keys: [URLResourceKey] = [.contentModificationDateKey, .fileSizeKey]
+        guard let files = try? fm.contentsOfDirectory(
+            at: dir, includingPropertiesForKeys: keys, options: [.skipsHiddenFiles]
+        ) else { return }
+        var metaStems = Set<String>()
+        var metas: [(url: URL, stem: String, modified: Date, bytes: Int64)] = []
+        var companions: [String: [(url: URL, bytes: Int64)]] = [:]
+        for file in files {
+            let ext = file.pathExtension
+            let stem = file.deletingPathExtension().lastPathComponent
+            let vals = try? file.resourceValues(forKeys: Set(keys))
+            let size = Int64(vals?.fileSize ?? 0)
+            if ext == "json" {
+                metaStems.insert(stem)
+                metas.append((file, stem, vals?.contentModificationDate ?? .distantPast, size))
+            } else if ext == "img" || ext == "fav" {
+                companions[stem, default: []].append((file, size))
+            }
+        }
+        for (stem, items) in companions where !metaStems.contains(stem) {
+            for item in items { try? fm.removeItem(at: item.url) }
+            companions.removeValue(forKey: stem)
+        }
+        var totalBytes = metas.reduce(Int64(0)) { sum, meta in
+            sum + meta.bytes + (companions[meta.stem]?.reduce(0) { $0 + $1.bytes } ?? 0)
+        }
+        guard metas.count > maxDiskEntries || totalBytes > maxDiskBytes else { return }
+        metas.sort { $0.modified < $1.modified }
+        var remaining = metas.count
+        for meta in metas {
+            guard remaining > maxDiskEntries || totalBytes > maxDiskBytes else { break }
+            try? fm.removeItem(at: meta.url)
+            totalBytes -= meta.bytes
+            for item in companions[meta.stem] ?? [] {
+                try? fm.removeItem(at: item.url)
+                totalBytes -= item.bytes
+            }
+            remaining -= 1
+        }
+    }
+
+    private nonisolated static func fetchHTMLPrefix(
+        url: URL,
+        maxBytes: Int
+    ) async -> String? {
+        guard maxBytes > 0, EphemeralHTTP.isPublicHTTPURL(url), let host = url.host else {
+            return nil
+        }
+        let isPublic = await Task.detached(priority: .utility) {
+            EphemeralHTTP.resolvesToPublicIP(host)
+        }.value
+        guard isPublic else { return nil }
+
+        var request = URLRequest(url: url)
+        request.cachePolicy = .reloadIgnoringLocalCacheData
+        request.timeoutInterval = requestTimeout
+        request.setValue(userAgent, forHTTPHeaderField: "User-Agent")
+        request.setValue("text/html,application/xhtml+xml", forHTTPHeaderField: "Accept")
+
+        let session = EphemeralHTTP.makeSession(
+            timeout: requestTimeout,
+            resourceTimeout: resourceTimeout
+        )
+        defer { session.invalidateAndCancel() }
+
+        guard let (bytes, response) = try? await session.bytes(for: request),
+              let http = response as? HTTPURLResponse,
+              (200...299).contains(http.statusCode)
+        else { return nil }
+
+        if let mime = http.mimeType?.lowercased(), !mime.contains("html") && !mime.contains("xml") {
+            return nil
+        }
+
+        var buffer = Data()
+        buffer.reserveCapacity(min(maxBytes, 32_768))
+        var chunk = [UInt8]()
+        chunk.reserveCapacity(4_096)
+        do {
+            for try await byte in bytes {
+                chunk.append(byte)
+                if chunk.count >= 4_096 {
+                    buffer.append(contentsOf: chunk.prefix(maxBytes - buffer.count))
+                    chunk.removeAll(keepingCapacity: true)
+                    if buffer.count >= maxBytes { break }
+                }
+            }
+            if !chunk.isEmpty, buffer.count < maxBytes {
+                buffer.append(contentsOf: chunk.prefix(maxBytes - buffer.count))
+            }
+        } catch {
+            if error is CancellationError { return nil }
+            if !chunk.isEmpty, buffer.count < maxBytes {
+                buffer.append(contentsOf: chunk.prefix(maxBytes - buffer.count))
+            }
+            if buffer.isEmpty { return nil }
+        }
+        return String(data: buffer, encoding: .utf8) ?? String(data: buffer, encoding: .isoLatin1)
+    }
+
+    private nonisolated static func fetchImageData(url: URL) async -> Data? {
+        var request = URLRequest(url: url)
+        request.cachePolicy = .reloadIgnoringLocalCacheData
+        request.timeoutInterval = requestTimeout
+        request.setValue(userAgent, forHTTPHeaderField: "User-Agent")
+        request.setValue("image/*,*/*;q=0.8", forHTTPHeaderField: "Accept")
+
+        guard let (data, _) = try? await EphemeralHTTP.fetchBoundedData(
+            for: request,
+            maxBytes: maxImageBytes,
+            timeout: requestTimeout
+        ),
+              data.count > 64,
+              NSImage(data: data) != nil
+        else { return nil }
+        return data
+    }
+
+    private nonisolated static func fetchFaviconData(
+        for primaryURL: URL?,
+        host: String?
+    ) async -> Data? {
+        if let primaryURL, let data = await fetchImageData(url: primaryURL) {
+            return data
+        }
+        if let host {
+            var components = URLComponents(string: "https://www.google.com/s2/favicons")
+            components?.queryItems = [
+                URLQueryItem(name: "domain", value: host),
+                URLQueryItem(name: "sz", value: "64")
+            ]
+            if let googleURL = components?.url,
+               let data = await fetchImageData(url: googleURL) {
+                return data
+            }
+        }
+        return nil
     }
 }

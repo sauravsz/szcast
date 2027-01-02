@@ -423,4 +423,16 @@ enum SettingsBackupCoverage {
         AppSettingsKey.displayTweaksV1Migrated.rawValue:
             "One-time migration marker for Display Tweaks 0–100 slider scale."
     ]
+
+    /// Standalone `UserDefaults` keys owned outside `AppSettingsKey` (not included in portable backups).
+    static let nonAppSettingsKeys: [String: String] = [
+        "extensionStoreOnlyInstalls":
+            "Extension install provenance policy local to this Mac.",
+        "extensionAppearances":
+            "Per-extension appearance overrides tied to installed extension IDs on this Mac.",
+        "encryptedBackupSchedule.v1":
+            "Scheduled backup cadence and destination metadata local to this Mac.",
+        "roomMinimumSize":
+            "Minimum window room dimensions calibrated to this Mac's displays."
+    ]
 }

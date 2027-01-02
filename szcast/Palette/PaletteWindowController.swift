@@ -8,6 +8,7 @@ import SwiftUI
 final class PaletteWindowController: NSObject, NSWindowDelegate {
     private unowned let core: AppCore
     private var panel: PalettePanel?
+    var onHidden: (() -> Void)?
     private(set) var previousApp: NSRunningApplication?
     /// Our key window at summon time, so hiding hands focus back to Settings, not a stale app.
     private(set) weak var previousOwnWindow: NSWindow?
@@ -390,15 +391,9 @@ final class PaletteWindowController: NSObject, NSWindowDelegate {
         // A hide and re-show can coalesce into one SwiftUI visibility update.
         panel?.onDismissMenu?()
         InheritedKey.suppress { panel?.orderOut(nil) }
-        // Never rebuild a full vault while the picker is still on screen.
-        core.autofillCoordinator.closePicker()
         commandEscapeTap.disable()
-        core.inputSourceSwitcher.endSession()
-        core.calendarCoordinator.paletteDidHide()
-        core.roomCoordinator.paletteDidHide()
-        StatsMonitor.shared.isDashboardActive = false
+        onHidden?()
         core.palette.noteVisible(false)
-        core.clipboardStore.setTextSearchActive(false)
         // Forms are transient, and stale composition would swallow later Escape keys.
         if core.totpStore.isFormActive { core.totpStore.cancelActiveFlow() }
         core.palette.isComposing = false

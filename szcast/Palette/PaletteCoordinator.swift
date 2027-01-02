@@ -14,6 +14,11 @@ final class PaletteCoordinator {
     var onLauncherShown: (() -> Void)?
     /// Screens that snapshot other apps re-read them on every open, a restored one included.
     var onScreenOpening: ((PaletteMode) -> Void)?
+    /// Feature cleanup that runs when the palette hides, owned by `AppCore+Lifecycle`.
+    var onPaletteHidden: (() -> Void)? {
+        get { windowController.onHidden }
+        set { windowController.onHidden = newValue }
+    }
 
     init(
         palette: PaletteState,

@@ -1,4 +1,3 @@
-import AppKit
 import Foundation
 
 enum SnippetTemplateEngine {
@@ -128,12 +127,11 @@ enum SnippetTemplateEngine {
     static func expandPrompt(
         _ prompt: String,
         selection: String = "",
-        clipboard: String? = nil,
+        clipboard: String = "",
         userArguments: [String: String] = [:]
     ) -> String {
-        let clip = clipboard ?? (NSPasteboard.general.string(forType: .string) ?? "")
         let context = ExpansionContext(
-            clipboard: clip,
+            clipboard: clipboard,
             selection: selection,
             now: Date(),
             calendar: .current,

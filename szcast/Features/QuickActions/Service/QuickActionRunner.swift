@@ -44,7 +44,10 @@ final class QuickActionRunner {
     ) async throws -> String {
         let rawInstructions = QuickActionPrompt.instructions(
             for: action, override: instructionOverride)
-        var instructions = SnippetTemplateEngine.expandPrompt(rawInstructions, selection: selection)
+        var instructions = SnippetTemplateEngine.expandPrompt(
+            rawInstructions,
+            selection: selection,
+            clipboard: NSPasteboard.general.string(forType: .string) ?? "")
         if let appContext = appContext?.trimmingCharacters(in: .whitespacesAndNewlines), !appContext.isEmpty {
             instructions = "[Active Application: \(appContext)]\n\n" + instructions
         }
