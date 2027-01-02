@@ -302,7 +302,21 @@ struct CompletionConfigTest {
         let clear = input(.globalLocal, #"{"rex_hosts":[]}"#)
         expect(CompletionConfig.resolve(inputs: [global, clear]).rexHosts.isEmpty, "an explicit empty list clears mappings")
 
+        let defaults = input(.global, #"{"snippets":{"shared":"global","manual":"keep"}}"#, prefix: .tabtype)
+        let personal = input(.globalLocal, #"""
+            {"snippets":{"shared":"personal"},"app_snippets":{"Rex":{"app":"keep"}}}
+            """#)
         for layer in CompletionConfigLayer.allCases where layer.isProjectLayer {
+            let overlay = input(layer, #"{"snippets":{"shared":"project","private":"project"}}"#)
+            let layered = CompletionConfig.resolve(inputs: [overlay, personal, global, defaults])
+            let nonlocal = layered.snippets(forBundleID: nil, appName: "Rex", includeProject: false)
+            expect(Set(nonlocal.map(\.key)) == ["shared", "manual", "app"], "nonlocal Rex excludes \(layer) snippets")
+            expect(nonlocal.first { $0.key == "shared" }?.expand == "personal", "restore global-local override")
+            expect(layered.rexHosts.first?.ssh == "work.local", "host mapping remains available")
+            let resumed = layered.snippets(forBundleID: nil, appName: "Rex", includeProject: true)
+            expect(resumed.first { $0.key == "shared" }?.expand == "project" && resumed.contains { $0.key == "private" },
+                   "local Rex resumes project snippets without reloading")
+
             let project = input(layer, #"""
                 {"trigger":"!!","app_snippets":{"Editor":[{"key":"x","expand":"bad"}]},
                  "rex_hosts":[{"server":"Work Mac","ssh":"other.local"}],"case_sensitive":true}
@@ -701,6 +715,9 @@ struct CompletionConfigTest {
             try write(
                 """
                 max_branch_age_days = 60
+                providers = ["files", "git"]
+                snippets = { shared = "global" }
+                rex_hosts = [{ server = "Studio", ssh = "studio.local" }]
                 popup_position = "center"
                 [app_popup_positions]
                 "com.apple.Terminal" = "top-right"
@@ -709,33 +726,48 @@ struct CompletionConfigTest {
             try write(
                 """
                 case_sensitive = true
+                snippets = { shared = "personal" }
                 max_branch_age_days = 30
                 """,
                 to: home.appendingPathComponent(".config/szcast/completion.local.toml"))
             try write(
                 """
                 include_paths = ["docs"]
+                providers = []
+                snippets = { shared = "project", private = "local" }
                 max_branch_age_days = 20
                 """,
                 to: worktree.appendingPathComponent(".szcast-completion.toml"))
             try write(
                 """
                 include_paths = ["main-local"]
+                custom_providers = [{ id = "local", command = "fixture" }]
                 max_branch_age_days = 10
                 """,
                 to: mainRepo.appendingPathComponent(".szcast-completion.local.toml"))
             try write(
                 """
                 include_paths = ["wt-local"]
+                case_sensitive = false
                 max_branch_age_days = 5
                 """,
                 to: worktree.appendingPathComponent(".szcast-completion.local.toml"))
 
-            let loader = CompletionConfigLoader(homeDirectory: home, projectRoot: worktree)
-            let result = loader.loadNow()
+            let loader = CompletionConfigLoader(homeDirectory: home)
+            var reloads = 0
+            loader.onChange = { _ in reloads += 1 }
+            loader.start()
+            defer { loader.stop() }
+            let globals = loader.lastResult
+            guard let result = loader.setProjectRoot(worktree) else {
+                expect(false, "entering a worktree loads its configuration")
+                return
+            }
             expect(result.mainCheckoutRoot?.path == expectedMain, "loader discovers mainCheckoutRoot")
             expect(result.config.maxBranchAgeDays == 5, "worktree .local > main .local > worktree > global .local > global")
-            expect(result.config.caseSensitive == true, "globalLocal inherited")
+            expect(result.config.caseSensitive == false && result.config.providers == [], "worktree overrides globals")
+            expect(result.config.customProviders.first?.id == "local", "main checkout contributes a custom provider")
+            expect(result.config.snippets.contains { $0.key == "private" }, "project snippet present locally")
             expect(
                 result.config.includePaths == ["docs", "main-local", "wt-local"],
                 "main .local and worktree .local both append to committed project include_paths"
@@ -748,6 +780,20 @@ struct CompletionConfigTest {
                 result.config.popupPosition(forBundleID: "com.apple.Notes") == .center,
                 "global popup_position fallback"
             )
+
+            let nonlocal = loader.setProjectRoot(nil)
+            expect(nonlocal == globals && loader.lastResult == globals, "unavailable pane restores only global layers")
+            expect(nonlocal?.config.providers == ["files", "git"], "remote request uses global providers")
+            expect(nonlocal?.config.caseSensitive == true && nonlocal?.config.maxBranchAgeDays == 30,
+                   "remote matching and branch age use personal settings")
+            expect(nonlocal?.config.snippets.map(\.expand) == ["personal"], "personal snippet restored without local keys")
+            expect(nonlocal?.config.rexHosts.first?.ssh == "studio.local", "explicit mapping remains available")
+            expect(loader.setProjectRoot(nil) == nil, "unavailable to remote needs no second reload")
+            loader.reload()
+            expect(loader.lastResult == globals && reloads == 1, "nonlocal reload cannot revive worktree settings")
+            expect(loader.setProjectRoot(worktree) == result, "returning to local restores every worktree layer")
+            expect(loader.setProjectRoot(worktree) == nil, "unchanged local root avoids a reload")
+            expect(reloads == 1, "root transitions never reenter the reload callback")
         } catch {
             expect(false, "worktree test failed: \(error)")
         }

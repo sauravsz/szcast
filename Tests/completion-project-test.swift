@@ -451,7 +451,52 @@ struct CompletionProjectTest {
         let res = await resolver.resolve(app: nonTerminal)
         expect(res.cwd == nil && res.source == "none", "non-terminal returns nil CWD cleanly")
 
+        var gate = RexCLI.ActionGate()
+        expect(gate.begin(), "first Rex action begins")
+        expect(!gate.begin() && !gate.begin(), "repeat actions cannot clear or bypass a busy Rex gate")
+        gate.finish()
+        expect(gate.begin(), "a completed or cancelled action releases the Rex gate")
+        gate.finish()
+
+        let emptyListing = Data(#"{"sessions":[]}"#.utf8)
+        expect(RexCLI.parseSessions(emptyListing) == [], "an empty server is a successful listing")
+        expect(RexCLI.parseSessions(Data("not JSON".utf8)) == nil, "malformed listings are failures, not empty")
+        expect(RexCLI.parseSessions(Data("{}".utf8)) == nil, "missing sessions must not imply an empty server")
         let tempPath = FileManager.default.temporaryDirectory.standardizedFileURL.path
+        let sessions = RexCLI.parseSessions(Data(#"[{"session_id":"s1","label":"Work"},{"session_id":"s2"}]"#.utf8))
+        expect(sessions?.map(\.sessionID) == ["s1", "s2"], "Rex session order and unlabeled sessions")
+        expect(RexCLI.parseSessions(Data(#"[{"session_id":""}]"#.utf8)) == nil, "reject missing session identity")
+        let duplicates = Data(#"[{"session_id":"s1"},{"session_id":"s1"}]"#.utf8)
+        expect(RexCLI.parseSessions(duplicates) == nil, "reject duplicate session IDs")
+        let folder = URL(fileURLWithPath: "/Projects/Notes — A & B; $HOME", isDirectory: true)
+        expect(
+            RexCLI.Action.newSession.arguments(sessionID: nil, folder: folder) == ["new", "--cwd", folder.path],
+            "Rex receives a single literal directory argument")
+        expect(
+            RexCLI.Action.tabInFolder.arguments(sessionID: "s2", folder: folder)
+                == ["window", "new", "--session", "s2", "--cwd", folder.path],
+            "new tab targets the chosen session and folder")
+        expect(RexCLI.Action.tabInFolder.arguments(sessionID: "s1", folder: nil) == nil, "missing folder cancels")
+        expect(RexCLI.Action.newTab.arguments(sessionID: nil, folder: nil) == nil, "never guess a session")
+        for (action, direction) in [(RexCLI.Action.splitRight, "right"), (.splitBelow, "below")] {
+            expect(
+                action.arguments(sessionID: "s2", folder: nil) == ["split", "--split=\(direction)", "--session", "s2"],
+                "split direction and session")
+        }
+        let nonlocal = Data(#"{"pwd":"file://example.invalid\#(tempPath)","child":{"cwd":"/"}}"#.utf8)
+        expect(TerminalContextResolver.parseRexPwdCWD(from: nonlocal) == nil, "Reject nonlocal Rex file URLs")
+
+        let inherited = ["REX_BLOCK": "stale", "REX_SERVER": "other", "PATH": "/bin", "KEEP_REX_KEY": "test"]
+        expect(
+            CompletionProcessEnvironment.rex.applying(to: inherited) == ["PATH": "/bin", "KEEP_REX_KEY": "test"],
+            "Rex probes strip only inherited Rex targeting variables")
+        expect(CompletionProcessEnvironment.inherited.applying(to: inherited) == inherited, "SSH environment unchanged")
+
+        let remoteProcess = Data(#"{"server_name":"unmapped","foreground":{"cwd":"\#(tempPath)"}}"#.utf8)
+        let remotePwd = Data(#"{"remote":{"address":"other"},"pwd":"\#(tempPath)"}"#.utf8)
+        expect(TerminalContextResolver.parseRexProcessCWD(from: remoteProcess) == nil, "Reject remote process CWD")
+        expect(TerminalContextResolver.parseRexPwdCWD(from: remotePwd) == nil, "Reject remote pwd fallback")
+
         let rexProcessJSON = Data("""
         {"foreground":{"pid":100,"cwd":"\(tempPath)"},"ancestors":[{"pid":50,"cwd":"/"}],"child":{"pid":1,"cwd":"/"}}
         """.utf8)
@@ -459,6 +504,45 @@ struct CompletionProjectTest {
             TerminalContextResolver.parseRexProcessCWD(from: rexProcessJSON)?.path == tempPath,
             "rex process JSON parses foreground.cwd"
         )
+
+        let missing = tempPath + "/missing-" + UUID().uuidString
+        let ancestorJSON = Data("""
+        {"foreground":{"cwd":"\(missing)"},"ancestors":[{"cwd":"\(missing)"},{"cwd":"\(tempPath)"}],
+         "child":{"cwd":"/"}}
+        """.utf8)
+        expect(
+            TerminalContextResolver.parseRexProcessCWD(from: ancestorJSON)?.path == tempPath,
+            "Rex uses the first existing ancestor when the foreground directory was removed")
+        if let pane = RexRemotePaneContext.parse(from: ancestorJSON) {
+            let directory = await TerminalContextResolver.localRexDirectory(pane)
+            expect(directory?.path == tempPath && pane.cwd == missing, "Local fallback keeps the original pane CWD")
+        } else {
+            expect(false, "Rex ancestor fixture must parse")
+        }
+        let childJSON = Data(#"{"foreground":{"cwd":"\#(missing)"},"child":{"cwd":"\#(tempPath)"}}"#.utf8)
+        expect(
+            TerminalContextResolver.parseRexProcessCWD(from: childJSON)?.path == tempPath,
+            "Rex uses an existing child directory when no ancestor is available")
+        let unmapped = Data(#"{"server_name":"other","ancestors":[{"cwd":"\#(tempPath)"}]}"#.utf8)
+        expect(TerminalContextResolver.parseRexProcessCWD(from: unmapped) == nil, "Never use a remote ancestor")
+
+        let mixedPwd = Data("""
+        {"pwd":"\(tempPath)","foreground":{"cwd":"/"},"ancestors":[{"cwd":"/"}],"child":{"cwd":"/"}}
+        """.utf8)
+        expect(TerminalContextResolver.parseRexPwdCWD(from: mixedPwd)?.path == tempPath,
+               "Rex pwd ignores foreground, ancestor and child directories")
+        for response in [
+            #"{"child":{"cwd":"/"}}"#,
+            #"{"pwd":42,"child":{"cwd":"/"}}"#,
+            #"{"pwd":"relative","child":{"cwd":"/"}}"#,
+            #"{"pwd":"\#(missing)","child":{"cwd":"/"}}"#,
+            #"{"pwd":"/","server_name":"other"}"#,
+            #"{"pwd":"/","foreground":{"argv":["ssh","other"]}}"#,
+            #"{"pwd":"/","foreground":{"argv":["mosh","other"]}}"#
+        ] {
+            expect(TerminalContextResolver.parseRexPwdCWD(from: Data(response.utf8)) == nil,
+                   "Reject invalid or remote Rex pwd response: \(response)")
+        }
 
         let rexPwdJSON = Data(#"{"pwd":"file://localhost\#(tempPath)"}"#.utf8)
         expect(
@@ -483,6 +567,82 @@ struct CompletionProjectTest {
         let elapsed = ContinuousClock.now - start
         expect(output?.timedOut == true, "subprocess timeout marks output as timedOut")
         expect(elapsed < .seconds(2), "subprocess timeout terminates promptly (elapsed \(elapsed))")
+
+        // Unified Rex binary precedence matches CompletionRemoteSession.
+        let fakeHome = "/tmp/rex-home"
+        let fakeBundled = RexExecutableLocator.bundledPath(homeDirectory: fakeHome)
+        let fakePathRex = "/tmp/bin/rex"
+        expect(
+            RexCLI.executable(
+                homeDirectory: fakeHome,
+                environment: ["PATH": "/tmp/bin"],
+                isExecutable: { $0 == fakeBundled || $0 == fakePathRex }
+            )?.path == fakeBundled,
+            "RexCLI prefers bundled Rex Server over PATH rex"
+        )
+
+        // Injectable RexClient & resolveRexPwd use shared RemoteProcessRunning and strip REX_*.
+        actor RecordingRunner: RemoteProcessRunning {
+            struct Call: Sendable {
+                let executablePath: String
+                let arguments: [String]
+                let environment: CompletionProcessEnvironment
+            }
+            var calls: [Call] = []
+            var queue: [RemoteProcessOutput] = []
+            func enqueue(_ output: RemoteProcessOutput) { queue.append(output) }
+            func run(
+                executablePath: String,
+                arguments: [String],
+                environment: CompletionProcessEnvironment,
+                stdinData: Data?,
+                timeout: TimeInterval,
+                maxOutputBytes: Int
+            ) async -> RemoteProcessOutput {
+                calls.append(Call(executablePath: executablePath, arguments: arguments, environment: environment))
+                if queue.isEmpty {
+                    return RemoteProcessOutput(status: .exited(1), stdout: Data(), stderr: Data())
+                }
+                return queue.removeFirst()
+            }
+            func snapshot() -> [Call] { calls }
+        }
+
+        let recording = RecordingRunner()
+        let client = LiveRexClient(runner: recording, executablePathProvider: { fakeBundled })
+        let cancelled = await client.perform(.tabInFolder, sessionID: "s1", folder: nil)
+        expect(!cancelled, "Missing folder cancels perform without invoking runner")
+        let cancelledCalls = await recording.snapshot()
+        expect(cancelledCalls.isEmpty, "Cancelled perform makes zero subprocess calls")
+
+        await recording.enqueue(RemoteProcessOutput(
+            status: .exited(0),
+            stdout: Data(#"[{"session_id":"s1","label":"Work"}]"#.utf8),
+            stderr: Data()))
+        let loaded = await client.sessions()
+        expect(loaded?.map(\.sessionID) == ["s1"], "LiveRexClient decodes sessions")
+
+        await recording.enqueue(RemoteProcessOutput(status: .exited(1), stdout: Data(), stderr: Data()))
+        let failedPerform = await client.perform(.newTab, sessionID: "s1", folder: nil)
+        expect(!failedPerform, "Failed perform returns false")
+        let clientCalls = await recording.snapshot()
+        expect(clientCalls.count == 2, "Failed perform is never retried (sessions + 1 perform)")
+        expect(clientCalls.allSatisfy { $0.environment == .rex }, "LiveRexClient strips inherited REX_* env")
+
+        let pwdRunner = RecordingRunner()
+        await pwdRunner.enqueue(RemoteProcessOutput(
+            status: .exited(0),
+            stdout: Data(#"{"pwd":"\#(tempPath)"}"#.utf8),
+            stderr: Data()))
+        let resolvedPwd = await TerminalContextResolver.resolveRexPwd(
+            timeout: 0.5, runner: pwdRunner, rexExecutablePath: fakeBundled)
+        expect(resolvedPwd?.path == tempPath, "resolveRexPwd returns local pwd directory")
+        let pwdCalls = await pwdRunner.snapshot()
+        expect(
+            pwdCalls.count == 1 && pwdCalls[0].arguments.prefix(3) == ["block", "call", "pwd"],
+            "resolveRexPwd runs only block call pwd (never a duplicate block call process)"
+        )
+        expect(pwdCalls[0].environment == .rex, "resolveRexPwd strips inherited REX_* env")
     }
 
     private static func testFoldersFrontmatterBlockAndPriority() async {

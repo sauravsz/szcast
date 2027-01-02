@@ -370,6 +370,10 @@ struct DeepLinkTests {
     }
 
     static func consentChecks() {
+        let rexActions: [CommandID] = [.rexNewSession, .rexNewTab, .rexTabInFolder, .rexSplitRight, .rexSplitBelow]
+        for action in rexActions {
+            expect(DeepLinkConsentPolicy.requiresConsent(.command(action)), "Rex mutations require consent")
+        }
         expect(
             !DeepLinkConsentPolicy.requiresConsent(.command(.clipboardHistory)),
             "opening a szcast screen runs without asking")

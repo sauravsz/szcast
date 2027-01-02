@@ -35,8 +35,10 @@ if [ "$per_file_count" -lt "$MIN_STRINGS_FILES" ]; then
 fi
 
 CATALOG="szcast/Resources/Localizable.xcstrings"
-TMP_CATALOG="$(mktemp -t szcast-localizable.XXXXXX.xcstrings)"
-trap 'rm -f "$TMP_CATALOG"' EXIT
+# xcstringstool matches the table by filename. Randomize the directory, not the table.
+TMP_DIR="$(mktemp -d "$DERIVED/sync.XXXXXX")"
+TMP_CATALOG="$TMP_DIR/${CATALOG##*/}"
+trap 'rm -rf "$TMP_DIR"' EXIT
 cp "$CATALOG" "$TMP_CATALOG"
 
 # Count stale keys before sync so we catch Xcode regressions that mark the whole catalog stale.
@@ -71,6 +73,5 @@ if [ "$TOTAL_AFTER" -eq 0 ] || { [ "${SYNC_STRINGS_ALLOW_LARGE_PRUNE:-0}" != "1"
 fi
 
 mv "$TMP_CATALOG" "$CATALOG"
-trap - EXIT
 
 node Scripts/check-localizations.js

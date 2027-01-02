@@ -1,5 +1,165 @@
 import Foundation
 
+/// A launcher can inherit another pane's targeting variables. Never forward them to Rex.
+enum CompletionProcessEnvironment: Equatable, Sendable {
+    case inherited, rex
+
+    func applying(to values: [String: String]) -> [String: String] {
+        switch self {
+        case .inherited: values
+        case .rex: values.filter { !$0.key.hasPrefix("REX_") }
+        }
+    }
+}
+
+/// Single authoritative `rex` binary lookup shared by routing, CWD resolution, and launcher actions.
+/// Prefers the bundled Rex Server executable before `PATH` and standard Homebrew/system locations.
+enum RexExecutableLocator {
+    static let bundledRelativePath =
+        "Library/Application Support/com.superlogical.rex/RexServer/Versions/Current/"
+        + "Rex Server.app/Contents/MacOS/rex"
+
+    static func bundledPath(homeDirectory: String) -> String {
+        let base = homeDirectory.hasSuffix("/") ? String(homeDirectory.dropLast()) : homeDirectory
+        return "\(base)/\(bundledRelativePath)"
+    }
+
+    static func resolve(
+        homeDirectory: String,
+        environment: [String: String],
+        isExecutable: (String) -> Bool
+    ) -> String? {
+        var candidates: [String] = [bundledPath(homeDirectory: homeDirectory)]
+        if let pathEnv = environment["PATH"] {
+            for dir in pathEnv.split(separator: ":") where !dir.isEmpty {
+                candidates.append("\(dir)/rex")
+            }
+        }
+        candidates.append(contentsOf: [
+            "/opt/homebrew/bin/rex",
+            "/usr/local/bin/rex",
+            "/usr/bin/rex"
+        ])
+
+        var seen: Set<String> = []
+        for path in candidates where seen.insert(path).inserted {
+            if isExecutable(path) {
+                return path
+            }
+        }
+        return nil
+    }
+}
+
+/// Only a confirmed local pane may use laptop paths, providers or a pinned project.
+enum RexPaneRoute: Equatable, Sendable {
+    case local
+    case remote(SSHRemoteSessionSpec)
+    case unavailable
+
+    var sshSpec: SSHRemoteSessionSpec? {
+        if case .remote(let spec) = self { return spec }
+        return nil
+    }
+}
+
+/// Parsed metadata describing the focused Rex terminal pane.
+struct RexRemotePaneContext: Equatable, Sendable {
+    let serverName: String?
+    let serverAddress: String?
+    // Keep the reported CWD for remote helpers. Only local resolution may check candidates on disk.
+    let cwdCandidates: [String]
+    var cwd: String? { cwdCandidates.first }
+    let foregroundArgs: [String]?
+    let hasRemoteMetadata: Bool
+
+    func route(mappings: [RexHostMapping]) -> RexPaneRoute {
+        for candidate in [serverName, serverAddress].compactMap({ $0 }) {
+            if let mapping = RexHostMapping.match(server: candidate, in: mappings) {
+                let tokens = mapping.ssh.split(whereSeparator: { $0.isWhitespace }).map(String.init)
+                if let spec = CompletionRemoteProtocol.classifySSHSession(args: tokens).spec {
+                    return .remote(spec)
+                }
+            }
+        }
+        guard !hasRemoteMetadata else { return .unavailable }
+        if let args = foregroundArgs, let session = CompletionRemoteProtocol.classifyRexForeground(args: args) {
+            guard let spec = session.spec else { return .unavailable }
+            return .remote(spec)
+        }
+        if let cwd, cwd.hasPrefix("file://"), let host = URL(string: cwd)?.host,
+            !host.isEmpty, host.lowercased() != "localhost"
+        {
+            return .unavailable
+        }
+        return cwd != nil || foregroundArgs != nil ? .local : .unavailable
+    }
+
+    /// Parses Rex `block call process` JSON output for server identity, CWD, and foreground argv.
+    static func parse(from data: Data) -> RexRemotePaneContext? {
+        guard let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
+            return nil
+        }
+
+        let serverObj = obj["server"] as? [String: Any]
+        let remoteObj = obj["remote"] as? [String: Any]
+
+        let serverName = firstNonEmptyString([
+            obj["server_name"] as? String,
+            serverObj?["name"] as? String,
+            remoteObj?["name"] as? String,
+            obj["server"] as? String,
+            obj["remote"] as? String
+        ])
+        let serverAddress = firstNonEmptyString([
+            obj["server_address"] as? String,
+            obj["address"] as? String,
+            serverObj?["address"] as? String,
+            serverObj?["url"] as? String,
+            serverObj?["host"] as? String,
+            remoteObj?["address"] as? String,
+            remoteObj?["host"] as? String
+        ])
+
+        var candidates: [String?] = []
+        var fgArgs: [String]?
+        if let fg = obj["foreground"] as? [String: Any] {
+            candidates.append(fg["cwd"] as? String)
+            if let argv = fg["argv"] as? [String], !argv.isEmpty {
+                fgArgs = argv
+            } else if let args = fg["args"] as? [String], !args.isEmpty {
+                fgArgs = args
+            } else if let command = firstNonEmptyString([fg["command"] as? String]) {
+                fgArgs = command.split(whereSeparator: { $0.isWhitespace }).map(String.init)
+            }
+        }
+        if let ancestors = obj["ancestors"] as? [[String: Any]] {
+            candidates.append(contentsOf: ancestors.map { $0["cwd"] as? String })
+        }
+        candidates.append((obj["child"] as? [String: Any])?["cwd"] as? String)
+        candidates.append(obj["pwd"] as? String)
+
+        return RexRemotePaneContext(
+            serverName: serverName,
+            serverAddress: serverAddress,
+            cwdCandidates: candidates.compactMap { firstNonEmptyString([$0]) },
+            foregroundArgs: fgArgs,
+            hasRemoteMetadata: serverName != nil || serverAddress != nil || remoteObj != nil
+                || serverObj != nil || (obj["remote"] as? Bool) == true)
+    }
+
+    private static func firstNonEmptyString(_ candidates: [String?]) -> String? {
+        for candidate in candidates {
+            if let trimmed = candidate?.trimmingCharacters(in: .whitespacesAndNewlines),
+                !trimmed.isEmpty
+            {
+                return trimmed
+            }
+        }
+        return nil
+    }
+}
+
 /// Validated direct passwordless SSH destination extracted from terminal foreground arguments.
 struct SSHRemoteSessionSpec: Equatable, Sendable {
     let destination: String
@@ -438,6 +598,14 @@ enum CompletionRemoteProtocol {
     ]
 
     // MARK: - SSH Command-Line Classifier
+
+    /// Unlike mappings, foreground argv must name a known remote executable. A shell name is not a host.
+    fileprivate static func classifyRexForeground(args: [String]) -> SSHSessionClassification? {
+        guard let first = args.first else { return nil }
+        let executable = basename(of: first).lowercased()
+        guard executable == "ssh" || unsupportedBinaries.contains(executable) else { return nil }
+        return classifySSHSession(args: args)
+    }
 
     /// Classifies `args` (with or without leading executable name) for direct passwordless SSH eligibility.
     static func classifySSHSession(args: [String]) -> SSHSessionClassification {

@@ -333,6 +333,13 @@ if [ "${1:-}" = "--exec" ]; then
             fi
         fi
     fi
+    # The scanner rejects hidden ancestors, including a hidden TMPDIR. Only its private,
+    # self-cleaning synthetic fixture needs a visible parent; leave logs and binaries in BIN.
+    if [ "$name" = dictation-source-scanner-test ] && [ -z "${SZCAST_SCANNER_FIXTURE_DIR:-}" ]; then
+        case "$(cd "$BIN" && pwd -P)/" in
+            */.*/*) export SZCAST_SCANNER_FIXTURE_DIR="$PWD" ;;
+        esac
+    fi
     { time "$BIN/$name" > "$BIN/$name.log" 2>&1; } 2> "$BIN/$name.time" &
     pid=$!
     # macOS ships no `timeout`, so the worker polls; a wedged harness must fail, not stall.
@@ -1698,6 +1705,7 @@ run completion-project-test  szcast/Features/Snippets/Model/Snippet.swift \
                            szcast/Features/Completion/Model/CompletionRemoteProtocol.swift \
                            szcast/Features/Completion/Model/CompletionConfig.swift \
                            szcast/Features/Completion/Model/CompletionPathMatcher.swift \
+                           szcast/Features/Completion/Service/CompletionRemoteSession.swift \
                            szcast/Features/Completion/Service/TerminalContextResolver.swift \
                            szcast/Features/Completion/Service/CompletionProjectScanner.swift
 run completion-provider-test szcast/Features/Snippets/Model/Snippet.swift \

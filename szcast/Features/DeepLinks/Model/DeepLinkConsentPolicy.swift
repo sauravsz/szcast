@@ -50,6 +50,7 @@ enum DeepLinkConsentPolicy {
             .toneProfessional, .toneCasual, .toneDirect, .toneAcademic, .toneDiplomatic,
             .explain, .findActionItems, .convertTypeScript, .slackReply, .emailReply, .summarizeYouTube,
             .pasteSequentially, .openCamera,
+            .rexNewSession, .rexNewTab, .rexTabInFolder, .rexSplitRight, .rexSplitBelow,
             .joinNextMeeting, .copyMeetingLink, .openInCalendar, .captureWindowLayout, .captureScreenText,
             .askAIAboutScreenArea, .scanQRCode, .openInBrowser,
             .runShellCommand, .totp, .generateDuckAddress, .cleanKeyboard, .keesz, .bitwarden, .recordMeeting,

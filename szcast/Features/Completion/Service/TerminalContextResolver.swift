@@ -33,6 +33,7 @@ struct TerminalCWDResult: Equatable, Sendable {
 /// Protocol enabling deterministic unit tests and non-blocking injection into `CompletionCoordinator`.
 protocol TerminalContextResolving: Sendable {
     func resolve(app: TerminalAppDescriptor?) async -> TerminalCWDResult
+    func resolveRexPwd() async -> URL?
 }
 
 extension TerminalContextResolving {
@@ -40,6 +41,8 @@ extension TerminalContextResolving {
         let descriptor = app.map(TerminalAppDescriptor.init(app:))
         return await resolve(app: descriptor)
     }
+
+    func resolveRexPwd() async -> URL? { nil }
 }
 
 /// Bounded, non-shell-interpolating subprocess runner shared by completion services.
@@ -58,6 +61,7 @@ enum CompletionSubprocess {
         executableURL: URL,
         arguments: [String],
         currentDirectoryURL: URL? = nil,
+        environment: [String: String]? = nil,
         timeout: TimeInterval = 0.7,
         maxOutputBytes: Int = 524_288
     ) async -> Output? {
@@ -65,6 +69,7 @@ enum CompletionSubprocess {
         process.executableURL = executableURL
         process.arguments = arguments
         process.currentDirectoryURL = currentDirectoryURL
+        if let environment { process.environment = environment }
         process.standardInput = FileHandle.nullDevice
 
         let outPipe = Pipe()
@@ -368,6 +373,134 @@ private final class BoundedProcessSession: @unchecked Sendable {
     }
 }
 
+/// Rex server actions use argv, never terminal input. A launcher process may inherit
+/// REX_BLOCK from an unrelated shell, so explicitly scope every tab and split.
+/// Injectable Rex session/mutation seam backed by the shared process-group runner.
+protocol RexClient: Sendable {
+    func sessions() async -> [RexCLI.Session]?
+    func perform(_ action: RexCLI.Action, sessionID: String?, folder: URL?) async -> Bool
+}
+
+struct LiveRexClient: RexClient {
+    private let runner: any RemoteProcessRunning
+    private let executablePathProvider: @Sendable () -> String?
+    private let timeout: TimeInterval
+
+    init(
+        runner: any RemoteProcessRunning = SystemRemoteProcessRunner(),
+        executablePathProvider: @escaping @Sendable () -> String? = { RexCLI.executable()?.path },
+        timeout: TimeInterval = 2.5
+    ) {
+        self.runner = runner
+        self.executablePathProvider = executablePathProvider
+        self.timeout = timeout
+    }
+
+    func sessions() async -> [RexCLI.Session]? {
+        guard let output = await run(["ls", "--json", "--short=false"]) else { return nil }
+        return RexCLI.parseSessions(output)
+    }
+
+    func perform(_ action: RexCLI.Action, sessionID: String?, folder: URL?) async -> Bool {
+        guard let args = action.arguments(sessionID: sessionID, folder: folder) else { return false }
+        return await run(args) != nil
+    }
+
+    private func run(_ arguments: [String]) async -> Data? {
+        guard !Task.isCancelled, let executablePath = executablePathProvider() else { return nil }
+        let output = await runner.run(
+            executablePath: executablePath,
+            arguments: arguments + ["--autostart=false", "--timeout", "2s"],
+            environment: .rex,
+            stdinData: nil,
+            timeout: timeout,
+            maxOutputBytes: 131_072)
+        guard !Task.isCancelled, output.succeeded else { return nil }
+        return output.stdout
+    }
+}
+
+enum RexCLI {
+    /// Owned by the main-actor launcher. A repeat must not spawn a second mutation.
+    struct ActionGate {
+        private var pending = false
+
+        mutating func begin() -> Bool {
+            guard !pending else { return false }
+            pending = true
+            return true
+        }
+
+        mutating func finish() { pending = false }
+    }
+
+    struct Session: Decodable, Equatable, Sendable {
+        let sessionID: String
+        let label: String?
+
+        enum CodingKeys: String, CodingKey {
+            case sessionID = "session_id"
+            case label
+        }
+    }
+
+    enum Action: Sendable {
+        case newSession, newTab, tabInFolder, splitRight, splitBelow
+
+        var needsFolder: Bool { self == .newSession || self == .tabInFolder }
+
+        func arguments(sessionID: String?, folder: URL?) -> [String]? {
+            var args: [String]
+            switch self {
+            case .newSession: args = ["new"]
+            case .newTab, .tabInFolder: args = ["window", "new"]
+            case .splitRight: args = ["split", "--split=right"]
+            case .splitBelow: args = ["split", "--split=below"]
+            }
+            if self != .newSession {
+                guard let sessionID, !sessionID.isEmpty else { return nil }
+                args += ["--session", sessionID]
+            }
+            if needsFolder {
+                guard let folder, folder.isFileURL else { return nil }
+                args += ["--cwd", folder.path]
+            }
+            return args
+        }
+    }
+
+    static func executable(
+        homeDirectory: String = FileManager.default.homeDirectoryForCurrentUser.path,
+        environment: [String: String] = ProcessInfo.processInfo.environment,
+        isExecutable: (String) -> Bool = { FileManager.default.isExecutableFile(atPath: $0) }
+    ) -> URL? {
+        RexExecutableLocator.resolve(
+            homeDirectory: homeDirectory,
+            environment: environment,
+            isExecutable: isExecutable
+        ).map(URL.init(fileURLWithPath:))
+    }
+
+    static func parseSessions(_ data: Data) -> [Session]? {
+        struct Listing: Decodable { let sessions: [Session] }
+        let decoder = JSONDecoder()
+        let rows = (try? decoder.decode([Session].self, from: data))
+            ?? (try? decoder.decode(Listing.self, from: data))?.sessions
+        guard let rows, rows.allSatisfy({ !$0.sessionID.isEmpty }),
+            Set(rows.map(\.sessionID)).count == rows.count
+        else { return nil }
+        return rows
+    }
+
+    static func sessions() async -> [Session]? {
+        await LiveRexClient().sessions()
+    }
+
+    static func perform(_ action: Action, sessionID: String?, folder: URL?) async -> Bool {
+        await LiveRexClient().perform(action, sessionID: sessionID, folder: folder)
+    }
+}
+
 /// Resolves the frontmost terminal app's working directory off-main with strict timeouts.
 struct TerminalContextResolver: TerminalContextResolving, Sendable {
     private enum TerminalKind: String, Sendable {
@@ -397,13 +530,15 @@ struct TerminalContextResolver: TerminalContextResolving, Sendable {
             return .none
         }
 
-        let timeout = probeTimeout
-        return await Task.detached(priority: .userInitiated) {
-            await Self.resolveDetached(app: app, kind: kind, timeout: timeout)
-        }.value
+        return await Self.probe(app: app, kind: kind, timeout: probeTimeout)
     }
 
-    private static func resolveDetached(
+    func resolveRexPwd() async -> URL? {
+        await Self.resolveRexPwd(timeout: probeTimeout)
+    }
+
+    // Stay in the scan task so cancelling it also terminates a pending CLI probe.
+    @concurrent private static func probe(
         app: TerminalAppDescriptor,
         kind: TerminalKind,
         timeout: TimeInterval
@@ -412,9 +547,9 @@ struct TerminalContextResolver: TerminalContextResolving, Sendable {
 
         switch kind {
         case .rex:
-            if let cwd = await resolveRexCWD(timeout: timeout) {
-                return TerminalCWDResult(cwd: cwd, source: "rex")
-            }
+            // A failed or remote Rex probe must not fall through to a local tmux or child shell.
+            guard let cwd = await resolveRexCWD(timeout: timeout) else { return .none }
+            return TerminalCWDResult(cwd: cwd, source: "rex")
         case .iterm2:
             if let cwd = await resolveITerm2CWD(timeout: timeout) {
                 return TerminalCWDResult(cwd: cwd, source: "iterm2")
@@ -482,68 +617,67 @@ struct TerminalContextResolver: TerminalContextResolving, Sendable {
 
     // MARK: - CLI & AppleScript Probes
 
-    private static func resolveRexCWD(timeout: TimeInterval) async -> URL? {
-        let homeRex = FileManager.default.homeDirectoryForCurrentUser
-            .appendingPathComponent(
-                "Library/Application Support/com.superlogical.rex/RexServer/Versions/Current/"
-                    + "Rex Server.app/Contents/MacOS/rex")
-            .path
-        guard let rexURL = CompletionSubprocess.findExecutable(named: "rex", extraPaths: [homeRex]) else {
-            return nil
-        }
+    static func resolveRexPwd(
+        timeout: TimeInterval,
+        runner: any RemoteProcessRunning = SystemRemoteProcessRunner(),
+        rexExecutablePath: String? = nil
+    ) async -> URL? {
+        guard !Task.isCancelled,
+            let rexPath = rexExecutablePath ?? RexCLI.executable()?.path
+        else { return nil }
+        let msTimeout = "\(Int(max(100, min(timeout, 0.8) * 1000)))ms"
+        let output = await runner.run(
+            executablePath: rexPath,
+            arguments: ["block", "call", "pwd", "--autostart=false", "--timeout", msTimeout],
+            environment: .rex,
+            stdinData: nil,
+            timeout: timeout,
+            maxOutputBytes: 524_288)
+        guard output.succeeded, !Task.isCancelled else { return nil }
+        return parseRexPwdCWD(from: output.stdout)
+    }
+
+    private static func resolveRexCWD(
+        timeout: TimeInterval,
+        runner: any RemoteProcessRunning = SystemRemoteProcessRunner(),
+        rexExecutablePath: String? = nil
+    ) async -> URL? {
+        guard !Task.isCancelled,
+            let rexPath = rexExecutablePath ?? RexCLI.executable()?.path
+        else { return nil }
         let msTimeout = "\(Int(max(100, min(timeout, 0.8) * 1000)))ms"
 
-        if let output = await CompletionSubprocess.run(
-            executableURL: rexURL,
+        let process = await runner.run(
+            executablePath: rexPath,
             arguments: ["block", "call", "process", "--autostart=false", "--timeout", msTimeout],
-            timeout: timeout),
-            output.succeeded,
-            let cwd = parseRexProcessCWD(from: output.stdout)
-        {
-            return cwd
-        }
+            environment: .rex,
+            stdinData: nil,
+            timeout: timeout,
+            maxOutputBytes: 524_288)
+        guard process.succeeded, !Task.isCancelled,
+            let pane = RexRemotePaneContext.parse(from: process.stdout), pane.route(mappings: []) == .local
+        else { return nil }
+        if let cwd = firstLocalDirectory(in: pane) { return cwd }
+        guard !Task.isCancelled else { return nil }
 
-        if let output = await CompletionSubprocess.run(
-            executableURL: rexURL,
-            arguments: ["block", "call", "pwd", "--autostart=false", "--timeout", msTimeout],
-            timeout: timeout),
-            output.succeeded,
-            let cwd = parseRexPwdCWD(from: output.stdout)
-        {
-            return cwd
-        }
-        return nil
+        return await resolveRexPwd(timeout: timeout, runner: runner, rexExecutablePath: rexPath)
     }
 
     static func parseRexProcessCWD(from data: Data) -> URL? {
-        guard let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
-            return nil
-        }
-        if let fg = obj["foreground"] as? [String: Any],
-            let cwd = validatedDirectoryURL(from: fg["cwd"] as? String)
-        {
-            return cwd
-        }
-        if let ancestors = obj["ancestors"] as? [[String: Any]] {
-            for ancestor in ancestors {
-                if let cwd = validatedDirectoryURL(from: ancestor["cwd"] as? String) {
-                    return cwd
-                }
-            }
-        }
-        if let child = obj["child"] as? [String: Any],
-            let cwd = validatedDirectoryURL(from: child["cwd"] as? String)
-        {
-            return cwd
-        }
-        return nil
+        guard let pane = RexRemotePaneContext.parse(from: data), pane.route(mappings: []) == .local else { return nil }
+        return firstLocalDirectory(in: pane)
     }
 
     static func parseRexPwdCWD(from data: Data) -> URL? {
-        guard let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
-            return nil
+        struct Response: Decodable {
+            let pwd: String
         }
-        return validatedDirectoryURL(from: obj["pwd"] as? String)
+
+        guard let response = try? JSONDecoder().decode(Response.self, from: data),
+            let pane = RexRemotePaneContext.parse(from: data), pane.route(mappings: []) == .local,
+            !Task.isCancelled
+        else { return nil }
+        return validatedRexDirectory(from: response.pwd)
     }
 
     private static func resolveITerm2CWD(timeout: TimeInterval) async -> URL? {
@@ -698,6 +832,28 @@ struct TerminalContextResolver: TerminalContextResolving, Sendable {
         let path = withUnsafeBytes(of: info.pvi_cdir.vip_path) { raw -> String in
             let bytes = raw.prefix(while: { $0 != 0 })
             return String(bytes: bytes, encoding: .utf8) ?? ""
+        }
+        return validatedDirectoryURL(from: path)
+    }
+
+    @concurrent static func localRexDirectory(_ pane: RexRemotePaneContext) async -> URL? {
+        guard pane.route(mappings: []) == .local else { return nil }
+        return firstLocalDirectory(in: pane)
+    }
+
+    private static func firstLocalDirectory(in pane: RexRemotePaneContext) -> URL? {
+        for candidate in pane.cwdCandidates {
+            guard !Task.isCancelled else { return nil }
+            if let url = validatedRexDirectory(from: candidate) { return url }
+        }
+        return nil
+    }
+
+    private static func validatedRexDirectory(from raw: String?) -> URL? {
+        guard let path = raw?.trimmingCharacters(in: .whitespacesAndNewlines), !path.utf8.contains(0) else { return nil }
+        if path.hasPrefix("file://") {
+            guard let url = URL(string: path), (url.host ?? "").isEmpty || url.host?.lowercased() == "localhost"
+            else { return nil }
         }
         return validatedDirectoryURL(from: path)
     }

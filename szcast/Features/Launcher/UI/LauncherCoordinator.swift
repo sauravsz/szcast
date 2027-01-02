@@ -3,6 +3,10 @@ import AppKit
 /// Owns launcher activation: the one funnel from a palette row to whatever the entry's kind runs.
 @MainActor
 final class LauncherCoordinator {
+    private var rexActionGate = RexCLI.ActionGate()
+    private let rexClient: any RexClient
+    private let chooseRexFolder: @MainActor (String) async -> URL?
+    private var rexTask: Task<Void, Never>?
     private let ranking: LauncherRankingStore
     private let windowController: PaletteWindowController
     private let paletteCoordinator: PaletteCoordinator
@@ -39,7 +43,9 @@ final class LauncherCoordinator {
         notesCoordinator: NotesCoordinator,
         extensionCoordinator: ExtensionCoordinator,
         calendarCoordinator: CalendarCoordinator,
-        core: AppCore
+        core: AppCore,
+        rexClient: any RexClient = LiveRexClient(),
+        chooseRexFolder: (@MainActor (String) async -> URL?)? = nil
     ) {
         self.ranking = ranking
         self.windowController = windowController
@@ -58,6 +64,17 @@ final class LauncherCoordinator {
         self.extensionCoordinator = extensionCoordinator
         self.calendarCoordinator = calendarCoordinator
         self.core = core
+        self.rexClient = rexClient
+        self.chooseRexFolder = chooseRexFolder ?? { title in
+            let panel = NSOpenPanel()
+            panel.title = title
+            panel.canChooseDirectories = true
+            panel.canChooseFiles = false
+            panel.allowsMultipleSelection = false
+            NSApp.activate(ignoringOtherApps: true)
+            guard await panel.begin() == .OK else { return nil }
+            return panel.url
+        }
     }
 
     // MARK: - Activation
@@ -236,6 +253,11 @@ final class LauncherCoordinator {
             fileSearchCoordinator.show(query: searchQuery ?? "")
         case .searchMenuItems:
             menuSearchCoordinator.show(query: searchQuery ?? "")
+        case .rexNewSession: runRex(.newSession, title: id.name)
+        case .rexNewTab: runRex(.newTab, title: id.name)
+        case .rexTabInFolder: runRex(.tabInFolder, title: id.name)
+        case .rexSplitRight: runRex(.splitRight, title: id.name)
+        case .rexSplitBelow: runRex(.splitBelow, title: id.name)
         case .switchWindows:
             if let searchQuery, !searchQuery.isEmpty {
                 windowSwitchCoordinator.show(query: searchQuery)
@@ -475,7 +497,78 @@ final class LauncherCoordinator {
         }
     }
 
-    /// A shortcut runs these with nothing open, where a plain hide would still reset palette state.
+    func cancelPendingRexAction() {
+        rexTask?.cancel()
+    }
+
+    private func runRex(_ action: RexCLI.Action, title: String) {
+        guard rexActionGate.begin() else {
+            core.showMessage(String(localized: "A Rex action is already in progress."))
+            return
+        }
+        dismissPalette()
+        let client = rexClient
+        let chooseFolder = chooseRexFolder
+        rexTask = Task { [weak self] in
+            guard let self else { return }
+            defer {
+                self.rexActionGate.finish()
+                self.rexTask = nil
+            }
+            var sessionID: String?
+            if action != .newSession {
+                let listing = await client.sessions()
+                guard !Task.isCancelled else { return }
+                guard let sessions = listing else {
+                    core.showMessage(
+                        String(localized: "Couldn’t load Rex sessions. Check that Rex is running."), tone: .danger)
+                    return
+                }
+                guard !sessions.isEmpty else {
+                    core.showMessage(String(localized: "No Rex sessions found. Open Rex and try again."), tone: .danger)
+                    return
+                }
+                guard let selected = await chooseRexSession(sessions) else { return }
+                sessionID = selected.sessionID
+            }
+            var folder: URL?
+            if action.needsFolder {
+                guard let url = await chooseFolder(title) else { return }
+                folder = url
+            }
+            guard !Task.isCancelled else { return }
+            // A timeout may follow a successful creation. Never retry a mutation automatically.
+            guard await client.perform(action, sessionID: sessionID, folder: folder) else {
+                core.showMessage(String(localized: "Check Rex before trying again."), tone: .danger)
+                return
+            }
+            let message = action == .newSession ? String(localized: "Rex session created. Select it in Rex.") : title
+            core.showMessage(message, tone: .success)
+        }
+    }
+
+    private func chooseRexSession(_ sessions: [RexCLI.Session]) async -> RexCLI.Session? {
+        if sessions.count == 1 { return sessions.first }
+        var remaining = sessions[...]
+        while !remaining.isEmpty {
+            let page = Array(remaining.prefix(5))
+            remaining = remaining.dropFirst(page.count)
+            var options = page.map { session in
+                let label = session.label?.prefix(36) ?? "Rex"
+                return DialogAction(title: "\(label) · \(session.sessionID.suffix(8))")
+            }
+            if !remaining.isEmpty { options.append(DialogAction(title: String(localized: "Show More"))) }
+            options.append(DialogAction(title: String(localized: "Cancel"), role: .cancel))
+            let index = await core.choose(
+                title: String(localized: "Choose a Rex Session"), message: nil, symbol: "terminal",
+                options: options, defaultIndex: 0)
+            if page.indices.contains(index) { return page[index] }
+            guard index == page.count, !remaining.isEmpty else { return nil }
+        }
+        return nil
+    }
+
+    /// A shortcut runs with nothing open, where a plain hide would still reset palette state.
     private func dismissPalette() {
         guard paletteCoordinator.isVisible else { return }
         paletteCoordinator.hidePalette(restoreFocus: false)
@@ -675,7 +768,8 @@ final class LauncherCoordinator {
         switch owner {
         case .general:
             switch CommandCatalog.command(for: app) {
-            case .switchWindows, .switchWindowsBackwards:
+            case .switchWindows, .switchWindowsBackwards, .rexNewSession, .rexNewTab, .rexTabInFolder,
+                .rexSplitRight, .rexSplitBelow:
                 return rowTarget(.generalNavigationCommands, for: app)
             case .searchMenuItems:
                 return rowTarget(.generalMenuSearch, for: app)

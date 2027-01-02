@@ -153,6 +153,7 @@ struct CompletionResolvedConfig: Equatable, Sendable {
     var includePaths: [String]?
     var appearance: CompletionAppearance
     var snippets: [CompletionSnippetRecord]
+    private let globalSnippets: [CompletionSnippetRecord]
     var appSnippets: [String: [CompletionSnippetRecord]]
     var customProviders: [CompletionRawProviderConfig]
     var rexHosts: [RexHostMapping]
@@ -172,6 +173,7 @@ struct CompletionResolvedConfig: Equatable, Sendable {
         includePaths: [String]? = nil,
         appearance: CompletionAppearance = .init(),
         snippets: [CompletionSnippetRecord] = [],
+        globalSnippets: [CompletionSnippetRecord]? = nil,
         appSnippets: [String: [CompletionSnippetRecord]] = [:],
         customProviders: [CompletionRawProviderConfig] = [],
         rexHosts: [RexHostMapping] = [],
@@ -190,6 +192,7 @@ struct CompletionResolvedConfig: Equatable, Sendable {
         self.includePaths = includePaths
         self.appearance = appearance
         self.snippets = snippets
+        self.globalSnippets = globalSnippets ?? snippets
         self.appSnippets = appSnippets
         self.customProviders = customProviders
         self.rexHosts = rexHosts
@@ -199,7 +202,12 @@ struct CompletionResolvedConfig: Equatable, Sendable {
     }
 
     /// Returns global/project snippets merged with app-scoped snippets for `bundleID` or `appName`.
-    func snippets(forBundleID bundleID: String?, appName: String? = nil) -> [CompletionSnippetRecord] {
+    func snippets(
+        forBundleID bundleID: String?,
+        appName: String? = nil,
+        includeProject: Bool = true
+    ) -> [CompletionSnippetRecord] {
+        let base = includeProject ? snippets : globalSnippets
         var matched: [CompletionSnippetRecord] = []
         if let appName, !appName.isEmpty {
             let nameMatched = appSnippets[appName]
@@ -215,8 +223,8 @@ struct CompletionResolvedConfig: Equatable, Sendable {
                 matched = CompletionConfig.mergeSnippets(base: matched, overlay: idMatched)
             }
         }
-        guard !matched.isEmpty else { return snippets }
-        return CompletionConfig.mergeSnippets(base: snippets, overlay: matched)
+        guard !matched.isEmpty else { return base }
+        return CompletionConfig.mergeSnippets(base: base, overlay: matched)
     }
 
     /// Returns the effective popup position for `bundleID`, falling back to global config and then `fallback`.
@@ -388,6 +396,7 @@ enum CompletionConfig {
         var localIncludePaths: [String] = []
         var appearance = CompletionAppearance()
         var snippets: [CompletionSnippetRecord] = []
+        var globalSnippets: [CompletionSnippetRecord] = []
         var appSnippets: [String: [CompletionSnippetRecord]] = [:]
         var customProviders: [CompletionRawProviderConfig] = []
         var rexHosts: [RexHostMapping] = []
@@ -610,6 +619,8 @@ enum CompletionConfig {
                         input: input,
                         warnings: &warnings)
                     snippets = mergeSnippets(base: snippets, overlay: parsed)
+                    // Preserve overridden global values before project layers replace them.
+                    if !layer.isProjectLayer { globalSnippets = snippets }
                 }
 
                 if let rawCustom = table["custom_providers"] {
@@ -660,6 +671,7 @@ enum CompletionConfig {
             includePaths: finalIncludePaths,
             appearance: clampedAppearance.value,
             snippets: snippets,
+            globalSnippets: globalSnippets,
             appSnippets: appSnippets,
             customProviders: customProviders,
             rexHosts: rexHosts,

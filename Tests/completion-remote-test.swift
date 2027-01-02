@@ -4,6 +4,7 @@ private actor MockRemoteRunner: RemoteProcessRunning {
     struct Call: Equatable, Sendable {
         let executablePath: String
         let arguments: [String]
+        let environment: CompletionProcessEnvironment
         let stdinData: Data?
         let timeout: TimeInterval
     }
@@ -34,6 +35,7 @@ private actor MockRemoteRunner: RemoteProcessRunning {
     func run(
         executablePath: String,
         arguments: [String],
+        environment: CompletionProcessEnvironment,
         stdinData: Data?,
         timeout: TimeInterval,
         maxOutputBytes: Int
@@ -43,6 +45,7 @@ private actor MockRemoteRunner: RemoteProcessRunning {
             Call(
                 executablePath: executablePath,
                 arguments: arguments,
+                environment: environment,
                 stdinData: stdinData,
                 timeout: timeout))
         if !responses.isEmpty {
@@ -96,6 +99,7 @@ struct CompletionRemoteTest {
         testRexDeliveryModeClassifier()
         await testLocalitySplitAndNoFallbackGuarantee()
         await testCacheTTLHostCWDAndForceRescan()
+        testRexForegroundRouting()
         await testRexPaneContextResolution()
         await testSystemRunnerTimeoutAndCancellation()
 
@@ -580,6 +584,32 @@ struct CompletionRemoteTest {
 
     // MARK: - Rex Pane Context
 
+    private static func testRexForegroundRouting() {
+        func route(_ argv: [String]) -> RexPaneRoute? {
+            let fixture = ["foreground": ["cwd": "/", "argv": argv] as [String: Any]]
+            guard let data = try? JSONSerialization.data(withJSONObject: fixture) else { return nil }
+            return RexRemotePaneContext.parse(from: data)?.route(mappings: [])
+        }
+
+        for executable in ["Ssh", "/usr/bin/SSH"] {
+            expect(route([executable, "mini.local"])?.sshSpec?.host == "mini.local", "Recognize \(executable)")
+            expect(route([executable]) == .unavailable, "Missing destination for \(executable) must fail closed")
+        }
+        for executable in ["zsh", "/bin/zsh", "myssh"] {
+            expect(route([executable]) == .local, "\(executable) is not a remote session")
+        }
+        for executable in ["/opt/bin/MOSH", "mosh-client", "et", "eternal-terminal", "autossh", "sshpass",
+                           "telnet", "slogin", "rsh"] {
+            expect(route([executable, "mini.local"]) == .unavailable, "\(executable) must not enable local scanning")
+        }
+
+        let server = #"{"server_name":"Studio","foreground":{"argv":["SSH","mini.local"]}}"#
+        let pane = RexRemotePaneContext.parse(from: Data(server.utf8))
+        let mapping = RexHostMapping(server: "Studio", ssh: "studio.local")
+        expect(pane?.route(mappings: [mapping]).sshSpec?.host == "studio.local", "Mapping overrides foreground SSH")
+        expect(pane?.route(mappings: []) == .unavailable, "Foreground SSH cannot bypass unmapped remote metadata")
+    }
+
     private static func testRexPaneContextResolution() async {
         let runner = MockRemoteRunner()
         let session = CompletionRemoteSession(
@@ -597,7 +627,26 @@ struct CompletionRemoteTest {
         await runner.enqueue(RemoteProcessOutput(status: .exited(0), stdout: Data(mappedJSON.utf8), stderr: Data()))
         let mappedResult = await session.resolveRexPaneContext(rexMappings: mappings)
         expect(mappedResult.pane?.cwd == "/Users/alice/work", "Rex pane CWD parsed")
-        expect(mappedResult.sshSpec?.normalizedHostKey == "alice@studio.local", "Rex server matched via rex_hosts")
+        expect(mappedResult.route.sshSpec?.normalizedHostKey == "alice@studio.local", "Rex server matched via rex_hosts")
+        let probe = await runner.lastCall()
+        expect(probe?.environment == .rex, "The process probe must discard inherited Rex targeting")
+
+        // The same pane without its mapping must not reuse a directory that also exists locally.
+        let unmappedJSON = #"{"server":{"name":"Studio"},"foreground":{"cwd":"/","argv":["zsh"]}}"#
+        let addressJSON = #"{"server_address":"studio.local:9000","foreground":{"cwd":"/"}}"#
+        let unnamedRemote = #"{"remote":true,"foreground":{"cwd":"/"}}"#
+        for fixture in [unmappedJSON, addressJSON, unnamedRemote, "{}", "not JSON"] {
+            await runner.enqueue(RemoteProcessOutput(status: .exited(0), stdout: Data(fixture.utf8), stderr: Data()))
+            let result = await session.resolveRexPaneContext(rexMappings: [])
+            expect(result.route == .unavailable, "Unknown or unmapped Rex panes cannot enable local scanning")
+        }
+        let failed = await session.resolveRexPaneContext(rexMappings: [])
+        expect(failed.route == .unavailable, "A missing Rex server cannot enable local scanning")
+
+        let localJSON = #"{"foreground":{"cwd":"/","argv":["zsh"]}}"#
+        await runner.enqueue(RemoteProcessOutput(status: .exited(0), stdout: Data(localJSON.utf8), stderr: Data()))
+        let local = await session.resolveRexPaneContext(rexMappings: mappings)
+        expect(local.route == .local && local.pane?.cwd == "/", "A local shell name is not an SSH destination")
 
         let directSSHJSON = """
         {
@@ -606,7 +655,7 @@ struct CompletionRemoteTest {
         """
         await runner.enqueue(RemoteProcessOutput(status: .exited(0), stdout: Data(directSSHJSON.utf8), stderr: Data()))
         let directResult = await session.resolveRexPaneContext(rexMappings: [])
-        expect(directResult.sshSpec?.normalizedHostKey == "bob@mini.local:2222", "Direct ssh foreground argv matched")
+        expect(directResult.route.sshSpec?.normalizedHostKey == "bob@mini.local:2222", "Direct ssh foreground matched")
 
         let rejectedJumpJSON = """
         {
@@ -615,7 +664,45 @@ struct CompletionRemoteTest {
         """
         await runner.enqueue(RemoteProcessOutput(status: .exited(0), stdout: Data(rejectedJumpJSON.utf8), stderr: Data()))
         let jumpResult = await session.resolveRexPaneContext(rexMappings: [])
-        expect(jumpResult.sshSpec == nil, "Jump-host ssh foreground argv must be rejected")
+        expect(jumpResult.route == .unavailable, "Rejected jump-host SSH must not fall back to local scanning")
+
+        // Unified executable precedence: bundled Rex Server must win over PATH/rex.
+        let fakeHome = "/tmp/fake-home"
+        let fakeBundled = RexExecutableLocator.bundledPath(homeDirectory: fakeHome)
+        let fakePathRex = "/opt/custom/bin/rex"
+        let fakeEnv = ["PATH": "/opt/custom/bin:/usr/bin"]
+        expect(
+            RexExecutableLocator.resolve(
+                homeDirectory: fakeHome,
+                environment: fakeEnv,
+                isExecutable: { $0 == fakeBundled || $0 == fakePathRex }
+            ) == fakeBundled,
+            "Bundled Rex Server binary takes precedence over PATH rex"
+        )
+        expect(
+            RexExecutableLocator.resolve(
+                homeDirectory: fakeHome,
+                environment: fakeEnv,
+                isExecutable: { $0 == fakePathRex }
+            ) == fakePathRex,
+            "Falls back to PATH rex when bundled binary is absent"
+        )
+        expect(
+            RexExecutableLocator.resolve(
+                homeDirectory: fakeHome,
+                environment: ["PATH": "/empty"],
+                isExecutable: { $0 == "/opt/homebrew/bin/rex" }
+            ) == "/opt/homebrew/bin/rex",
+            "Falls back to Homebrew rex when bundled and PATH are absent"
+        )
+        expect(
+            RexExecutableLocator.resolve(
+                homeDirectory: fakeHome,
+                environment: fakeEnv,
+                isExecutable: { _ in false }
+            ) == nil,
+            "Returns nil when no rex executable exists"
+        )
     }
 
     // MARK: - Timeout & Cancellation

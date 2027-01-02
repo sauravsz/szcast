@@ -70,7 +70,9 @@ extension SettingsTab {
         case .fileSearch: [.searchFiles]
         case .notes: [.showNotes, .createNote, .createDailyNote, .searchNotes]
         case .snippets: [.searchSnippets, .createSnippet]
-        case .general: [.switchWindows, .switchWindowsBackwards, .searchMenuItems]
+        case .general:
+            [.switchWindows, .switchWindowsBackwards, .searchMenuItems,
+             .rexNewSession, .rexNewTab, .rexTabInFolder, .rexSplitRight, .rexSplitBelow]
         case .windowManagement:
             [
                 .createWindowLayout, .captureWindowLayout, .switchRoom, .createRoom,

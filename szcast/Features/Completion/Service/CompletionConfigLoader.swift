@@ -202,23 +202,25 @@ final class CompletionConfigLoader {
         cancelAllWatchers()
     }
 
-    func setProjectRoot(_ root: URL?) {
+    // The caller owns the scan; firing onChange here would cancel it and start another.
+    func setProjectRoot(_ root: URL?) -> CompletionConfigLoadResult? {
         let normalized = root?.resolvingSymlinksInPath().standardizedFileURL
-        guard normalized != projectRoot else { return }
+        guard normalized != projectRoot else { return nil }
         projectRoot = normalized
-        if isStarted {
-            reload()
-        } else {
-            _ = loadNow()
-        }
+        return refresh()
     }
 
     func reload() {
+        let result = refresh()
+        onChange?(result)
+    }
+
+    private func refresh() -> CompletionConfigLoadResult {
         let result = loadNow()
         if isStarted {
             rebuildWatchers(for: result)
         }
-        onChange?(result)
+        return result
     }
 
     @discardableResult

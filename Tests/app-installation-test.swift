@@ -925,6 +925,8 @@ enum IconCache {
 }
 enum CommandID: String, Sendable {
     case fixture
+    case quickAI = "command:ai-chat"
+    case askAIAboutScreenArea = "command:ask-ai-about-screen-area"
     var sfSymbol: String { "" }
     var hotKeyAction: HotKeyAction? { nil }
     var isQueryDriven: Bool { false }

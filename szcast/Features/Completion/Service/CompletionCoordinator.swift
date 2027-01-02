@@ -140,7 +140,8 @@ final class CompletionCoordinator {
     @ObservationIgnored private var activeTerminalCWD: URL?
     @ObservationIgnored private var activeProjectRoot: URL?
     @ObservationIgnored private var explicitProjectRoot: URL?
-    @ObservationIgnored private var remoteSessionSpec: SSHRemoteSessionSpec?
+    @ObservationIgnored private var paneRoute: RexPaneRoute = .local
+    private var remoteSessionSpec: SSHRemoteSessionSpec? { paneRoute.sshSpec }
     @ObservationIgnored private var activeRemoteResult: CompletionRemoteFetchResult?
     @ObservationIgnored private var contextScanTask: Task<Void, Never>?
     @ObservationIgnored private var pathLookupTask: Task<Void, Never>?
@@ -311,7 +312,10 @@ final class CompletionCoordinator {
             guard !DictationInsertionContext.isFocusedFieldSecure(in: target) else { return }
         }
 
-        clearRemoteState()
+        if isVisible { dismiss() } else { cancelAsyncTasks() }
+        let trimmed = host?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        let needsProbe = Self.isRexApp(target?.externalApp) || !trimmed.isEmpty
+        setPaneRoute(needsProbe ? .unavailable : .local)
         isRexBrowserMode = true
         rexSearchFocused = false
         activeTarget = target
@@ -327,16 +331,25 @@ final class CompletionCoordinator {
         detailScrollTick = 0
         detailScrollDirection = 0
 
-        if let host, !host.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-            let trimmed = host.trimmingCharacters(in: .whitespacesAndNewlines)
+        var hasInvalidExplicitHost = false
+        if !trimmed.isEmpty {
             if let mapped = RexHostMapping.match(server: trimmed, in: rexHosts) {
                 let tokens = mapped.ssh.split(whereSeparator: { $0.isWhitespace }).map(String.init)
                 if case .accepted(let spec) = CompletionRemoteProtocol.classifySSHSession(args: tokens) {
-                    enterRemoteSession(spec: spec)
+                    setPaneRoute(.remote(spec))
+                } else {
+                    hasInvalidExplicitHost = true
                 }
             } else if case .accepted(let spec) = CompletionRemoteProtocol.classifySSHSession(args: [trimmed]) {
-                enterRemoteSession(spec: spec)
+                setPaneRoute(.remote(spec))
+            } else {
+                hasInvalidExplicitHost = true
             }
+        }
+        if hasInvalidExplicitHost {
+            // Invalid explicit host must never fall back to local laptop files or pinned project root.
+            remoteStatusBanner = "Could not resolve Rex host “\(trimmed)”."
+            syncStatusBanner()
         }
 
         popupPosition = effectiveConfig.popupPosition(
@@ -358,7 +371,7 @@ final class CompletionCoordinator {
 
         if let spec = remoteSessionSpec {
             scheduleRemoteFetch(spec: spec, cwd: nil, forceRescan: false)
-        } else {
+        } else if !hasInvalidExplicitHost {
             scheduleContextRefresh(for: target?.externalApp)
         }
     }
@@ -366,12 +379,10 @@ final class CompletionCoordinator {
     func setProjectRoot(_ root: URL?) {
         let normalized = root?.resolvingSymlinksInPath().standardizedFileURL
         explicitProjectRoot = normalized
+        guard paneRoute == .local else { return }
         activeProjectRoot = normalized
         activeProjectRootPath = activeProjectRoot?.path
-        configLoader.setProjectRoot(normalized)
-        if let result = configLoader.lastResult {
-            applyConfigResult(result)
-        }
+        updateProjectConfig(normalized)
         scheduleProjectScan(
             projectRoot: activeProjectRoot,
             bundleID: activeTarget?.externalApp?.bundleIdentifier)
@@ -469,8 +480,7 @@ final class CompletionCoordinator {
         emptyListHint = nil
         isRexBrowserMode = false
         rexSearchFocused = false
-        clearRemoteState()
-        syncStatusBanner()
+        setPaneRoute(.local)
     }
 
     private func handleTrigger(_ trigger: String) {
@@ -494,6 +504,8 @@ final class CompletionCoordinator {
             guard !DictationInsertionContext.isFocusedFieldSecure(in: target) else { return }
         }
 
+        // Hide the previous project's files while the focused Rex pane is being identified.
+        setPaneRoute(Self.isRexApp(target?.externalApp) ? .unavailable : .local)
         activeTarget = target
         activeCaretRect = caretRectProvider(target)
         activeTrigger = trigger
@@ -1024,9 +1036,19 @@ final class CompletionCoordinator {
         }
     }
 
-    private func applyConfigResult(_ result: CompletionConfigLoadResult) {
+    private func updateProjectConfig(_ root: URL?, allowDismiss: Bool = true) {
+        if let result = configLoader.setProjectRoot(root) {
+            applyConfigResult(result, rescan: false, allowDismiss: allowDismiss)
+        }
+    }
+
+    private func applyConfigResult(
+        _ result: CompletionConfigLoadResult,
+        rescan: Bool = true,
+        allowDismiss: Bool = true
+    ) {
         // Do not let a pending Rex lookup or an open popup use an obsolete host mapping.
-        if effectiveConfig.rexHosts != result.config.rexHosts,
+        if allowDismiss, effectiveConfig.rexHosts != result.config.rexHosts,
             isRexBrowserMode || Self.isRexApp(activeTarget?.externalApp)
         {
             dismiss()
@@ -1080,8 +1102,7 @@ final class CompletionCoordinator {
             rebuildCatalog(forBundleID: activeTarget?.externalApp?.bundleIdentifier)
             refreshMatches()
             updatePopupFrameIfVisible()
-            let signature = currentScanSignature(projectRoot: activeProjectRoot)
-            if signature != lastScanSignature {
+            if rescan, paneRoute == .local, currentScanSignature(projectRoot: activeProjectRoot) != lastScanSignature {
                 scheduleProjectScan(
                     projectRoot: activeProjectRoot,
                     bundleID: activeTarget?.externalApp?.bundleIdentifier)
@@ -1109,7 +1130,8 @@ final class CompletionCoordinator {
         } ?? []
         let configSnippets = effectiveConfig.snippets(
             forBundleID: bundleID,
-            appName: appName ?? activeTarget?.externalApp?.localizedName)
+            appName: appName ?? activeTarget?.externalApp?.localizedName,
+            includeProject: paneRoute == .local)
         // Precedence: built-ins < SnippetsStore < config global/project < config app_snippets[bundleID].
         let userSnippets = CompletionConfig.mergeSnippets(base: storedSnippets, overlay: configSnippets)
         let catalog = CompletionTemplate.mergedCatalog(userSnippets: userSnippets)
@@ -1117,7 +1139,7 @@ final class CompletionCoordinator {
         snippetRecordsByID = Dictionary(uniqueKeysWithValues: catalog.ordered.map { ($0.id, $0) })
 
         var merged = catalog.ordered.map { $0.toCompletionItem() }
-        if remoteSessionSpec != nil {
+        if paneRoute != .local {
             if let remote = activeRemoteResult {
                 catalogItems = CompletionRemoteSession.mergeLocality(
                     localItems: merged,
@@ -1163,25 +1185,28 @@ final class CompletionCoordinator {
         remoteFetchGeneration &+= 1
     }
 
-    private func clearRemoteState() {
+    private func setPaneRoute(_ route: RexPaneRoute) {
         cancelRemoteFetch()
-        remoteSessionSpec = nil
-        activeRemoteHost = nil
+        paneRoute = route
+        activeRemoteHost = route.sshSpec?.host
         activeRemoteResult = nil
         remoteStatusBanner = nil
-    }
+        defer { syncStatusBanner() }
+        guard route != .local else { return }
 
-    private func enterRemoteSession(spec: SSHRemoteSessionSpec) {
-        remoteSessionSpec = spec
-        activeRemoteHost = spec.host
-        activeRemoteResult = nil
-        remoteStatusBanner = nil
+        cancelPathLookup()
+        cancelLiveProvider()
+        activeTerminalCWD = nil
+        activeProjectRootPath = nil
+        activeMainCheckoutPath = nil
+        scanStatusBanner = nil
+        liveStatusBanner = nil
         projectItems = []
         customScanItems = []
         activeRepoFiles = []
         activeProjectRoot = nil
         lastScanSignature = nil
-        syncStatusBanner()
+        updateProjectConfig(nil, allowDismiss: false)
     }
 
     private func scheduleRemoteFetch(
@@ -1245,45 +1270,60 @@ final class CompletionCoordinator {
         let generation = contextScanGeneration
         let resolver = terminalContextResolver
         let remote = remoteSession
-        let configuredRexHosts = rexHosts
         let descriptor = app.map(TerminalAppDescriptor.init(app:))
         let bundleID = descriptor?.bundleID
-        let pinnedRoot = explicitProjectRoot
         let documentURL = app.flatMap { AccessibilityText.focusedWindowMetadata(for: $0).documentURL }
 
+        let isRex = Self.isRexApp(descriptor)
+        if isRex, paneRoute != .unavailable {
+            setPaneRoute(.unavailable)
+            rebuildCatalog(forBundleID: bundleID)
+            if isVisible { refreshMatches() }
+        }
+        guard contextScanGeneration == generation else { return }
+        let configuredRexHosts = rexHosts
         contextScanTask = Task { [weak self] in
-            if Self.isRexApp(descriptor) {
-                let rexContext = await remote.resolveRexPaneContext(rexMappings: configuredRexHosts)
+            var localRexPane: RexRemotePaneContext?
+            if isRex {
+                let context = await remote.resolveRexPaneContext(rexMappings: configuredRexHosts)
                 guard !Task.isCancelled, let self, self.contextScanGeneration == generation else { return }
-                if let sshSpec = rexContext.sshSpec {
-                    self.enterRemoteSession(spec: sshSpec)
+                // A missing mapping (or failed probe) is not evidence of a local pane.
+                guard context.route == .local else {
+                    self.setPaneRoute(context.route)
                     self.rebuildCatalog(forBundleID: bundleID)
                     if self.isVisible {
                         self.refreshMatches()
                         self.updatePopupFrameIfVisible()
                     }
-                    self.scheduleRemoteFetch(
-                        spec: sshSpec,
-                        cwd: rexContext.pane?.cwd,
-                        forceRescan: forceRescan)
+                    if let spec = context.route.sshSpec {
+                        self.scheduleRemoteFetch(spec: spec, cwd: context.pane?.cwd, forceRescan: forceRescan)
+                    }
                     return
                 }
-                if self.remoteSessionSpec != nil {
-                    self.clearRemoteState()
-                    self.syncStatusBanner()
-                }
-            } else if self?.remoteSessionSpec != nil {
-                self?.clearRemoteState()
-                self?.syncStatusBanner()
+                localRexPane = context.pane
             }
 
-            let cwdResult = await resolver.resolve(app: descriptor)
+            let cwdResult: TerminalCWDResult
+            if let localRexPane {
+                if let directory = await TerminalContextResolver.localRexDirectory(localRexPane) {
+                    cwdResult = TerminalCWDResult(cwd: directory, source: "rex")
+                } else if let pwd = await resolver.resolveRexPwd() {
+                    cwdResult = TerminalCWDResult(cwd: pwd, source: "rex")
+                } else {
+                    cwdResult = .none
+                }
+            } else {
+                cwdResult = await resolver.resolve(app: descriptor)
+            }
             guard !Task.isCancelled, let self, self.contextScanGeneration == generation else { return }
 
+            // A second probe can fail or see a different pane. Never substitute AX or a pinned root for it.
+            guard !isRex || cwdResult.cwd != nil else { return }
+            if self.paneRoute != .local { self.setPaneRoute(.local) }
             let fallbackDir = cwdResult.cwd ?? TerminalContextResolver.directoryURL(fromDocumentURL: documentURL)
             self.activeTerminalCWD = fallbackDir
             let discoveredRoot = fallbackDir.flatMap { CompletionConfigLoader.discoverProjectRoot(startingAt: $0) }
-                ?? pinnedRoot
+                ?? self.explicitProjectRoot
             let nextRoot = discoveredRoot?.resolvingSymlinksInPath().standardizedFileURL
             if nextRoot != self.activeProjectRoot {
                 self.projectItems = []
@@ -1293,7 +1333,7 @@ final class CompletionCoordinator {
             }
             self.activeProjectRoot = nextRoot
             self.activeProjectRootPath = nextRoot?.path
-            self.configLoader.setProjectRoot(self.activeProjectRoot)
+            self.updateProjectConfig(nextRoot)
 
             await self.runProjectScan(
                 generation: generation,
@@ -1304,6 +1344,7 @@ final class CompletionCoordinator {
     }
 
     private func scheduleProjectScan(projectRoot: URL?, bundleID: String?, forceRescan: Bool = false) {
+        guard paneRoute == .local else { return }
         contextScanTask?.cancel()
         contextScanGeneration &+= 1
         let generation = contextScanGeneration
@@ -1323,6 +1364,7 @@ final class CompletionCoordinator {
         bundleID: String?,
         forceRescan: Bool = false
     ) async {
+        guard !Task.isCancelled, contextScanGeneration == generation, paneRoute == .local else { return }
         let configSnapshot = effectiveConfig
         let scanner = CompletionProjectScanner(
             homeDirectory: projectScanner.homeDirectory,
@@ -1399,7 +1441,7 @@ final class CompletionCoordinator {
 
     private func refreshLiveProviderMatches(provider: CompletionProviderSpec, query: String) {
         cancelLiveProvider()
-        guard isSourceAllowed(provider.sourceID) else {
+        guard paneRoute == .local, isSourceAllowed(provider.sourceID) else {
             displayedMatches = []
             selectedIndex = 0
             emptyListHint = nil
@@ -1501,6 +1543,11 @@ final class CompletionCoordinator {
                 }
                 self.updatePopupFrameIfVisible()
             }
+            return
+        }
+        guard paneRoute == .local else {
+            displayedMatches = []
+            selectedIndex = 0
             return
         }
         if (prefix == .relativeCurrent || prefix == .relativeParent) && activeTerminalCWD == nil {

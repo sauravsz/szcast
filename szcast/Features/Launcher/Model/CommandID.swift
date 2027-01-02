@@ -28,6 +28,11 @@ enum CommandID: String, CaseIterable, Sendable {
     case searchEmoji = "command:search-emoji"
     case searchFiles = "command:search-files"
     case searchMenuItems = "command:search-menu-items"
+    case rexNewSession = "command:rex-new-session"
+    case rexNewTab = "command:rex-new-tab"
+    case rexTabInFolder = "command:rex-tab-in-folder"
+    case rexSplitRight = "command:rex-split-right"
+    case rexSplitBelow = "command:rex-split-below"
     case switchWindows = "command:switch-windows"
     case switchWindowsBackwards = "command:switch-windows-backwards"
     case openCamera = "command:open-camera"
@@ -142,6 +147,11 @@ enum CommandID: String, CaseIterable, Sendable {
         case .searchEmoji: return "Search Emoji & Symbols"
         case .searchFiles: return "Search Files"
         case .searchMenuItems: return "Search Menu Bar Items"
+        case .rexNewSession: return "New Rex Session in Folder…"
+        case .rexNewTab: return "New Rex Tab"
+        case .rexTabInFolder: return "New Rex Tab in Folder…"
+        case .rexSplitRight: return "Split Rex Pane Right"
+        case .rexSplitBelow: return "Split Rex Pane Below"
         case .switchWindows: return "Switch Windows"
         case .switchWindowsBackwards: return "Switch Windows Backwards"
         case .openCamera: return "Open Camera"
@@ -232,6 +242,11 @@ enum CommandID: String, CaseIterable, Sendable {
         case .searchEmoji: return "face.smiling"
         case .searchFiles: return "doc.text.magnifyingglass"
         case .searchMenuItems: return "menubar.rectangle"
+        case .rexNewSession: return "terminal"
+        case .rexNewTab: return "plus.rectangle.on.rectangle"
+        case .rexTabInFolder: return "folder.badge.plus"
+        case .rexSplitRight: return "rectangle.split.2x1"
+        case .rexSplitBelow: return "rectangle.split.1x2"
         case .switchWindows, .switchWindowsBackwards: return "macwindow.on.rectangle"
         case .openCamera: return "camera"
         case .openInBrowser: return "globe"
@@ -360,6 +375,11 @@ enum CommandID: String, CaseIterable, Sendable {
         case .saveClipboardToSystemsReader: ["systems reader", "save clipboard", "clipboard", "read later"]
         case .saveSelectionToSystemsReader: ["systems reader", "save selection", "selection", "highlight", "quote"]
         case .cleanKeyboard: ["clean keyboard", "lock keyboard", "wipe keyboard", "clean"]
+        case .rexNewSession: ["rex", "terminal", "rex session"]
+        case .rexNewTab: ["rex", "terminal", "rex tab"]
+        case .rexTabInFolder: ["rex", "terminal", "rex tab folder"]
+        case .rexSplitRight: ["rex", "terminal", "rex split right"]
+        case .rexSplitBelow: ["rex", "terminal", "rex split below"]
         case .keesz: ["keesz", "kdbx", "kdb", "password", "passwords", "credentials", "vault"]
         case .bitwarden: ["bitwarden", "vaultwarden", "bw", "password", "passwords", "credentials", "vault", "2fa"]
         case .systemStats: [

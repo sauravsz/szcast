@@ -26,18 +26,11 @@ protocol RemoteProcessRunning: Sendable {
     func run(
         executablePath: String,
         arguments: [String],
+        environment: CompletionProcessEnvironment,
         stdinData: Data?,
         timeout: TimeInterval,
         maxOutputBytes: Int
     ) async -> RemoteProcessOutput
-}
-
-/// Parsed metadata describing the focused Rex terminal pane.
-struct RexRemotePaneContext: Equatable, Sendable {
-    let serverName: String?
-    let serverAddress: String?
-    let cwd: String?
-    let foregroundArgs: [String]?
 }
 
 /// Result returned from querying the remote macOS completion helper.
@@ -177,6 +170,7 @@ actor CompletionRemoteSession {
         let output = await runner.run(
             executablePath: sshExecutablePath,
             arguments: sshArgs,
+            environment: .inherited,
             stdinData: payload,
             timeout: requestTimeout,
             maxOutputBytes: maxOutputBytes + 1)
@@ -203,98 +197,29 @@ actor CompletionRemoteSession {
     /// Reads the focused Rex pane context and resolves a matching direct SSH session if remote.
     func resolveRexPaneContext(
         rexMappings: [RexHostMapping]
-    ) async -> (pane: RexRemotePaneContext?, sshSpec: SSHRemoteSessionSpec?) {
-        let homeRex = FileManager.default.homeDirectoryForCurrentUser
-            .appendingPathComponent(
-                "Library/Application Support/com.superlogical.rex/RexServer/Versions/Current/"
-                    + "Rex Server.app/Contents/MacOS/rex")
-            .path
+    ) async -> (pane: RexRemotePaneContext?, route: RexPaneRoute) {
         guard let rexPath = rexExecutablePath
-            ?? Self.findExecutable(named: "rex", extraPaths: [homeRex])
+            ?? RexExecutableLocator.resolve(
+                homeDirectory: FileManager.default.homeDirectoryForCurrentUser.path,
+                environment: ProcessInfo.processInfo.environment,
+                isExecutable: { FileManager.default.isExecutableFile(atPath: $0) })
         else {
-            return (nil, nil)
+            return (nil, .unavailable)
         }
 
         let msTimeout = "\(Int(max(100, min(rexTimeout, 1.5) * 1000)))ms"
         let output = await runner.run(
             executablePath: rexPath,
             arguments: ["block", "call", "process", "--autostart=false", "--timeout", msTimeout],
+            environment: .rex,
             stdinData: nil,
             timeout: rexTimeout,
             maxOutputBytes: 131_072)
 
-        guard output.succeeded, let pane = Self.parseRexPaneContext(from: output.stdout) else {
-            return (nil, nil)
+        guard !Task.isCancelled, output.succeeded, let pane = RexRemotePaneContext.parse(from: output.stdout) else {
+            return (nil, .unavailable)
         }
-
-        if let mappedSSH = Self.matchRexHost(for: pane, in: rexMappings) {
-            return (pane, mappedSSH)
-        }
-        if let fgArgs = pane.foregroundArgs,
-            case .accepted(let spec) = CompletionRemoteProtocol.classifySSHSession(args: fgArgs)
-        {
-            return (pane, spec)
-        }
-        return (pane, nil)
-    }
-
-    /// Parses Rex `block call process` JSON output for server identity, CWD, and foreground argv.
-    static func parseRexPaneContext(from data: Data) -> RexRemotePaneContext? {
-        guard let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
-            return nil
-        }
-
-        let serverObj = obj["server"] as? [String: Any]
-        let remoteObj = obj["remote"] as? [String: Any]
-
-        let serverName = firstNonEmptyString([
-            obj["server_name"] as? String,
-            serverObj?["name"] as? String,
-            remoteObj?["name"] as? String,
-            obj["server"] as? String
-        ])
-        let serverAddress = firstNonEmptyString([
-            obj["server_address"] as? String,
-            obj["address"] as? String,
-            serverObj?["address"] as? String,
-            serverObj?["url"] as? String,
-            serverObj?["host"] as? String,
-            remoteObj?["address"] as? String,
-            remoteObj?["host"] as? String
-        ])
-
-        var cwd: String?
-        var fgArgs: [String]?
-        if let fg = obj["foreground"] as? [String: Any] {
-            cwd = firstNonEmptyString([fg["cwd"] as? String])
-            if let argv = fg["argv"] as? [String], !argv.isEmpty {
-                fgArgs = argv
-            } else if let args = fg["args"] as? [String], !args.isEmpty {
-                fgArgs = args
-            } else if let command = firstNonEmptyString([fg["command"] as? String]) {
-                fgArgs = command.split(whereSeparator: { $0.isWhitespace }).map(String.init)
-            }
-        }
-        if cwd == nil, let ancestors = obj["ancestors"] as? [[String: Any]] {
-            for ancestor in ancestors {
-                if let candidate = firstNonEmptyString([ancestor["cwd"] as? String]) {
-                    cwd = candidate
-                    break
-                }
-            }
-        }
-        if cwd == nil, let child = obj["child"] as? [String: Any] {
-            cwd = firstNonEmptyString([child["cwd"] as? String])
-        }
-        if cwd == nil {
-            cwd = firstNonEmptyString([obj["pwd"] as? String])
-        }
-
-        return RexRemotePaneContext(
-            serverName: serverName,
-            serverAddress: serverAddress,
-            cwd: cwd,
-            foregroundArgs: fgArgs)
+        return (pane, pane.route(mappings: rexMappings))
     }
 
     /// Merges local user items with remote results while stripping every laptop project/path/provider entry.
@@ -554,22 +479,6 @@ actor CompletionRemoteSession {
         cache[key] = CacheEntry(result: result, expiresAt: expiresAt)
     }
 
-    private static func matchRexHost(
-        for pane: RexRemotePaneContext,
-        in mappings: [RexHostMapping]
-    ) -> SSHRemoteSessionSpec? {
-        guard !mappings.isEmpty else { return nil }
-        for candidate in [pane.serverName, pane.serverAddress].compactMap({ $0 }) {
-            if let mapping = RexHostMapping.match(server: candidate, in: mappings) {
-                let tokens = mapping.ssh.split(whereSeparator: { $0.isWhitespace }).map(String.init)
-                if case .accepted(let spec) = CompletionRemoteProtocol.classifySSHSession(args: tokens) {
-                    return spec
-                }
-            }
-        }
-        return nil
-    }
-
     private static func decodeSourceID(_ raw: String) -> CompletionSourceID? {
         let lower = raw.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         guard !lower.isEmpty else { return nil }
@@ -597,18 +506,7 @@ actor CompletionRemoteSession {
         }
     }
 
-    private static func firstNonEmptyString(_ candidates: [String?]) -> String? {
-        for candidate in candidates {
-            if let trimmed = candidate?.trimmingCharacters(in: .whitespacesAndNewlines),
-                !trimmed.isEmpty
-            {
-                return trimmed
-            }
-        }
-        return nil
-    }
-
-    static func findExecutable(named name: String, extraPaths: [String] = []) -> String? {
+    static func findExecutable(named name: String) -> String? {
         let fm = FileManager.default
         var candidates: [String] = []
         if let pathEnv = ProcessInfo.processInfo.environment["PATH"] {
@@ -621,7 +519,6 @@ actor CompletionRemoteSession {
             "/usr/local/bin/\(name)",
             "/usr/bin/\(name)"
         ])
-        candidates.append(contentsOf: extraPaths)
 
         var seen: Set<String> = []
         for path in candidates where seen.insert(path).inserted {
@@ -646,6 +543,7 @@ struct SystemRemoteProcessRunner: RemoteProcessRunning {
     func run(
         executablePath: String,
         arguments: [String],
+        environment: CompletionProcessEnvironment = .inherited,
         stdinData: Data?,
         timeout: TimeInterval,
         maxOutputBytes: Int
@@ -653,6 +551,7 @@ struct SystemRemoteProcessRunner: RemoteProcessRunning {
         let session = RemoteProcessGroupSession(
             executablePath: executablePath,
             arguments: arguments,
+            environment: environment,
             stdinData: stdinData,
             maxOutputBytes: maxOutputBytes,
             maxStderrBytes: 4_096,
@@ -700,6 +599,7 @@ private final class RemoteProcessGroupSession: @unchecked Sendable {
 
     private let executablePath: String
     private let arguments: [String]
+    private let environment: CompletionProcessEnvironment
     private let stdinData: Data?
     private let maxOutputBytes: Int
     private let maxStderrBytes: Int
@@ -717,6 +617,7 @@ private final class RemoteProcessGroupSession: @unchecked Sendable {
     init(
         executablePath: String,
         arguments: [String],
+        environment: CompletionProcessEnvironment,
         stdinData: Data?,
         maxOutputBytes: Int,
         maxStderrBytes: Int,
@@ -724,6 +625,7 @@ private final class RemoteProcessGroupSession: @unchecked Sendable {
     ) {
         self.executablePath = executablePath
         self.arguments = arguments
+        self.environment = environment
         self.stdinData = stdinData
         self.maxOutputBytes = max(1, maxOutputBytes)
         self.maxStderrBytes = max(1, maxStderrBytes)
@@ -859,7 +761,7 @@ private final class RemoteProcessGroupSession: @unchecked Sendable {
         argv.append(nil)
         defer { freeCStrings(argv) }
 
-        let envPairs = ProcessInfo.processInfo.environment.map { "\($0.key)=\($0.value)" }
+        let envPairs = environment.applying(to: ProcessInfo.processInfo.environment).map { "\($0.key)=\($0.value)" }
         var envp: [UnsafeMutablePointer<CChar>?] = []
         envp.reserveCapacity(envPairs.count + 1)
         for pair in envPairs {
