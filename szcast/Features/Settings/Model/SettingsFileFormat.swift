@@ -25,8 +25,34 @@ enum SettingsFileFormat {
         return Data((text(.object(sections), indent: 0) + "\n").utf8)
     }
 
+    /// Sections removed in newer versions that stay silently ignored in existing `settings.json` files.
+    static let retiredSections: Set<String> = ["widgets"]
+
     /// Keys removed in newer versions that stay silently ignored in existing `settings.json` files.
-    static let retiredKeys: Set<String> = ["dictation.liveInsertion"]
+    static let retiredKeys: Set<String> = [
+        "dictation.liveInsertion",
+        "general.supportReminders",
+        "general.eyeBreaksEnabled",
+        "general.eyeBreakInterval",
+        "general.eyeBreakDuration",
+        "general.eyeBreakStrict",
+        "general.eyeBreakSmartPause",
+        "general.eyeBreakBlinkMinutes",
+        "general.eyeBreakPostureMinutes",
+        "appearance.showWidgetsInCompactMode",
+        "ai.agentMemory",
+        "ai.choices",
+        "ai.expandsReasoning",
+        "ai.includeSelectedText",
+        "ai.newChatAfterMinutes",
+        "ai.opensTo",
+        "ai.responseLength",
+        "ai.retentionDays",
+        "ai.systemPrompt",
+        "ai.systemPromptEnabled",
+        "ai.toolRounds",
+        "ai.webSearch"
+    ]
 
     /// Throws only when nothing in the file can be trusted; a single bad key is an issue instead.
     static func parse(_ data: Data) throws(SettingsFileIssue) -> Parsed {
@@ -42,6 +68,7 @@ enum SettingsFileFormat {
 
         var parsed = Parsed(values: [:], issues: [])
         for section in sections {
+            if Self.retiredSections.contains(section.key) { continue }
             guard SettingsFileKey.sections.contains(section.key) else {
                 parsed.issues.append(.unknownSetting(section.key))
                 continue

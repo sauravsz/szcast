@@ -187,6 +187,30 @@ struct SettingsFileTest {
             SettingsFileIssue.summary([.unknownSetting("a.b"), .unwritable])
                 == "settings.json: unknown setting “a.b” (+1 more)")
         check("no issues, no HUD", SettingsFileIssue.summary([]) == nil)
+
+        // Retired keys and sections from older releases are silently ignored and never collide.
+        check(
+            "no retired key is active",
+            SettingsFileFormat.retiredKeys.allSatisfy { SettingsFileKey(rawValue: $0) == nil })
+        check(
+            "no retired section is active",
+            SettingsFileFormat.retiredSections.allSatisfy { !SettingsFileKey.sections.contains($0) })
+        let retired = #"""
+            {
+              "widgets": {"enabled": true},
+              "appearance": {"showWidgetsInCompactMode": true},
+              "general": {
+                "showInMenuBar": false,
+                "eyeBreaksEnabled": true,
+                "supportReminders": false
+              },
+              "ai": {"agentMemory": true, "webSearch": false, "includeSelectedText": true},
+              "dictation": {"liveInsertion": true}
+            }
+            """#
+        let parsedRetired = try? SettingsFileFormat.parse(Data(retired.utf8))
+        check("retired keys and sections report no issues", parsedRetired?.issues == [])
+        check("active key beside retired keys still reads", parsedRetired?.values[.showInMenuBar] == false)
     }
 
     // MARK: - Repository
