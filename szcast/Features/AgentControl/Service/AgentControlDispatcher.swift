@@ -224,7 +224,9 @@ final class AgentControlDispatcher {
         case "snippets.list":
             let items = core.snippetsStore.snippets
             let slice = Array(items.prefix(limit))
-            return ok(request, truncated: items.count > slice.count, data: .array(slice.map(snippetJSON)))
+            return ok(
+                request, truncated: items.count > slice.count,
+                data: .array(slice.map { snippetJSON($0, store: core.snippetsStore) }))
 
         case "snippets.search":
             guard let query = request.args["query"]?.stringValue?.lowercased(), !query.isEmpty else {
@@ -236,16 +238,18 @@ final class AgentControlDispatcher {
                     || $0.snippet.text.lowercased().contains(query)
             }
             let slice = Array(matches.prefix(limit))
-            return ok(request, truncated: matches.count > slice.count, data: .array(slice.map(snippetJSON)))
+            return ok(
+                request, truncated: matches.count > slice.count,
+                data: .array(slice.map { snippetJSON($0, store: core.snippetsStore) }))
 
         case "snippets.get":
             guard let id = request.args["id"]?.stringValue, !id.isEmpty else {
                 return missingArg(request, name: "id")
             }
-            guard let item = core.snippetsStore.snippets.first(where: { $0.id == id }) else {
+            guard let item = resolveSnippet(id, store: core.snippetsStore) else {
                 return notFound(request, what: "snippet '\(id)'")
             }
-            return ok(request, data: snippetJSON(item))
+            return ok(request, data: snippetJSON(item, includeText: true, store: core.snippetsStore))
 
         case "quicklinks.list":
             let items = core.quicklinks.quicklinks
@@ -353,8 +357,17 @@ final class AgentControlDispatcher {
             }))
 
         case "windows.list":
-            let items = Array(core.windowSwitch.snapshot.prefix(limit))
-            return ok(request, truncated: core.windowSwitch.snapshot.count > items.count,
+            let source: [WindowSwitchEntry]
+            if !core.windowSwitch.snapshot.isEmpty {
+                source = core.windowSwitch.snapshot
+            } else if Permissions.isAccessibilityTrusted() {
+                source = WindowSwitchOrder.sorted(
+                    WindowSwitchSweep.snapshot(ranks: WindowZOrder.appRanks()).entries)
+            } else {
+                source = []
+            }
+            let items = Array(source.prefix(limit))
+            return ok(request, truncated: source.count > items.count,
                       data: .array(items.map { win in
                           .object([
                               "handle": .int(Int64(win.handle)),
@@ -673,7 +686,7 @@ final class AgentControlDispatcher {
         let snippet = Snippet(name: name, text: text, keyword: (keyword?.isEmpty == false) ? keyword : nil)
         do {
             let stored = try await core.snippetsStore.create(snippet)
-            return ok(request, data: snippetJSON(stored))
+            return ok(request, data: snippetJSON(stored, includeText: true, store: core.snippetsStore))
         } catch {
             return internalError(request, message: String(describing: error))
         }
@@ -683,7 +696,7 @@ final class AgentControlDispatcher {
         guard let id = request.args["id"]?.stringValue, !id.isEmpty else {
             return missingArg(request, name: "id")
         }
-        guard var stored = core.snippetsStore.snippets.first(where: { $0.id == id }) else {
+        guard var stored = resolveSnippet(id, store: core.snippetsStore) else {
             return notFound(request, what: "snippet '\(id)'")
         }
         if let name = request.args["name"]?.stringValue { stored.snippet.name = name }
@@ -691,16 +704,18 @@ final class AgentControlDispatcher {
         if let keyword = request.args["keyword"]?.stringValue {
             let trimmed = keyword.trimmingCharacters(in: .whitespacesAndNewlines)
             if !trimmed.isEmpty, core.snippetsStore.snippets.contains(where: {
-                $0.id != id && $0.snippet.keyword == trimmed
+                $0.id != stored.id && $0.snippet.keyword == trimmed
             }) {
                 return conflict(request, message: "Snippet keyword '\(trimmed)' is already in use.")
             }
             stored.snippet.keyword = trimmed.isEmpty ? nil : trimmed
         }
-        if request.dryRun { return ok(request, data: snippetJSON(stored)) }
+        if request.dryRun {
+            return ok(request, data: snippetJSON(stored, includeText: true, store: core.snippetsStore))
+        }
         do {
             let saved = try await core.snippetsStore.save(stored)
-            return ok(request, data: snippetJSON(saved))
+            return ok(request, data: snippetJSON(saved, includeText: true, store: core.snippetsStore))
         } catch {
             return internalError(request, message: String(describing: error))
         }
@@ -710,15 +725,16 @@ final class AgentControlDispatcher {
         guard let id = request.args["id"]?.stringValue, !id.isEmpty else {
             return missingArg(request, name: "id")
         }
-        guard let stored = core.snippetsStore.snippets.first(where: { $0.id == id }) else {
+        guard let stored = resolveSnippet(id, store: core.snippetsStore) else {
             return notFound(request, what: "snippet '\(id)'")
         }
+        let publicID = snippetPublicID(stored, store: core.snippetsStore)
         if request.dryRun {
-            return ok(request, data: .object(["action": .string("snippets.delete"), "id": .string(stored.id)]))
+            return ok(request, data: .object(["action": .string("snippets.delete"), "id": .string(publicID)]))
         }
         do {
             try await core.snippetsStore.delete(id: stored.id)
-            return ok(request, data: .object(["deleted": .bool(true), "id": .string(stored.id)]))
+            return ok(request, data: .object(["deleted": .bool(true), "id": .string(publicID)]))
         } catch {
             return internalError(request, message: String(describing: error))
         }
@@ -1066,14 +1082,33 @@ final class AgentControlDispatcher {
         return .object(obj)
     }
 
-    private func snippetJSON(_ item: StoredSnippet) -> JSONValue {
+    private func snippetPublicID(_ item: StoredSnippet, store: SnippetsStore) -> String {
+        let rootPath = store.snippetsDirectory.standardizedFileURL.path
+        let prefix = rootPath.hasSuffix("/") ? rootPath : rootPath + "/"
+        let fullPath = item.fileURL.standardizedFileURL.path
+        if fullPath.hasPrefix(prefix) {
+            return String(fullPath.dropFirst(prefix.count))
+        }
+        return item.fileURL.lastPathComponent
+    }
+
+    private func resolveSnippet(_ rawID: String, store: SnippetsStore) -> StoredSnippet? {
+        store.snippets.first {
+            $0.id == rawID || snippetPublicID($0, store: store) == rawID
+        }
+    }
+
+    private func snippetJSON(
+        _ item: StoredSnippet, includeText: Bool = false, store: SnippetsStore
+    ) -> JSONValue {
         var obj: [String: JSONValue] = [
-            "id": .string(item.id),
+            "id": .string(snippetPublicID(item, store: store)),
             "name": .string(item.snippet.name),
             "isEnabled": .bool(item.snippet.isEnabled),
             "isPinned": .bool(item.snippet.isPinned),
             "preview": .string(truncate(item.snippet.text, maxBytes: Self.previewLimit))
         ]
+        if includeText { obj["text"] = .string(item.snippet.text) }
         if let keyword = item.snippet.keyword { obj["keyword"] = .string(keyword) }
         if let folder = item.snippet.folder { obj["folder"] = .string(folder) }
         return .object(obj)
