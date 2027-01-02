@@ -157,6 +157,9 @@ extension DictationCoordinator {
         }
         if settings.dictationTranscriptionProvider == .local {
             models.ensurePrewarmed(settings.dictationModel)
+            if settings.dictationVADEnabled {
+                models.ensureSupportModelInstalled(.sileroVAD)
+            }
         }
         if settings.dictationLivePreviewEnabled {
             livePreviewCoordinator.prewarm(

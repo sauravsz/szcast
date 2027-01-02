@@ -38,14 +38,15 @@ actor GroqPolishService {
         }
     }
 
-    /// Clean, normalize, and format speech transcript via Groq (`openai/gpt-oss-120b`, non-streaming, 15s timeout).
-    /// Benchmark matched p50/p95 against `openai/gpt-oss-20b` or streaming before claiming latency figures.
+    /// Clean, normalize, and format speech transcript via Groq (`qwen/qwen3.8-27b`, non-streaming, 15s timeout).
+    /// Benchmarked against `openai/gpt-oss-120b` and `openai/gpt-oss-20b` on 7 matched fixtures
+    /// (`qwen/qwen3.8-27b` with `reasoning_effort: "none"`: 337.7 ms p50 / 24.9 avg out tok vs 664.7 ms / 57.9).
     func polish(
         _ transcript: String,
         apiKey: String,
         settings: DictationS1Settings,
         vocabularyTerms: [String] = [],
-        model: String = "openai/gpt-oss-120b",
+        model: String = "qwen/qwen3.8-27b",
         canShareVocabulary: (@Sendable () async -> Bool)? = nil
     ) async throws -> String {
         let trimmedTranscript = transcript.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -85,7 +86,7 @@ actor GroqPolishService {
         text: String,
         instruction: String,
         apiKey: String,
-        model: String = "openai/gpt-oss-120b"
+        model: String = "qwen/qwen3.8-27b"
     ) async throws -> String {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return text }

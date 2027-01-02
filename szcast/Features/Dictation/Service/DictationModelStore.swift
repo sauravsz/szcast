@@ -51,6 +51,7 @@ final class DictationModelStore {
     @ObservationIgnored private var prewarmTask: Task<Void, Never>?
     @ObservationIgnored private var prewarmID = UUID()
     @ObservationIgnored private var ensureDownloadTask: Task<Void, Never>?
+    @ObservationIgnored private var ensureSupportTask: Task<Void, Never>?
     @ObservationIgnored private var isTerminated = false
     @ObservationIgnored private var idleRelease: DictationIdleRelease
     @ObservationIgnored private var downloadTask: Task<Void, Error>?
@@ -545,6 +546,26 @@ final class DictationModelStore {
         installedSupportModels.remove(supportModel)
     }
 
+    func ensureSupportModelInstalled(_ supportModel: DictationSupportModel) {
+        guard !isTerminated,
+              supportDirectoryIfInstalled(supportModel) == nil,
+              downloadingSupport == nil,
+              removingSupport != supportModel,
+              ensureSupportTask == nil
+        else { return }
+        ensureSupportTask = Task { [weak self] in
+            defer { self?.ensureSupportTask = nil }
+            guard let self, !self.isTerminated, !Task.isCancelled else { return }
+            do {
+                _ = try await self.downloadSupportModel(supportModel)
+            } catch is CancellationError {
+            } catch {
+                Self.logger.notice(
+                    "Support model \(supportModel.rawValue) download skipped: \(error.localizedDescription)")
+            }
+        }
+    }
+
     func ensurePrewarmed(_ model: DictationModel) {
         guard !isTerminated else { return }
         refreshInstalledModels()
@@ -736,6 +757,8 @@ final class DictationModelStore {
         invalidateReleaseSchedule()
         ensureDownloadTask?.cancel()
         ensureDownloadTask = nil
+        ensureSupportTask?.cancel()
+        ensureSupportTask = nil
         downloadTask?.cancel()
         supportDownloadTask?.cancel()
         try? await downloadTask?.value
@@ -749,6 +772,8 @@ final class DictationModelStore {
         prewarmID = UUID()
         ensureDownloadTask?.cancel()
         ensureDownloadTask = nil
+        ensureSupportTask?.cancel()
+        ensureSupportTask = nil
         downloadTask?.cancel()
         supportDownloadTask?.cancel()
         prewarmTask?.cancel()

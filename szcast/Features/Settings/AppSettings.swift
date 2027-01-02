@@ -1493,7 +1493,7 @@ final class AppSettings {
         if let savedPolish, validPolishModels.contains(savedPolish) {
             dictationGroqPolishModel = savedPolish
         } else {
-            dictationGroqPolishModel = "openai/gpt-oss-120b"
+            dictationGroqPolishModel = "qwen/qwen3.8-27b"
         }
         dictationOllamaPolishModel = defaults.string(forKey: Key.dictationOllamaPolishModel.rawValue) ?? ""
         dictationDoubleTapToLock = defaults.object(forKey: Key.dictationDoubleTapToLock.rawValue) == nil

@@ -80,25 +80,25 @@ final class ParakeetRecognizer {
             throw DictationInferenceError.invalidAudio
         }
         let ranges = DictationAudioChunks.ranges(in: samples, maximum: Self.windowSamples)
-        let initHidden = try DictationTensor.zeros([2, 1, 640])
-        let initCell = try DictationTensor.zeros([2, 1, 640])
-        let initialStep = try advanceDecoder(token: blank, hidden: initHidden, cell: initCell)
-        var state = DecoderState(
-            hidden: initialStep.hidden,
-            cell: initialStep.cell,
-            projection: initialStep.projection
-        )
-
         var allPieces = [(piece: String, start: TimeInterval, end: TimeInterval)]()
         var chunkTexts = [String]()
-        for (idx, range) in ranges.enumerated() {
+        for range in ranges {
             let offsetSeconds = Double(range.lowerBound) / Double(DictationWire.sampleRate)
-            let isLastChunk = idx == ranges.count - 1
-            let chunkPieces = try autoreleasepool {
-                try decode(
+            // Reset TDT decoder state per independent chunk: carrying LSTM state across
+            // non-overlapping encoder cuts drops words/chunks on parakeet-ultra.
+            let chunkPieces = try autoreleasepool { () -> [(piece: String, start: TimeInterval, end: TimeInterval)] in
+                let initHidden = try DictationTensor.zeros([2, 1, 640])
+                let initCell = try DictationTensor.zeros([2, 1, 640])
+                let initialStep = try advanceDecoder(token: blank, hidden: initHidden, cell: initCell)
+                var state = DecoderState(
+                    hidden: initialStep.hidden,
+                    cell: initialStep.cell,
+                    projection: initialStep.projection
+                )
+                return try decode(
                     samples[range],
                     offsetSeconds: offsetSeconds,
-                    padTail: isLastChunk,
+                    padTail: true,
                     state: &state
                 )
             }

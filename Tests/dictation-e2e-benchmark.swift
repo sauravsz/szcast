@@ -17,6 +17,7 @@ struct DictationE2EBenchmark {
         let loadMs: Double
         let dspMs: Double
         let vadMs: Double?
+        let vadBackend: String?
         let asrMs: Double?
         let diarMs: Double?
         let helperTotalMs: Double?
@@ -31,6 +32,8 @@ struct DictationE2EBenchmark {
         let s1Tokens: Int?
         let s1Rejected: Bool
         let s1WallMs: Double
+        let s1IdleWakeups: Int?
+        let s1StderrMetalLines: Int?
         let rawText: String
         let rulesText: String
         let finalText: String
@@ -82,10 +85,13 @@ struct DictationE2EBenchmark {
         }) else {
             throw DictationWire.Failure.notInstalled
         }
+        let useVADEnv = ProcessInfo.processInfo.environment["SZCAST_BENCH_USE_VAD"] ?? "1"
+        let useVAD = useVADEnv != "0" && useVADEnv.lowercased() != "false"
         let vadDir = modelRoot.appending(path: DictationSupportModel.sileroVAD.folderName)
-        let hasVAD = DictationSupportModel.sileroVAD.requiredFiles.allSatisfy {
+        let hasVAD = useVAD && DictationSupportModel.sileroVAD.requiredFiles.allSatisfy {
             FileManager.default.fileExists(atPath: vadDir.appending(path: $0).path)
         }
+        let vadBackend = !useVAD ? "disabled" : (hasVAD ? "silero" : "rms-fallback")
 
         let process = Process()
         let input = Pipe(), output = Pipe()
@@ -117,6 +123,10 @@ struct DictationE2EBenchmark {
         s1Settings.enabled = s1Enabled
         var llamaProc: Process?
         var llamaEndpoint: URL?
+        var llamaStderrURL: URL?
+        var llamaStderrHandle: FileHandle?
+        var s1IdleWakeups: Int?
+        var s1StderrMetalLines: Int?
         if s1Enabled {
             let repoRoot = URL(fileURLWithPath: FileManager.default.currentDirectoryPath)
             let binaryURL = FileManager.default.isExecutableFile(atPath: s1Arg)
@@ -128,6 +138,12 @@ struct DictationE2EBenchmark {
             }
             let port = 51149
             let lowMem = ProcessInfo.processInfo.physicalMemory <= 9_000_000_000
+            try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+            let stderrURL = dir.appending(path: "llama-server.stderr.log")
+            FileManager.default.createFile(atPath: stderrURL.path, contents: nil)
+            let stderrHandle = try FileHandle(forWritingTo: stderrURL)
+            llamaStderrURL = stderrURL
+            llamaStderrHandle = stderrHandle
             let proc = Process()
             proc.executableURL = binaryURL
             var argsList = [
@@ -146,12 +162,17 @@ struct DictationE2EBenchmark {
                 "--jinja",
                 "--chat-template-kwargs", "{\"enable_thinking\":false}"
             ]
-            if let spec = ProcessInfo.processInfo.environment["SZCAST_BENCH_SPEC_TYPE"], !spec.isEmpty {
-                argsList.append(contentsOf: ["--spec-type", spec])
+            let specEnv = ProcessInfo.processInfo.environment["SZCAST_BENCH_SPEC_TYPE"]
+            if let specEnv, specEnv.lowercased() == "none" {
+                // Explicitly disabled for A/B comparison.
+            } else if let specEnv, !specEnv.isEmpty {
+                argsList.append(contentsOf: ["--spec-type", specEnv])
+            } else {
+                argsList.append(contentsOf: ["--spec-type", "ngram-mod"])
             }
             proc.arguments = argsList
             proc.standardOutput = FileHandle.nullDevice
-            proc.standardError = FileHandle.nullDevice
+            proc.standardError = stderrHandle
             let bootStart = ContinuousClock.now
             try proc.run()
             llamaProc = proc
@@ -174,11 +195,31 @@ struct DictationE2EBenchmark {
             llamaEndpoint = baseURL
             let bootMs = milliseconds(since: bootStart)
             FileHandle.standardError.write(Data(String(format: "llama-server ready in %.1f ms (port %d)\n", bootMs, port).utf8))
+            if let idleSec = Double(ProcessInfo.processInfo.environment["SZCAST_BENCH_IDLE_SEC"] ?? "0"), idleSec > 0 {
+                try await Task.sleep(for: .milliseconds(Int(idleSec * 1000)))
+                let sample = sampleIdleWakeups(pid: proc.processIdentifier)
+                s1IdleWakeups = sample.wakeups
+                FileHandle.standardError.write(Data("llama-server idle sample (\(idleSec)s): \(sample.line)\n".utf8))
+            }
         }
         defer {
             if let llamaProc, llamaProc.isRunning {
                 llamaProc.terminate()
                 llamaProc.waitUntilExit()
+            }
+            try? llamaStderrHandle?.close()
+            if let llamaStderrURL, let logText = try? String(contentsOf: llamaStderrURL, encoding: .utf8) {
+                let metalLines = logText.split(separator: "\n").filter {
+                    let lower = $0.lowercased()
+                    return lower.contains("ggml_metal") || lower.contains("metal")
+                        || lower.contains("warn") || lower.contains("error")
+                }
+                let lineCount = logText.split(separator: "\n").count
+                let msg = "llama-server stderr: \(lineCount) lines, \(metalLines.count) metal/warn/error lines\n"
+                FileHandle.standardError.write(Data(msg.utf8))
+                for line in metalLines.prefix(25) {
+                    FileHandle.standardError.write(Data("  [stderr] \(line)\n".utf8))
+                }
             }
         }
 
@@ -200,7 +241,7 @@ struct DictationE2EBenchmark {
                 directory: modelDir,
                 sampleCount: conditioned.count,
                 language: nil,
-                useVAD: hasVAD,
+                useVAD: useVAD,
                 vadDirectory: hasVAD ? vadDir : nil
             )
             try DictationWire.write(request, to: input.fileHandleForWriting)
@@ -252,6 +293,10 @@ struct DictationE2EBenchmark {
                 } else if out.text != nil {
                     metrics.rejected = true
                 }
+                s1StderrMetalLines = llamaStderrURL.flatMap { url in
+                    guard let text = try? String(contentsOf: url, encoding: .utf8) else { return nil }
+                    return text.split(separator: "\n").filter { $0.lowercased().contains("ggml_metal") }.count
+                }
             }
 
             let record = E2EResult(
@@ -262,6 +307,7 @@ struct DictationE2EBenchmark {
                 loadMs: rounded(loadMs),
                 dspMs: rounded(dspMs),
                 vadMs: result.timings.map { Self.rounded($0.vadMs) },
+                vadBackend: vadBackend,
                 asrMs: result.timings.map { Self.rounded($0.asrMs) },
                 diarMs: result.timings.map { Self.rounded($0.diarizationMs) },
                 helperTotalMs: result.timings.map { Self.rounded($0.totalMs) },
@@ -276,6 +322,8 @@ struct DictationE2EBenchmark {
                 s1Tokens: metrics.tokens,
                 s1Rejected: metrics.rejected,
                 s1WallMs: Self.rounded(s1WallMs),
+                s1IdleWakeups: s1IdleWakeups,
+                s1StderrMetalLines: s1StderrMetalLines,
                 rawText: result.text,
                 rulesText: rulesText,
                 finalText: finalText,
@@ -287,6 +335,28 @@ struct DictationE2EBenchmark {
             let data = try encoder.encode(record)
             let jsonString = String(bytes: data, encoding: .utf8) ?? "{}"
             print(jsonString)
+        }
+    }
+
+    private static func sampleIdleWakeups(pid: pid_t) -> (wakeups: Int?, line: String) {
+        let proc = Process()
+        let out = Pipe()
+        proc.executableURL = URL(fileURLWithPath: "/usr/bin/top")
+        proc.arguments = ["-l", "2", "-s", "2", "-pid", String(pid), "-stats", "pid,command,cpu,idlew,mem"]
+        proc.standardOutput = out
+        proc.standardError = FileHandle.nullDevice
+        do {
+            try proc.run()
+            let data = out.fileHandleForReading.readDataToEndOfFile()
+            proc.waitUntilExit()
+            let lines = (String(data: data, encoding: .utf8) ?? "").split(separator: "\n")
+            let matches = lines.filter { $0.trimmingCharacters(in: .whitespaces).hasPrefix("\(pid) ") }
+            let last = matches.last.map(String.init) ?? "unavailable"
+            let parts = last.split(whereSeparator: \.isWhitespace)
+            let wakeups = parts.count >= 4 ? Int(parts[3].trimmingCharacters(in: CharacterSet(charactersIn: "+-"))) : nil
+            return (wakeups, last.trimmingCharacters(in: .whitespaces))
+        } catch {
+            return (nil, "error: \(error.localizedDescription)")
         }
     }
 
