@@ -464,6 +464,7 @@
 		658C2D9CC5CDD4075269946A /* WorkflowIntent.swift in Sources */ = {isa = PBXBuildFile; fileRef = A62C202F00A2864A9EA8833E /* WorkflowIntent.swift */; };
 		659A417C8CBE91B98FCF8480 /* ExtensionNodeShims.swift in Sources */ = {isa = PBXBuildFile; fileRef = F9D6C7B3D70B2A72D0B183C0 /* ExtensionNodeShims.swift */; };
 		6618A8A674B2B8C20CB5BE29 /* FavoriteActions.swift in Sources */ = {isa = PBXBuildFile; fileRef = 981271DAEEABDA043D3925D2 /* FavoriteActions.swift */; };
+		6662C4E66D070B62043E0ABF /* DictationVoiceProfile.swift in Sources */ = {isa = PBXBuildFile; fileRef = 28FCE55576418ACA2321AE68 /* DictationVoiceProfile.swift */; };
 		66904E0674C29D29DCF6EBA5 /* ExtensionFieldChrome.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9CD2FEA90B155DD4A91A66F0 /* ExtensionFieldChrome.swift */; };
 		66EA08C99211DA9E69B36980 /* FileSearchMediaPlayer.swift in Sources */ = {isa = PBXBuildFile; fileRef = 881B6ACAAD6968836042E583 /* FileSearchMediaPlayer.swift */; };
 		67611A1265C618232A41DABC /* CustomQuickAction.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3CADC5FCDBF379F42C1746CD /* CustomQuickAction.swift */; };
@@ -481,6 +482,7 @@
 		69E617BCD912215C89C4344B /* FallbacksSettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7974C501C3335EC1A9242461 /* FallbacksSettingsView.swift */; };
 		69F1111FD22A56A0C289D756 /* AppPaths.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4724E8BF822431617BEBA1A5 /* AppPaths.swift */; };
 		6A27D7C5B70029B40C446D6B /* DictationSupportModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 12E57140F1458EF5914DEF67 /* DictationSupportModel.swift */; };
+		6A4CDA516A4DE2CABDDFEF72 /* ParakeetCTCRecognizer.swift in Sources */ = {isa = PBXBuildFile; fileRef = 28E3A430BA5347675E8A2502 /* ParakeetCTCRecognizer.swift */; };
 		6AA92984EE20D038A6EFDC49 /* DictationIdleRelease.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9BE840C617847E1F925E7637 /* DictationIdleRelease.swift */; };
 		6B29FF806281CCA78418B7F9 /* QuickActionsSettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1F139F3263D5E2460F4FAD9F /* QuickActionsSettingsView.swift */; };
 		6B4653159F72AEAE6CC6EAA6 /* MathNode.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1F99C5B8061C4DAE188E70EB /* MathNode.swift */; };
@@ -537,6 +539,7 @@
 		77DB63F143B3130A465B1FBB /* VaultSessionController.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7A28E6DA1D56BB1BCCA9A975 /* VaultSessionController.swift */; };
 		78378A3312BA4C50314DE00F /* AIModelDiscovery.swift in Sources */ = {isa = PBXBuildFile; fileRef = A0604C60C17DE55BBBD35BFC /* AIModelDiscovery.swift */; };
 		783945D67B5FFCFFF93B499B /* MediaIngestService.swift in Sources */ = {isa = PBXBuildFile; fileRef = 12C9BA0A3BFD1368A24E2E8F /* MediaIngestService.swift */; };
+		784BC2FF19D9E3D83AAA0A20 /* EphemeralHTTP.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2826CCA17574E18DA5B54F4D /* EphemeralHTTP.swift */; };
 		7865E5AA660429859599E986 /* ExtensionManifest.swift in Sources */ = {isa = PBXBuildFile; fileRef = 387FE7CBFD5CA3CEB59E7C82 /* ExtensionManifest.swift */; };
 		78C282D2A22DCAD341D58C2E /* QwenRecognizer.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6A70C9FAF37C797458D6CE00 /* QwenRecognizer.swift */; };
 		7923418B22C935092E3814A7 /* BitwardenSignInView.swift in Sources */ = {isa = PBXBuildFile; fileRef = C842320FB856C97A7DC853B3 /* BitwardenSignInView.swift */; };
@@ -5507,10 +5510,13 @@
 				6A27D7C5B70029B40C446D6B /* DictationSupportModel.swift in Sources */,
 				B57C8AA07D3A5120520C893D /* DictationTensor.swift in Sources */,
 				30DFF6CC865CABEB1D460ED1 /* DictationTokenizer.swift in Sources */,
+				6662C4E66D070B62043E0ABF /* DictationVoiceProfile.swift in Sources */,
 				F00CA71BCCC0B03F95A3F876 /* DictationWire.swift in Sources */,
+				784BC2FF19D9E3D83AAA0A20 /* EphemeralHTTP.swift in Sources */,
 				DB1040D9A1E97D5D9A422670 /* ExecutableLocator.swift in Sources */,
 				0B1C5E526E2E753130EC7CF8 /* MediaFetchService.swift in Sources */,
 				C138F9E433B11B9230EC4C9B /* MeetingNote.swift in Sources */,
+				6A4CDA516A4DE2CABDDFEF72 /* ParakeetCTCRecognizer.swift in Sources */,
 				FB5DDBFDD68ECD28D397AF6A /* ParakeetRecognizer.swift in Sources */,
 				0952C76179766F9032478B19 /* ProcessExit.swift in Sources */,
 				78C282D2A22DCAD341D58C2E /* QwenRecognizer.swift in Sources */,
@@ -6795,6 +6801,7 @@
 			buildSettings = {
 				COMBINE_HIDPI_IMAGES = YES;
 				EXECUTABLE_NAME = "szcast-cli";
+				INFOPLIST_FILE = szcast/Features/Dictation/Helper/Info.plist;
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
 					"@executable_path/../Frameworks",
@@ -7019,6 +7026,7 @@
 			buildSettings = {
 				COMBINE_HIDPI_IMAGES = YES;
 				EXECUTABLE_NAME = "szcast-cli";
+				INFOPLIST_FILE = szcast/Features/Dictation/Helper/Info.plist;
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
 					"@executable_path/../Frameworks",

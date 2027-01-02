@@ -14,6 +14,7 @@ final class DialogController: NSObject, NSWindowDelegate {
     private var continuation: CheckedContinuation<Int, Never>?
     private var recordingToken: UUID?
     private var recordingCleanup: (() -> Void)?
+    private var pendingOnPresented: ((DialogPanel) -> Void)?
 
     init(settings: AppSettings, onPresentationChanged: @escaping (Bool) -> Void) {
         self.settings = settings
@@ -369,12 +370,13 @@ final class DialogController: NSObject, NSWindowDelegate {
             }
             self.panel = panel
             accessory = request.accessory
+            pendingOnPresented = onPresented
             place(panel)
             // Non-activating like the palette: key focus without pulling the user out.
             panel.makeKeyAndOrderFront(nil)
             panel.orderFrontRegardless()
             if panel.isKeyWindow {
-                onPresented?(panel)
+                firePendingOnPresented(for: panel)
             }
         }
     }
@@ -383,6 +385,7 @@ final class DialogController: NSObject, NSWindowDelegate {
         guard let continuation else { return }
         self.continuation = nil
         recordingToken = nil
+        pendingOnPresented = nil
         let cleanup = recordingCleanup
         recordingCleanup = nil
         let closing = panel
@@ -424,11 +427,18 @@ final class DialogController: NSObject, NSWindowDelegate {
 
     /// Optical centering: an exactly centred dialog reads low, as the palette would.
     private static let centerLift: CGFloat = 0.08
+    private func firePendingOnPresented(for panel: DialogPanel) {
+        guard self.panel === panel, let callback = pendingOnPresented else { return }
+        pendingOnPresented = nil
+        callback(panel)
+    }
+
     // MARK: - NSWindowDelegate
 
     /// After AppKit's own first-responder pick, which a view's focus request can't outlast.
     func windowDidBecomeKey(_ notification: Notification) {
         guard let panel, notification.object as? NSWindow === panel else { return }
+        firePendingOnPresented(for: panel)
         // A text field must be made first responder by AppKit; SwiftUI's request for one is lost.
         if case .snippetArguments(let arguments) = accessory,
             arguments.arguments.first?.options.isEmpty == false

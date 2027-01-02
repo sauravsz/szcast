@@ -15,7 +15,10 @@ nonisolated enum FileIndexHelper {
         let crawl = FileIndexCrawler.Crawl(policy: policy)
         let reporter = DispatchSource.makeTimerSource(queue: .global(qos: .utility))
         reporter.schedule(deadline: .now(), repeating: .milliseconds(100), leeway: .milliseconds(25))
-        reporter.setEventHandler { @Sendable in report(crawl.listed) }
+        reporter.setEventHandler { @Sendable in
+            if getppid() == 1 { exit(1) }
+            report(crawl.listed)
+        }
         reporter.resume()
         let result = crawl.run(workers: min(ProcessInfo.processInfo.activeProcessorCount, 8))
         reporter.cancel()

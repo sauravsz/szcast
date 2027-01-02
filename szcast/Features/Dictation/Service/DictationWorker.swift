@@ -16,7 +16,7 @@ final class DictationWorker: Sendable {
     private let input: FileHandle
     private let output: FileHandle
     private let exit: ProcessExit
-    private let startTimestamp: (UInt64, UInt64)?
+    private let startTimestamp: ProcessStartTimestamp?
     private let state = Mutex(LifecycleState())
     private let queue = DispatchQueue(label: "com.sauravsz.szcast.dictation-worker", qos: .userInitiated)
 
@@ -37,19 +37,9 @@ final class DictationWorker: Sendable {
         self.process = process
         self.input = input.fileHandleForWriting
         self.output = output.fileHandleForReading
-        self.startTimestamp = Self.processStartTimestamp(pid: process.processIdentifier)
+        self.startTimestamp = ProcessStartTimestamp.capture(pid: process.processIdentifier)
         try? input.fileHandleForReading.close()
         try? output.fileHandleForWriting.close()
-    }
-
-    private static func processStartTimestamp(pid: pid_t) -> (UInt64, UInt64)? {
-        guard pid > 1 else { return nil }
-        var info = proc_bsdinfo()
-        let size = Int32(MemoryLayout<proc_bsdinfo>.size)
-        guard proc_pidinfo(pid, PROC_PIDTBSDINFO, 0, &info, size) == size,
-              info.pbi_pid == UInt32(pid)
-        else { return nil }
-        return (info.pbi_start_tvsec, info.pbi_start_tvusec)
     }
 
     static var executable: URL {
@@ -180,23 +170,11 @@ final class DictationWorker: Sendable {
             return (signal, closeNow)
         }
         if shouldSignal {
-            let p = process
-            let pid = p.processIdentifier
-            let expectedStart = startTimestamp
-            if p.isRunning {
-                p.terminate()
-                DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + 0.3) {
-                    let alreadyExited = self.state.withLock { $0.exited }
-                    guard !alreadyExited, p.isRunning, pid > 1 else { return }
-                    if let expectedStart,
-                       let currentStart = Self.processStartTimestamp(pid: pid),
-                       currentStart != expectedStart
-                    {
-                        return
-                    }
-                    kill(pid, SIGKILL)
-                }
-            }
+            BoundedProcess.terminateSafely(
+                process,
+                grace: 0.3,
+                startTimestamp: startTimestamp,
+                shouldKill: { !self.state.withLock { $0.exited } })
         }
         if shouldCloseNow {
             try? input.close()

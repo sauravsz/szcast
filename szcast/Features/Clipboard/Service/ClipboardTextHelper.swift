@@ -14,7 +14,8 @@ nonisolated enum ClipboardTextHelper {
         do {
             let text = try await ClipboardTextExtractor.extract(
                 at: URL(fileURLWithPath: CommandLine.arguments[2]),
-                isPDF: CommandLine.arguments[1] == "pdf")
+                isPDF: CommandLine.arguments[1] == "pdf",
+                shouldStop: { getppid() == 1 })
             try FileHandle.standardOutput.write(contentsOf: Data(text.utf8))
         } catch {
             exit(1)

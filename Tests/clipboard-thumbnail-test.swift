@@ -14,6 +14,7 @@ struct ClipboardThumbnailTests {
         await clearDuringGenerationLeavesNoCopy()
         await sameNameDifferentExtensionsStayApart()
         await timeoutReleasesTheQueue()
+        await sigtermIgnoringHelperReleasesTheQueue()
         await cancellationReleasesTheQueue()
         await fallbackReadsTheOriginalUnlessCancelled()
         await warmSelectionsUseDecodedCache()
@@ -95,6 +96,26 @@ struct ClipboardThumbnailTests {
         let after = await ImageThumbnail.makeCopy(
             ImageDerivative.covering(next, maxPixel: 64)!, of: next, helper: script(in: dir, sleeping: 0))
         expect(after, "the queue makes the next copy after a timeout")
+    }
+
+    static func sigtermIgnoringHelperReleasesTheQueue() async {
+        let dir = scratchDirectory()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let stuck = image("term-stuck.png", color: .systemRed, in: dir)
+        let next = image("term-next.png", color: .systemBlue, in: dir)
+        let helper = dir.appendingPathComponent("ignore-term.sh")
+        try? Data("#!/bin/sh\ntrap '' TERM\nsleep 30\n".utf8).write(to: helper)
+        try? FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: helper.path)
+        let start = ContinuousClock.now
+        let made = await ImageThumbnail.makeCopy(
+            ImageDerivative.covering(stuck, maxPixel: 64)!, of: stuck,
+            helper: helper, timeout: .milliseconds(250))
+        expect(
+            !made && start.duration(to: .now) < .seconds(5),
+            "a SIGTERM-ignoring helper is escalated to SIGKILL and releases the queue")
+        let after = await ImageThumbnail.makeCopy(
+            ImageDerivative.covering(next, maxPixel: 64)!, of: next, helper: script(in: dir, sleeping: 0))
+        expect(after, "the queue makes the next copy after SIGKILL escalation")
     }
 
     static func cancellationReleasesTheQueue() async {

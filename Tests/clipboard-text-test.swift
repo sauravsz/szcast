@@ -405,6 +405,21 @@ struct ClipboardTextTests {
         } catch is CancellationError {
             expect(true, "ClipboardTextWorker cancellation terminates hung helper")
         }
+
+        // BoundedProcess & ProcessStartTimestamp guards (including SIGTERM-ignoring child).
+        expect(ProcessStartTimestamp.capture(pid: getpid()) != nil, "captures current process timestamp")
+        expect(ProcessStartTimestamp.capture(pid: 1) == nil, "refuses to capture launchd pid 1")
+        let stubborn = Process()
+        stubborn.executableURL = URL(fileURLWithPath: "/bin/sh")
+        stubborn.arguments = ["-c", "trap '' TERM; sleep 30"]
+        let stubbornExit = try stubborn.runObservingExit()
+        let stubbornStart = ProcessStartTimestamp.capture(pid: stubborn.processIdentifier)
+        let killStart = ContinuousClock.now
+        BoundedProcess.waitAndTerminateSafely(
+            stubborn, exit: stubbornExit, grace: 0.15, startTimestamp: stubbornStart)
+        expect(
+            !stubborn.isRunning && killStart.duration(to: .now) < .seconds(5),
+            "BoundedProcess escalates SIGTERM-ignoring child to SIGKILL and reaps it")
     }
 
     static func expect(_ condition: Bool, _ message: String) {

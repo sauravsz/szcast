@@ -273,15 +273,21 @@ enum FileIndexBuild {
         case built, unavailable, failed
     }
 
+    private struct RunningProcess: @unchecked Sendable {
+        let process: Process
+        let exit: ProcessExit
+        let startTimestamp: ProcessStartTimestamp?
+    }
+
     private final class ActiveProcessSlot: @unchecked Sendable {
         private let lock = NSLock()
         private var generation: UInt64 = 0
-        private var process: Process?
+        private var running: RunningProcess?
 
-        func claim() -> (generation: UInt64, prior: Process?) {
+        func claim() -> (generation: UInt64, prior: RunningProcess?) {
             lock.withLock {
                 generation &+= 1
-                return (generation, process)
+                return (generation, running)
             }
         }
 
@@ -289,37 +295,40 @@ enum FileIndexBuild {
             lock.withLock { generation == token }
         }
 
-        func current() -> Process? {
-            lock.withLock { process }
+        func current() -> RunningProcess? {
+            lock.withLock { running }
         }
 
-        func install(_ newProcess: Process, for token: UInt64) -> Bool {
+        func install(_ newProcess: RunningProcess, for token: UInt64) -> Bool {
             lock.withLock {
                 guard generation == token else { return false }
-                process = newProcess
+                running = newProcess
                 return true
             }
         }
 
-        func clearPrior(_ prior: Process) {
+        func clearPrior(_ prior: RunningProcess) {
             lock.withLock {
-                if process === prior { process = nil }
+                if running?.process === prior.process { running = nil }
             }
         }
 
         func clearIfMatching(_ candidate: Process, token: UInt64) {
             lock.withLock {
-                if generation == token && process === candidate { process = nil }
+                if generation == token && running?.process === candidate { running = nil }
             }
         }
     }
 
+    private static let maxProgressLineBytes = 64
+    private static let defaultBuildTimeout: Duration = .seconds(300)
     private static let queue = DispatchQueue(
         label: "com.sauravsz.szcast.file-index.build", qos: .utility, attributes: .concurrent)
     private static let activeProcess = ActiveProcessSlot()
 
     static func run(
         request: FileSearchPolicy.Request, output: URL,
+        timeout: Duration = defaultBuildTimeout,
         progress: @escaping @Sendable (Int) -> Void
     ) async -> Outcome {
         guard !Task.isCancelled,
@@ -356,15 +365,23 @@ enum FileIndexBuild {
         process.standardError = FileHandle.nullDevice
         process.qualityOfService = .userInitiated
         guard let exit = try? process.runObservingExit() else { return .failed }
-        guard activeProcess.install(process, for: token) else {
-            terminate(process)
+        let running = RunningProcess(
+            process: process,
+            exit: exit,
+            startTimestamp: ProcessStartTimestamp.capture(pid: process.processIdentifier))
+        guard activeProcess.install(running, for: token) else {
+            terminate(running)
             try? pipe.fileHandleForReading.close()
             queue.async { exit.wait() }
             return .failed
         }
         defer { activeProcess.clearIfMatching(process, token: token) }
         // Cancellation can land between the check above and the launch, which nothing else catches.
-        if Task.isCancelled { terminate(process) }
+        if Task.isCancelled { terminate(running) }
+        let deadline = Task.detached(priority: .utility) {
+            do { try await Task.sleep(for: timeout) } catch { return }
+            terminate(running)
+        }
         let outcome: Outcome = await withTaskCancellationHandler {
             await withCheckedContinuation { continuation in
                 queue.async {
@@ -378,8 +395,9 @@ enum FileIndexBuild {
                 }
             }
         } onCancel: {
-            terminate(process)
+            terminate(running)
         }
+        deadline.cancel()
         guard outcome == .built else { return outcome }
         guard !Task.isCancelled,
             activeProcess.isCurrent(token),
@@ -397,17 +415,14 @@ enum FileIndexBuild {
         }
     }
 
-    private static func terminatePreviousProcess(_ prior: Process) async {
+    private static func terminatePreviousProcess(_ prior: RunningProcess) async {
         await withCheckedContinuation { continuation in
             queue.async {
-                terminate(prior)
-                let deadline = Date().addingTimeInterval(0.35)
-                while prior.isRunning && Date() < deadline {
-                    Thread.sleep(forTimeInterval: 0.02)
-                }
-                if prior.isRunning {
-                    kill(prior.processIdentifier, SIGKILL)
-                }
+                BoundedProcess.waitAndTerminateSafely(
+                    prior.process,
+                    exit: prior.exit,
+                    grace: 0.35,
+                    startTimestamp: prior.startTimestamp)
                 activeProcess.clearPrior(prior)
                 continuation.resume()
             }
@@ -419,14 +434,28 @@ enum FileIndexBuild {
     ) {
         defer { try? reader.close() }
         var line: [UInt8] = []
+        var discardingLine = false
         while let chunk = try? reader.read(upToCount: 4096), !chunk.isEmpty {
             var latest: Int?
             for byte in chunk {
                 guard byte == 0x0A else {
-                    line.append(byte)
+                    if !discardingLine {
+                        if line.count < maxProgressLineBytes {
+                            line.append(byte)
+                        } else {
+                            discardingLine = true
+                            line.removeAll(keepingCapacity: true)
+                        }
+                    }
                     continue
                 }
-                if let value = String(bytes: line, encoding: .utf8), let count = Int(value) { latest = count }
+                if !discardingLine,
+                   let value = String(bytes: line, encoding: .utf8),
+                   let count = Int(value)
+                {
+                    latest = count
+                }
+                discardingLine = false
                 line.removeAll(keepingCapacity: true)
             }
             if let latest { progress(latest) }
@@ -438,15 +467,11 @@ enum FileIndexBuild {
         terminate(active)
     }
 
-    /// `terminate()` traps on a process that never launched, so the state has to be asked first.
-    private static func terminate(_ process: Process) {
-        guard process.isRunning else { return }
-        let pid = process.processIdentifier
-        process.terminate()
-        queue.asyncAfter(deadline: .now() + 0.3) {
-            if process.isRunning, process.processIdentifier == pid {
-                kill(pid, SIGKILL)
-            }
-        }
+    private static func terminate(_ running: RunningProcess) {
+        BoundedProcess.terminateSafely(
+            running.process,
+            grace: 0.3,
+            startTimestamp: running.startTimestamp,
+            queue: queue)
     }
 }

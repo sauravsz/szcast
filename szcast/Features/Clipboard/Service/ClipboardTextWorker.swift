@@ -33,20 +33,23 @@ nonisolated enum ClipboardTextWorker {
         process.standardError = FileHandle.nullDevice
         process.qualityOfService = .background
         guard let exit = try? process.runObservingExit() else { throw Failure.recognition }
+        let startTimestamp = ProcessStartTimestamp.capture(pid: process.processIdentifier)
         // Cancellation can land between the check above and the launch, which nothing else catches.
-        if Task.isCancelled { terminate(process) }
+        if Task.isCancelled { terminate(process, startTimestamp: startTimestamp) }
         let deadline = Task.detached(priority: .background) {
             do { try await Task.sleep(for: timeout) } catch { return }
-            terminate(process)
+            terminate(process, startTimestamp: startTimestamp)
         }
         let result = await withTaskCancellationHandler {
             await withCheckedContinuation { continuation in
                 queue.async {
-                    continuation.resume(returning: collect(from: process, awaiting: exit, reading: output))
+                    continuation.resume(
+                        returning: collect(
+                            from: process, awaiting: exit, reading: output, startTimestamp: startTimestamp))
                 }
             }
         } onCancel: {
-            terminate(process)
+            terminate(process, startTimestamp: startTimestamp)
         }
         deadline.cancel()
         try Task.checkCancellation()
@@ -55,11 +58,12 @@ nonisolated enum ClipboardTextWorker {
 
     /// Blocking throughout, and the only place a helper is reaped: every exit runs the `defer`.
     private static func collect(
-        from process: Process, awaiting exit: ProcessExit, reading output: Pipe
+        from process: Process, awaiting exit: ProcessExit, reading output: Pipe,
+        startTimestamp: ProcessStartTimestamp?
     ) -> Result<String, Failure> {
         let reader = output.fileHandleForReading
         defer {
-            terminate(process)
+            terminate(process, startTimestamp: startTimestamp)
             exit.wait()
             try? reader.close()
         }
@@ -79,15 +83,7 @@ nonisolated enum ClipboardTextWorker {
         return .success(text)
     }
 
-    /// `terminate()` traps on a process that never launched, so the state has to be asked first.
-    private static func terminate(_ process: Process) {
-        guard process.isRunning else { return }
-        let pid = process.processIdentifier
-        process.terminate()
-        queue.asyncAfter(deadline: .now() + 0.3) {
-            if process.isRunning, process.processIdentifier == pid {
-                kill(pid, SIGKILL)
-            }
-        }
+    private static func terminate(_ process: Process, startTimestamp: ProcessStartTimestamp?) {
+        BoundedProcess.terminateSafely(process, grace: 0.3, startTimestamp: startTimestamp, queue: queue)
     }
 }

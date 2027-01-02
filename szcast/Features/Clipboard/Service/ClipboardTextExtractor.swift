@@ -15,8 +15,11 @@ nonisolated enum ClipboardTextExtractor {
 
     enum Failure: Error { case unreadable }
 
-    static func extract(at url: URL, isPDF: Bool) async throws -> String {
+    static func extract(
+        at url: URL, isPDF: Bool, shouldStop: @Sendable () -> Bool = { false }
+    ) async throws -> String {
         try Task.checkCancellation()
+        if shouldStop() { throw CancellationError() }
         let values: URLResourceValues
         do {
             values = try url.resourceValues(forKeys: [.fileSizeKey, .isRegularFileKey])
@@ -27,9 +30,9 @@ nonisolated enum ClipboardTextExtractor {
         guard values.isRegularFile == true, let size = values.fileSize,
             size <= maximumFileBytes
         else { return "" }
-        if isPDF { return try await extractPDF(url) }
+        if isPDF { return try await extractPDF(url, shouldStop: shouldStop) }
         guard let image = autoreleasepool(invoking: { image(at: url) }) else { throw Failure.unreadable }
-        return bounded(try await recognize(image))
+        return bounded(try await recognize(image, shouldStop: shouldStop))
     }
 
     private static func image(at url: URL) -> CGImage? {
@@ -51,10 +54,13 @@ nonisolated enum ClipboardTextExtractor {
     }
 
     /// Full-width strips, so no line is cut across columns and the text keeps its reading order.
-    private static func recognize(_ image: CGImage) async throws -> String {
+    private static func recognize(
+        _ image: CGImage, shouldStop: @Sendable () -> Bool
+    ) async throws -> String {
         var text = ""
         for top in stride(from: 0, to: max(1, image.height - stripOverlap), by: stripHeight - stripOverlap) {
             try Task.checkCancellation()
+            if shouldStop() { throw CancellationError() }
             let height = min(stripHeight, image.height - top)
             let rect = CGRect(x: 0, y: top, width: image.width, height: height)
             guard let strip = image.cropping(to: rect) else { continue }
@@ -92,18 +98,21 @@ nonisolated enum ClipboardTextExtractor {
             .joined(separator: "\n")
     }
 
-    private static func extractPDF(_ url: URL) async throws -> String {
+    private static func extractPDF(
+        _ url: URL, shouldStop: @Sendable () -> Bool
+    ) async throws -> String {
         guard let document = PDFDocument(url: url), !document.isLocked else {
             throw Failure.unreadable
         }
         var text = ""
         for index in 0..<min(document.pageCount, maximumPages) {
             try Task.checkCancellation()
+            if shouldStop() { throw CancellationError() }
             guard let page = document.page(at: index) else { continue }
             var content = autoreleasepool { page.string ?? "" }
                 .trimmingCharacters(in: .whitespacesAndNewlines)
             if content.isEmpty, let image = autoreleasepool(invoking: { render(page) }) {
-                content = try await recognize(image)
+                content = try await recognize(image, shouldStop: shouldStop)
             }
             if !text.isEmpty, !content.isEmpty { text += "\n" }
             text += bounded(content, bytes: maximumTextBytes - text.utf8.count)

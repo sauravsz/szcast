@@ -93,8 +93,7 @@ enum ImageThumbnail {
                 }
             }
         } onCancel: {
-            cancelled.flag.withLock { $0 = true }
-            terminate(process)
+            cancelled.cancel(process)
         }
     }
 
@@ -103,13 +102,19 @@ enum ImageThumbnail {
         timeout: DispatchTimeInterval, cancelled: Cancellation
     ) -> Bool {
         if exists(copy) { return true }
-        guard !cancelled.flag.withLock({ $0 }), let size = pixelSize(of: url),
+        guard !cancelled.isCancelled, let size = pixelSize(of: url),
             Int(max(size.width, size.height)) > copy.edge,
             let exit = try? process.runObservingExit()
         else { return false }
+        let startTimestamp = ProcessStartTimestamp.capture(pid: process.processIdentifier)
+        cancelled.setStartTimestamp(startTimestamp)
         // A cancel between the check and the launch found nothing running to terminate.
-        if cancelled.flag.withLock({ $0 }) { terminate(process) }
-        let deadline = DispatchWorkItem { terminate(process) }
+        if cancelled.isCancelled {
+            BoundedProcess.terminateSafely(process, startTimestamp: startTimestamp)
+        }
+        let deadline = DispatchWorkItem {
+            BoundedProcess.terminateSafely(process, startTimestamp: startTimestamp)
+        }
         DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + timeout, execute: deadline)
         exit.wait()
         deadline.cancel()
@@ -117,12 +122,26 @@ enum ImageThumbnail {
     }
 
     private final class Cancellation: Sendable {
-        let flag = Mutex(false)
-    }
+        private struct State: Sendable {
+            var cancelled = false
+            var startTimestamp: ProcessStartTimestamp?
+        }
 
-    /// `terminate()` traps on a process that never launched, so the state has to be asked first.
-    private static func terminate(_ process: Process) {
-        if process.isRunning { process.terminate() }
+        private let state = Mutex(State())
+
+        var isCancelled: Bool { state.withLock { $0.cancelled } }
+
+        func setStartTimestamp(_ timestamp: ProcessStartTimestamp?) {
+            state.withLock { $0.startTimestamp = timestamp }
+        }
+
+        func cancel(_ process: Process) {
+            let timestamp = state.withLock { s -> ProcessStartTimestamp? in
+                s.cancelled = true
+                return s.startTimestamp
+            }
+            BoundedProcess.terminateSafely(process, startTimestamp: timestamp)
+        }
     }
 
     private static func exists(_ copy: ImageDerivative) -> Bool {

@@ -237,14 +237,10 @@ targets:
     platform: macOS
     sources:
       - Szcast/Features/Dictation/CLI/SzcastCLI.swift
-      - Szcast/Features/Dictation/Helper/DictationTensor.swift
-      - Szcast/Features/Dictation/Helper/DictationMel.swift
-      - Szcast/Features/Dictation/Helper/DictationTokenizer.swift
-      - Szcast/Features/Dictation/Helper/ParakeetRecognizer.swift
-      - Szcast/Features/Dictation/Helper/QwenRecognizer.swift
-      - Szcast/Features/Dictation/Helper/SileroVADProcessor.swift
-      - Szcast/Features/Dictation/Helper/SpeakerDiarizer.swift
-      - Szcast/Features/Dictation/Helper/DictationInferenceRunner.swift
+      - path: Szcast/Features/Dictation/Helper
+        excludes:
+          - DictationHelper.swift
+          - Info.plist
       - Szcast/Features/Dictation/Model/DictationModel.swift
       - Szcast/Features/Dictation/Model/DictationSupportModel.swift
       - Szcast/Features/Dictation/Model/DictationAudioChunks.swift
@@ -252,6 +248,7 @@ targets:
       - Szcast/Features/Dictation/Model/TimedTranscript.swift
       - Szcast/Features/Dictation/Model/SpeakerClustering.swift
       - Szcast/Features/Dictation/Model/DictationHistoryItem.swift
+      - Szcast/Features/Dictation/Model/DictationVoiceProfile.swift
       - Szcast/Features/Dictation/Model/MeetingNote.swift
       - Szcast/Features/Dictation/Model/TranscriptExporter.swift
       - Szcast/Features/Dictation/Model/TranscriptStore.swift
@@ -261,6 +258,7 @@ targets:
       - Szcast/Features/Dictation/Service/MediaFetchService.swift
       - Szcast/Features/Dictation/Service/TranscriptPDFExporter.swift
       - Szcast/Platform/AppPaths.swift
+      - Szcast/Platform/EphemeralHTTP.swift
       - Szcast/Platform/ExecutableLocator.swift
       - Szcast/Platform/ProcessExit.swift
       - Szcast/Platform/Compression/Zlib.swift
