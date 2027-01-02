@@ -259,4 +259,10 @@ enum AppSettingsKey: String, CaseIterable {
     case weatherDefaultCity = "weatherDefaultCity"
     case notesPinnedIDs = "notesPinnedIDs"
     case displayTweaksV1Migrated = "displayTweaksV1Migrated"
+    case agentControlEnabled = "agentControlEnabled"
+    case agentControlAllowRead = "agentControlAllowRead"
+    case agentControlAllowWrite = "agentControlAllowWrite"
+    case agentControlAllowUIActions = "agentControlAllowUIActions"
+    case agentControlAllowAI = "agentControlAllowAI"
+    case agentControlAuditLogEnabled = "agentControlAuditLogEnabled"
 }

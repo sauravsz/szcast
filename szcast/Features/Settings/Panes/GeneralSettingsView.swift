@@ -224,6 +224,8 @@ struct GeneralSettingsView: View {
 
             NavigationSectionContent()
 
+            AgentControlSettingsSection()
+
             PermissionsSectionContent()
         }
         .confirmationDialog(

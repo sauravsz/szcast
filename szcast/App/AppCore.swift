@@ -530,6 +530,9 @@ final class AppCore {
         return service
     }()
     @ObservationIgnored var browserLinkBridge: BrowserLinkBridge?
+    @ObservationIgnored var agentControlBridge: AgentControlBridge?
+    @ObservationIgnored var agentControlDispatcher: AgentControlDispatcher?
+    var agentControlStatusError: String?
     @ObservationIgnored private(set) lazy var autofillCoordinator = AutofillCoordinator(core: self)
     @ObservationIgnored private(set) lazy var usageCounter = UsageCounter(settings: settings) { [weak self] in
         let msg = String(

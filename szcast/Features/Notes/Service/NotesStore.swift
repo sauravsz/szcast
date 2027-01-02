@@ -608,6 +608,10 @@ final class NotesStore {
         cancelSearch()
     }
 
+    func readDocument(id: NoteID) -> NoteDocument? {
+        try? repository.load(id)
+    }
+
     private func reload(preferredID: NoteID?) async -> Bool {
         guard renamingID == nil else { return isLoaded }
         let original = editorStamp

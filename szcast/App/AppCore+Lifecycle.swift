@@ -1,6 +1,7 @@
 import AppKit
 import Darwin
 import os
+import SzcastAgentControlCore
 
 extension AppCore {
     func start(launchedByUser: Bool) {
@@ -137,6 +138,7 @@ extension AppCore {
                 bridge.start()
                 browserLinkBridge = bridge
             }
+            syncAgentControlBridge()
             updateChecker.onUpdateAvailable = { [weak self] in self?.updateCoordinator.offer($0) }
             updateCoordinator.applyAutomaticChecking()
 
@@ -596,12 +598,57 @@ extension AppCore {
         chatGPTSubscription.stop()
         browserLinkBridge?.stop()
         browserLinkBridge = nil
+        stopAgentControlBridge()
         extensions.prepareForTermination()
         StatsMonitor.shared.stop()
         StatsMenuBarManager.shared.removeAll()
         installedAI.stop()
         updateCoordinator.installStagedUpdate()
         if relaunchRequested { RelaunchRunner.relaunchAfterExit(Bundle.main.bundleURL) }
+    }
+
+    func syncAgentControlBridge() {
+        guard settings.agentControlEnabled else {
+            stopAgentControlBridge()
+            return
+        }
+        if let bridge = agentControlBridge, bridge.isRunning {
+            bridge.setAuditLoggingEnabled(settings.agentControlAuditLogEnabled)
+            agentControlStatusError = nil
+            return
+        }
+        let channel: AgentControlChannel
+        #if DEBUG
+        channel = .dev
+        #else
+        channel = .release
+        #endif
+        do {
+            let socketURL = try AgentControlPaths.socketURL(for: channel)
+            let auditURL = AgentControlPaths.auditLogURL(for: channel)
+            let dispatcher = AgentControlDispatcher(core: self, channel: channel, socketPath: socketURL.path)
+            let bridge = AgentControlBridge(
+                channel: channel,
+                socketURL: socketURL,
+                auditLogURL: auditURL,
+                auditLoggingEnabled: settings.agentControlAuditLogEnabled
+            ) { request in
+                await dispatcher.handle(request)
+            }
+            try bridge.start()
+            agentControlDispatcher = dispatcher
+            agentControlBridge = bridge
+            agentControlStatusError = nil
+        } catch {
+            agentControlStatusError = String(describing: error)
+        }
+    }
+
+    func stopAgentControlBridge() {
+        agentControlBridge?.stop()
+        agentControlBridge = nil
+        agentControlDispatcher = nil
+        agentControlStatusError = nil
     }
 
     private func observeSleepAndWake() {

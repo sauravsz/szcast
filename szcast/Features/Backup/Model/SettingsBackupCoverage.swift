@@ -421,7 +421,19 @@ enum SettingsBackupCoverage {
         AppSettingsKey.notesPinnedIDs.rawValue:
             "Pinned note identifiers reference local note files in this Mac's Notes folder.",
         AppSettingsKey.displayTweaksV1Migrated.rawValue:
-            "One-time migration marker for Display Tweaks 0–100 slider scale."
+            "One-time migration marker for Display Tweaks 0–100 slider scale.",
+        AppSettingsKey.agentControlEnabled.rawValue:
+            "Local Agent CLI control socket opt-in; never restored automatically onto another Mac.",
+        AppSettingsKey.agentControlAllowRead.rawValue:
+            "Local Agent CLI read permission boundary for this Mac.",
+        AppSettingsKey.agentControlAllowWrite.rawValue:
+            "Local Agent CLI write permission boundary for this Mac.",
+        AppSettingsKey.agentControlAllowUIActions.rawValue:
+            "Local Agent CLI UI/external action permission boundary for this Mac.",
+        AppSettingsKey.agentControlAllowAI.rawValue:
+            "Local Agent CLI AI prompt permission boundary for this Mac.",
+        AppSettingsKey.agentControlAuditLogEnabled.rawValue:
+            "Local Agent CLI JSONL audit logging preference for this Mac."
     ]
 
     /// Standalone `UserDefaults` keys owned outside `AppSettingsKey` (not included in portable backups).

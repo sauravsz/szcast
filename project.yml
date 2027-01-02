@@ -10,6 +10,8 @@ options:
 packages:
   SzcastBrowserLinkCore:
     path: Packages/SzcastBrowserLinkCore
+  SzcastAgentControlCore:
+    path: Packages/SzcastAgentControlCore
   SzcastNotesCore:
     path: Packages/SzcastNotesCore
   SzcastURLCore:
@@ -62,7 +64,7 @@ targets:
         # Helper-only sources: compiling them in would link Vision and PDFKit into the app.
         excludes:
           - Features/TextInjection/Model
-          - Features/AgentControl
+          - Features/AgentControl/CLI
           - Features/Clipboard/Service/ClipboardTextExtractor.swift
           - Features/Clipboard/Service/ClipboardTextHelper.swift
           - Features/Dictation/CLI
@@ -89,6 +91,8 @@ targets:
         embed: false
       - package: SzcastBrowserLinkCore
         product: SzcastBrowserLinkCore
+      - package: SzcastAgentControlCore
+        product: SzcastAgentControlCore
       - package: SzcastNotesCore
         product: SzcastNotesCore
       - package: SzcastURLCore
@@ -114,6 +118,13 @@ targets:
           destination: wrapper
           subpath: Contents/Helpers
       - target: BrowserLinkHost
+        link: false
+        embed: true
+        codeSign: true
+        copy:
+          destination: wrapper
+          subpath: Contents/Helpers
+      - target: szcast-cli
         link: false
         embed: true
         codeSign: true
@@ -237,6 +248,23 @@ targets:
     type: tool
     platform: macOS
     sources:
+      - Szcast/Features/AgentControl/CLI/AgentControlCLI.swift
+      - Szcast/Features/AgentControl/CLI/SzcastAgentControlCLIMain.swift
+    dependencies:
+      - package: SzcastAgentControlCore
+        product: SzcastAgentControlCore
+    settings:
+      base:
+        EXECUTABLE_NAME: szcast-cli
+        PRODUCT_NAME: szcast-cli
+        PRODUCT_MODULE_NAME: szcast_cli
+        SKIP_INSTALL: YES
+        SWIFT_OPTIMIZATION_LEVEL: -O
+
+  szcast-transcribe:
+    type: tool
+    platform: macOS
+    sources:
       - Szcast/Features/Dictation/CLI/SzcastCLI.swift
       - path: Szcast/Features/Dictation/Helper
         excludes:
@@ -265,8 +293,8 @@ targets:
       - Szcast/Platform/Compression/Zlib.swift
     settings:
       base:
-        EXECUTABLE_NAME: szcast-cli
-        PRODUCT_NAME: szcast-cli
-        PRODUCT_MODULE_NAME: szcast_cli
+        EXECUTABLE_NAME: szcast-transcribe
+        PRODUCT_NAME: szcast-transcribe
+        PRODUCT_MODULE_NAME: szcast_transcribe
         SKIP_INSTALL: YES
         SWIFT_OPTIMIZATION_LEVEL: -O

@@ -707,6 +707,30 @@ final class AppSettings {
         didSet { defaults.set(notesPinnedIDs, forKey: Key.notesPinnedIDs.rawValue) }
     }
 
+    var agentControlEnabled: Bool {
+        didSet { defaults.set(agentControlEnabled, forKey: Key.agentControlEnabled.rawValue) }
+    }
+
+    var agentControlAllowRead: Bool {
+        didSet { defaults.set(agentControlAllowRead, forKey: Key.agentControlAllowRead.rawValue) }
+    }
+
+    var agentControlAllowWrite: Bool {
+        didSet { defaults.set(agentControlAllowWrite, forKey: Key.agentControlAllowWrite.rawValue) }
+    }
+
+    var agentControlAllowUIActions: Bool {
+        didSet { defaults.set(agentControlAllowUIActions, forKey: Key.agentControlAllowUIActions.rawValue) }
+    }
+
+    var agentControlAllowAI: Bool {
+        didSet { defaults.set(agentControlAllowAI, forKey: Key.agentControlAllowAI.rawValue) }
+    }
+
+    var agentControlAuditLogEnabled: Bool {
+        didSet { defaults.set(agentControlAuditLogEnabled, forKey: Key.agentControlAuditLogEnabled.rawValue) }
+    }
+
     private(set) var groqAPIKeyRevision: Int = 0
 
     var groqAPIKey: String {
@@ -1707,5 +1731,13 @@ final class AppSettings {
             ?? (Locale.current.measurementSystem == .us)
         weatherDefaultCity = defaults.string(forKey: Key.weatherDefaultCity.rawValue) ?? ""
         notesPinnedIDs = defaults.stringArray(forKey: Key.notesPinnedIDs.rawValue) ?? []
+        agentControlEnabled = defaults.bool(forKey: Key.agentControlEnabled.rawValue)
+        agentControlAllowRead =
+            defaults.object(forKey: Key.agentControlAllowRead.rawValue) == nil
+            || defaults.bool(forKey: Key.agentControlAllowRead.rawValue)
+        agentControlAllowWrite = defaults.bool(forKey: Key.agentControlAllowWrite.rawValue)
+        agentControlAllowUIActions = defaults.bool(forKey: Key.agentControlAllowUIActions.rawValue)
+        agentControlAllowAI = defaults.bool(forKey: Key.agentControlAllowAI.rawValue)
+        agentControlAuditLogEnabled = defaults.bool(forKey: Key.agentControlAuditLogEnabled.rawValue)
     }
 }

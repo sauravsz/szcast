@@ -31,6 +31,11 @@ extension AppCore {
             }, reproject: { $0.customCommandCoordinator.applyCustomCommandsPresence() })
         track(
             {
+                _ = $0.agentControlEnabled
+                _ = $0.agentControlAuditLogEnabled
+            }, reproject: { $0.syncAgentControlBridge() })
+        track(
+            {
                 _ = $0.quicklinksEnabled
                 _ = $0.quicklinksShowInLauncher
             }, reproject: { $0.quicklinkCoordinator.applyQuicklinksPresence() })
