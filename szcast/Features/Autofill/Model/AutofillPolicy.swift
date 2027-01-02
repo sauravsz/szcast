@@ -158,6 +158,22 @@ struct AutofillFields: Equatable, Sendable {
     let username: Int?
     let password: Int?
 
+    /// Recognizes native `AXForm`, ARIA landmark forms, and unnamed Chromium `<form>` groups.
+    static func isFormRole(role: String?, subrole: String?, roleDescription: String?) -> Bool {
+        if role == "AXForm" || subrole == "AXLandmarkForm" { return true }
+        return role == "AXGroup" && roleDescription?.lowercased() == "form"
+    }
+
+    /// True when a single text field's accessible cues identify a sign-in identifier step
+    /// (email-first flows like Clerk/Google/Microsoft), excluding search/filter/message inputs.
+    static func isIdentifierHint(_ text: String) -> Bool {
+        let lower = text.lowercased()
+        let blocked = ["search", "find", "filter", "query", "comment", "message", "note", "coupon", "promo"]
+        if blocked.contains(where: { lower.contains($0) }) { return false }
+        let cues = ["email", "e-mail", "username", "user name", "identifier", "login", "sign in", "account", "userid"]
+        return cues.contains(where: { lower.contains($0) })
+    }
+
     // Only a focused sign-in group (full, password-only, or focused username-only step),
     // never a page-wide guess or a password-change form.
     init?(plain: [Int], secure: [Int], focused: Int) {

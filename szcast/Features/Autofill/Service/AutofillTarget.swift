@@ -325,6 +325,15 @@ struct AutofillTarget {
             return .failure(fields.count > 2 ? .ambiguousForm : .noLoginForm)
         }
         if fields.count > 2 { return .failure(.ambiguousForm) }
+        if fields.count == 1 {
+            let field = fields[0]
+            guard enclosingForm(field) != nil,
+                  attribute(field, kAXSubroleAttribute) as? String != "AXSearchField"
+            else { return .failure(.noLoginForm) }
+            if secure(field) { return .success((nil, field)) }
+            guard isLikelyIdentifierField(field) else { return .failure(.noLoginForm) }
+            return .success((field, nil))
+        }
         guard fields.count == 2,
               !secure(fields[0]), secure(fields[1]),
               let first = enclosingForm(fields[0]), let second = enclosingForm(fields[1]), CFEqual(first, second)
@@ -332,13 +341,29 @@ struct AutofillTarget {
         return .success((fields[0], fields[1]))
     }
 
+    private static func isFormElement(_ node: AXUIElement) -> Bool {
+        AutofillFields.isFormRole(
+            role: role(node),
+            subrole: attribute(node, kAXSubroleAttribute) as? String,
+            roleDescription: attribute(node, kAXRoleDescriptionAttribute) as? String
+        )
+    }
+
+    private static func isLikelyIdentifierField(_ field: AXUIElement) -> Bool {
+        let hints = [
+            attribute(field, kAXTitleAttribute) as? String,
+            attribute(field, kAXDescriptionAttribute) as? String,
+            attribute(field, kAXPlaceholderValueAttribute) as? String,
+            attribute(field, "AXDOMIdentifier") as? String
+        ].compactMap { $0 }
+        return hints.contains(where: AutofillFields.isIdentifierHint)
+    }
+
     private static func enclosingForm(_ field: AXUIElement) -> AXUIElement? {
         var node = field
         for _ in 0..<16 {
             guard let parent = element(node, kAXParentAttribute), role(parent) != "AXWebArea" else { return nil }
-            if role(parent) == "AXForm" || attribute(parent, kAXSubroleAttribute) as? String == "AXLandmarkForm" {
-                return parent
-            }
+            if isFormElement(parent) { return parent }
             node = parent
         }
         return nil
@@ -375,8 +400,7 @@ struct AutofillTarget {
                     singleUsername = fields[login]
                 }
             }
-            if role(ancestor) == "AXForm"
-                || attribute(ancestor, kAXSubroleAttribute) as? String == "AXLandmarkForm" {
+            if isFormElement(ancestor) {
                 break
             }
         }

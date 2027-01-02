@@ -72,6 +72,17 @@ struct AutofillPolicyTest {
         precondition(AutofillFields(plain: [0], secure: [1, 2], focused: 0) == nil)
         precondition(AutofillFields(plain: [0, 1], secure: [2], focused: 2) == nil)
         precondition(AutofillFields(plain: [0], secure: [1], focused: 2) == nil)
+        // Unnamed Chromium <form> and email-first identifier step detection.
+        precondition(AutofillFields.isFormRole(role: "AXForm", subrole: nil, roleDescription: nil))
+        precondition(AutofillFields.isFormRole(role: "AXGroup", subrole: "AXLandmarkForm", roleDescription: nil))
+        precondition(AutofillFields.isFormRole(role: "AXGroup", subrole: nil, roleDescription: "form"))
+        precondition(!AutofillFields.isFormRole(role: "AXGroup", subrole: nil, roleDescription: "group"))
+        precondition(AutofillFields.isIdentifierHint("Enter your email address"))
+        precondition(AutofillFields.isIdentifierHint("identifier-field"))
+        precondition(AutofillFields.isIdentifierHint("Username or email"))
+        precondition(!AutofillFields.isIdentifierHint("Search documentation"))
+        precondition(!AutofillFields.isIdentifierHint("Add a comment"))
+        precondition(!AutofillFields.isIdentifierHint("Promo code"))
         precondition(AutofillProvider.resolvedDefault(
             storedRawValue: nil, bitwardenEnabled: true, keeszEnabled: false) == .bitwarden)
         precondition(AutofillProvider.resolvedDefault(
